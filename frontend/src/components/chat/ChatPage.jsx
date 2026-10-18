@@ -4,7 +4,13 @@ import Icon from '../Icon.jsx'
 import NetworkModal from '../NetworkModal.jsx'
 import ProposalView, { KeyValueTable } from '../ProposalView.jsx'
 import logo from '../../assets/logo.png'
-import { currentUser, deploymentSteps, mockNetwork, mockProposal } from '../../data/mock.js'
+import {
+  currentUser,
+  deploymentSteps,
+  mockNetwork,
+  mockProposal,
+  proposalFields,
+} from '../../data/mock.js'
 import './chat.css'
 
 const steps = ['Describe', 'Review & confirm', 'Save your plan']
@@ -21,12 +27,14 @@ const decisionMessages = {
   deploy: 'You chose to deploy this configuration.',
   configs: 'Configuration files requested. In the full system, SND would generate them without deploying.',
   refine: "Sure. Tell me below what you'd like to change.",
+  refined: 'Changes applied.',
   cancel: 'Proposal cancelled.',
 }
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, pending, send, decide, deploy, markSaved, networks } = useOutletContext()
+  const { conversations, pending, send, decide, refine, deploy, markSaved, networks } =
+    useOutletContext()
   const navigate = useNavigate()
   const bottomRef = useRef(null)
 
@@ -119,6 +127,7 @@ function ChatPage() {
                         onDecide={(decision) =>
                           decision === 'deploy' ? deploy(id, m.id) : decide(id, m.id, decision)
                         }
+                        onRefine={(values) => refine(id, m.id, values)}
                       />
                     )}
                   </AssistantMessage>
@@ -159,14 +168,16 @@ function AssistantMessage({ children }) {
   )
 }
 
-function Proposal({ proposal, current, decision, onDecide }) {
+function Proposal({ proposal, current, decision, onDecide, onRefine }) {
   return (
     <article className="proposal">
       <span className="tag tag--pill">{current ? 'Current proposal' : 'Previous proposal'}</span>
       <ProposalView proposal={proposal} />
       <hr />
 
-      {decision ? (
+      {decision === 'refine' && current ? (
+        <RefineForm initialValues={proposal.values ?? mockProposal.values} onSubmit={onRefine} />
+      ) : decision ? (
         <p className="decision">{decisionMessages[decision]}</p>
       ) : (
         current && (
@@ -189,6 +200,43 @@ function Proposal({ proposal, current, decision, onDecide }) {
         Demonstration only. No infrastructure or real configurations are created.
       </p>
     </article>
+  )
+}
+
+function RefineForm({ initialValues, onSubmit }) {
+  const [values, setValues] = useState(initialValues)
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    onSubmit(values)
+  }
+
+  return (
+    <form className="refine" onSubmit={handleSubmit}>
+      <p className="refine-question">What would you like to change in this network configuration?</p>
+      <p className="muted-small">
+        Edit the fields directly, or send an instruction using the chat below. Changes are for
+        demonstration only.
+      </p>
+      <div className="refine-grid">
+        {proposalFields.map((f) => (
+          <label key={f.key} className="refine-field">
+            {f.label}
+            <input
+              className="refine-input"
+              type={f.type ?? 'text'}
+              min={f.type === 'number' ? 1 : undefined}
+              value={values[f.key]}
+              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+              required
+            />
+          </label>
+        ))}
+      </div>
+      <button type="submit" className="refine-submit">
+        Apply Changes
+      </button>
+    </form>
   )
 }
 

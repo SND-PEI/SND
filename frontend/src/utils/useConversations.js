@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { mockDeploymentResult, mockNetwork, mockProposal } from '../data/mock.js'
+import {
+  makeProposal,
+  mockDeploymentResult,
+  mockNetwork,
+  mockProposal,
+  mockRefinedProposals,
+} from '../data/mock.js'
 import { createId, loadJSON, saveJSON } from './storage.js'
 
 const STORAGE_KEY = 'snd.conversations'
@@ -40,6 +46,16 @@ export function useConversations() {
 
   function send(conversationId, text) {
     const id = conversationId ?? createId()
+    const messages = conversations.find((c) => c.id === conversationId)?.messages ?? []
+    const lastProposal = messages.findLast((m) => m.proposal)
+    // Refinement requests get a different canned proposal each time
+    const proposal =
+      lastProposal?.decision === 'refine'
+        ? mockRefinedProposals[
+            messages.filter((m) => m.proposal).length % mockRefinedProposals.length
+          ]
+        : mockProposal
+
     const userMessage = { id: createId(), role: 'user', text }
 
     if (conversationId) {
@@ -54,7 +70,7 @@ export function useConversations() {
     setPending((p) => [...p, id])
     const timer = setTimeout(() => {
       timers.current.delete(timer)
-      addMessage(id, { id: createId(), role: 'assistant', proposal: mockProposal, decision: null })
+      addMessage(id, { id: createId(), role: 'assistant', proposal, decision: null })
       setPending((p) => p.filter((x) => x !== id))
     }, REPLY_DELAY_MS)
     timers.current.add(timer)
@@ -66,6 +82,19 @@ export function useConversations() {
     updateConversation(conversationId, (c) => ({
       messages: c.messages.map((m) => (m.id === messageId ? { ...m, decision } : m)),
     }))
+  }
+
+  function refine(conversationId, proposalId, values) {
+    decide(conversationId, proposalId, 'refined')
+    addMessage(conversationId, {
+      id: createId(),
+      role: 'assistant',
+      proposal: makeProposal(
+        values,
+        "I've applied your changes. Please review the updated configuration.",
+      ),
+      decision: null,
+    })
   }
 
   function deploy(conversationId, proposalId) {
@@ -92,5 +121,5 @@ export function useConversations() {
 
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
-  return { conversations: sorted, pending, send, decide, deploy, markSaved }
+  return { conversations: sorted, pending, send, decide, refine, deploy, markSaved }
 }

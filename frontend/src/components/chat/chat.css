@@ -470,3 +470,69 @@
 .saved-note a {
   color: #c4b5fd;
 }
+
+.refine {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.refine-question {
+  margin: 0;
+}
+
+.refine .muted-small {
+  margin: 0;
+}
+
+.refine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+
+.refine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.refine-input {
+  width: 100%;
+  padding: 12px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.refine-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
+.refine-submit {
+  align-self: flex-start;
+  padding: 10px 18px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+@media (max-width: 560px) {
+  .refine-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.refine-submit:hover {
+  background: var(--accent-hover);
+}
