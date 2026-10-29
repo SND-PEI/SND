@@ -24,9 +24,9 @@
 }
 
 .kv-table div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
   padding: 9px 12px;
 }
 
@@ -35,7 +35,8 @@
 }
 
 .kv-table dt {
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .kv-table dd {
@@ -44,6 +45,14 @@
   text-align: right;
 }
 
+.kv-table .kv-help {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-muted);
+}
 
 .proposal-view--accent h3,
 .proposal-view--accent h4 {

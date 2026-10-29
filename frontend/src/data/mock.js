@@ -24,17 +24,76 @@ export const mockDeploymentResult = [
 ]
 
 export const proposalFields = [
-  { key: 'networkType', label: 'Network type', section: 0 },
-  { key: 'core', label: 'Core network', section: 0 },
-  { key: 'ran', label: 'RAN simulator', section: 0 },
-  { key: 'gnbs', label: 'gNBs', section: 0, type: 'number' },
-  { key: 'ues', label: 'User equipment (UEs)', section: 0, type: 'number' },
-  { key: 'mcc', label: 'MCC', section: 1 },
-  { key: 'mnc', label: 'MNC', section: 1 },
-  { key: 'tac', label: 'TAC', section: 1, type: 'number' },
-  { key: 'dnn', label: 'DNN', section: 1 },
-  { key: 'sst', label: 'Slice SST', section: 1, type: 'number' },
-  { key: 'subnet', label: 'UE subnet', section: 1 },
+  {
+    key: 'networkType',
+    label: 'Network type',
+    section: 0,
+    help: 'How the network is built. Standalone (SA) is a full 5G network that does not depend on 4G.',
+  },
+  {
+    key: 'core',
+    label: 'Core network',
+    section: 0,
+    help: 'The software that runs the central part of the network: it lets devices in and routes their data.',
+  },
+  {
+    key: 'ran',
+    label: 'RAN simulator',
+    section: 0,
+    help: 'The tool that simulates the radio side of the network: the antennas and the devices.',
+  },
+  {
+    key: 'gnbs',
+    label: 'gNBs',
+    section: 0,
+    type: 'number',
+    help: 'gNB is a 5G antenna (base station). How many simulated antennas to create. 1 or more.',
+  },
+  {
+    key: 'ues',
+    label: 'User equipment (UEs)',
+    section: 0,
+    type: 'number',
+    help: 'Simulated phones or devices that connect to the network. 1 or more.',
+  },
+  {
+    key: 'mcc',
+    label: 'MCC',
+    section: 1,
+    help: 'Mobile Country Code: the country of the network. 3 digits; 001 is used for test networks.',
+  },
+  {
+    key: 'mnc',
+    label: 'MNC',
+    section: 1,
+    help: 'Mobile Network Code: identifies the operator inside the country. 2 or 3 digits.',
+  },
+  {
+    key: 'tac',
+    label: 'TAC',
+    section: 1,
+    type: 'number',
+    help: 'Tracking Area Code: groups antennas into an area so the network can find devices. 1 or more.',
+  },
+  {
+    key: 'dnn',
+    label: 'DNN',
+    section: 1,
+    help: 'Data Network Name: the network devices reach through 5G, for example "internet".',
+  },
+  {
+    key: 'sst',
+    label: 'Slice SST',
+    section: 1,
+    type: 'number',
+    help: 'Slice type: 1 = fast mobile data, 2 = low latency, 3 = many IoT devices.',
+  },
+  {
+    key: 'subnet',
+    label: 'UE subnet',
+    section: 1,
+    help: 'The range of IP addresses given to the devices, for example 10.45.0.0/16.',
+  },
 ]
 
 const sectionTitles = ['Network overview', 'Proposed network parameters']
@@ -50,7 +109,7 @@ export function makeProposal(values, summary) {
       title,
       rows: proposalFields
         .filter((f) => f.section === i)
-        .map((f) => [f.label, String(values[f.key])]),
+        .map((f) => [f.label, String(values[f.key]), f.help]),
     })),
   }
 }

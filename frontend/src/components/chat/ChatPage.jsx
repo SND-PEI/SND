@@ -15,7 +15,6 @@ import './chat.css'
 
 const steps = ['Describe', 'Review & confirm', 'Save your plan']
 const DEPLOY_STEP_MS = 900
-
 const actions = [
   { decision: 'deploy', label: 'Deploy', variant: 'deploy' },
   { decision: 'configs', label: 'Configs only', variant: 'soft' },
@@ -102,7 +101,7 @@ function ChatPage() {
       ) : (
         <>
           <div className="chat-scroll">
-            <div className="messages">
+            <div className="messages" role="log" aria-label="Conversation">
               {messages.map((m) =>
                 m.role === 'user' ? (
                   <div key={m.id} className="message message--user">
@@ -229,16 +228,18 @@ function RefineForm({ initialValues, onSubmit }) {
       </p>
       <div className="refine-grid">
         {proposalFields.map((f) => (
-          <label key={f.key} className="refine-field">
-            {f.label}
+          <div key={f.key} className="refine-field">
+            <label htmlFor={`refine-${f.key}`}>{f.label}</label>
             {f.type === 'number' ? (
               <span className="refine-number">
                 <input
+                  id={`refine-${f.key}`}
                   className="refine-input"
                   type="number"
                   min={1}
                   value={values[f.key]}
                   onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  aria-describedby={`refine-${f.key}-help`}
                   required
                 />
                 <span className="refine-stepper">
@@ -260,13 +261,18 @@ function RefineForm({ initialValues, onSubmit }) {
               </span>
             ) : (
               <input
+                id={`refine-${f.key}`}
                 className="refine-input"
                 value={values[f.key]}
                 onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                aria-describedby={`refine-${f.key}-help`}
                 required
               />
             )}
-          </label>
+            <p id={`refine-${f.key}-help`} className="refine-help">
+              {f.help}
+            </p>
+          </div>
         ))}
       </div>
       <button type="submit" className="refine-submit">
@@ -294,57 +300,63 @@ function Deployment({ deployment, savedNetwork, onSave }) {
     return () => clearInterval(interval)
   }, [done])
 
-  if (!done) {
-    return (
-      <ol className="deploy-steps" aria-live="polite">
-        {deploymentSteps.map((step, i) => {
-          const state = i < activeStep ? 'done' : i === activeStep ? 'active' : 'pending'
-          return (
-            <li key={step} className={`deploy-step deploy-step--${state}`}>
-              <span className="deploy-step-icon">
-                {state === 'done' && <Icon name="check" size={14} />}
-              </span>
-              {step}
-            </li>
-          )
-        })}
-      </ol>
-    )
-  }
+  const status = done ? 'Network deployed successfully.' : deploymentSteps[activeStep]
 
   return (
-    <div className="deployment" ref={ref}>
-      <p className="deploy-success">
-        <Icon name="check" size={20} />
-        Network deployed successfully!
+    <>
+      <p className="sr-only" role="status">
+        {status}
       </p>
-      <KeyValueTable rows={deployment.result} />
-      {savedNetwork ? (
-        <p className="saved-note">
-          <Icon name="check" size={16} />
-          Saved as “{savedNetwork.name}”.
-          <Link to="/implementations">View in Implementations</Link>
-        </p>
-      ) : (
-        <button type="button" className="btn-save" onClick={() => setSaving(true)}>
-          <Icon name="layers" size={20} />
-          Save Network
-        </button>
-      )}
-      {saving && (
-        <NetworkModal
-          title="Save Network Configuration"
-          submitLabel="Save Network"
-          initialValues={{ name: '', description: network.description }}
-          summary={network.summary}
-          onSubmit={(values) => {
-            onSave(values)
-            setSaving(false)
-          }}
-          onClose={() => setSaving(false)}
-        />
-      )}
-    </div>
+      <div aria-live="off">
+        {done ? (
+          <div className="deployment" ref={ref}>
+            <p className="deploy-success">
+              <Icon name="check" size={20} />
+              Network deployed successfully!
+            </p>
+            <KeyValueTable rows={deployment.result} />
+            {savedNetwork ? (
+              <p className="saved-note">
+                <Icon name="check" size={16} />
+                Saved as “{savedNetwork.name}”.
+                <Link to="/implementations">View in Implementations</Link>
+              </p>
+            ) : (
+              <button type="button" className="btn-save" onClick={() => setSaving(true)}>
+                <Icon name="layers" size={20} />
+                Save Network
+              </button>
+            )}
+            {saving && (
+              <NetworkModal
+                title="Save Network Configuration"
+                submitLabel="Save Network"
+                initialValues={{ name: '', description: network.description }}
+                summary={network.summary}
+                onSubmit={(values) => {
+                  onSave(values)
+                  setSaving(false)
+                }}
+                onClose={() => setSaving(false)}
+              />
+            )}
+          </div>
+        ) : (
+          <ol className="deploy-steps" aria-hidden="true">
+            {deploymentSteps.map((step, i) => {
+              const state = i < activeStep ? 'done' : i === activeStep ? 'active' : 'pending'
+              return (
+                <li key={step} className={`deploy-step deploy-step--${state}`}>
+                  <span className="deploy-step-icon">
+                    {state === 'done' && <Icon name="check" size={14} />}
+                  </span>
+                  {step}                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
+    </>
   )
 }
 

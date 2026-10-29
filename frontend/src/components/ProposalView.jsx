@@ -18,10 +18,11 @@ function ProposalView({ proposal, accent = false }) {
 export function KeyValueTable({ rows }) {
   return (
     <dl className="kv-table">
-      {rows.map(([key, value]) => (
+      {rows.map(([key, value, help]) => (
         <div key={key}>
           <dt>{key}</dt>
           <dd>{value}</dd>
+          {help && <dd className="kv-help">{help}</dd>}
         </div>
       ))}
     </dl>
