@@ -260,7 +260,7 @@
   padding: 16px 18px 12px;
   text-align: left;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: 14px;
   transition: border-color 0.15s;
 }
@@ -512,7 +512,7 @@
   padding: 12px;
   color: var(--text);
   background: var(--input-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
