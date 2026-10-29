@@ -24,6 +24,7 @@ function AuthLayout({ heading, subheading, children }) {
           </NavLink>
         </nav>
 
+        <p className="auth-required-note">All fields are required.</p>
         {children}
 
         <p className="auth-footnote">
@@ -55,6 +56,7 @@ export function FormField({ label, hint, error, type = 'text', showToggle = true
           {...inputProps}
           type={hasToggle && visible ? 'text' : type}
           className={`input${hasToggle ? ' input--with-toggle' : ''}`}
+          aria-required="true"
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy || undefined}
         />

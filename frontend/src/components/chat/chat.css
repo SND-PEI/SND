@@ -185,6 +185,7 @@
 }
 
 .pill-btn--deploy {
+  font-weight: 700;
   color: #0f2a1a;
   background: var(--success);
 }

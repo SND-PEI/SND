@@ -23,12 +23,12 @@ function Modal({ title, onClose, size = 'md', children }) {
       aria-labelledby={titleId}
     >
       <div className="modal-card">
-        <header className="modal-header">
+        <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
             <Icon name="close" size={20} />
           </button>
-        </header>
+        </div>
         {children}
       </div>
     </dialog>
@@ -39,14 +39,14 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
   return (
     <Modal title={title} onClose={onCancel} size="sm">
       <p className="modal-subtitle">{message}</p>
-      <footer className="modal-footer">
+      <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onCancel} autoFocus>
           Cancel
         </button>
         <button type="button" className="modal-submit modal-submit--danger" onClick={onConfirm}>
           {confirmLabel}
         </button>
-      </footer>
+      </div>
     </Modal>
   )
 }

@@ -149,6 +149,12 @@
   color: var(--text);
 }
 
+.auth-required-note {
+  margin: 0 0 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
 .field-hint {
   margin: -2px 0 0;
   font-size: 0.8rem;

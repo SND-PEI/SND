@@ -15,7 +15,7 @@ import {
 } from '../../data/mock.js'
 import './chat.css'
 
-const steps = ['Describe', 'Review & confirm', 'Save your plan']
+const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
 const actions = [
   { decision: 'deploy', label: 'Deploy', variant: 'deploy' },
@@ -349,7 +349,7 @@ function Deployment({ deployment, savedNetwork, onSave }) {
             )}
             {saving && (
               <NetworkModal
-                title="Save Network Configuration"
+                title="Save Network"
                 submitLabel="Save Network"
                 initialValues={{ name: '', description: network.description }}
                 summary={network.summary}

@@ -77,6 +77,13 @@
   font-weight: 600;
 }
 
+.modal-count {
+  margin: -4px 0 0;
+  font-size: 0.75rem;
+  text-align: right;
+  color: var(--text-muted);
+}
+
 .modal-optional {
   font-size: 0.7rem;
   color: var(--text-muted);
