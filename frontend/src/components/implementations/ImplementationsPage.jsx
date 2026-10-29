@@ -113,9 +113,6 @@ function ImplementationsPage() {
                 <button type="button" className="impl-btn" onClick={() => setDialog({ type: 'edit', network: n })}>
                   Edit
                 </button>
-                <button type="button" className="impl-btn" onClick={() => networks.duplicate(n.id)}>
-                  Duplicate
-                </button>
               </div>
 
               <div className="impl-card-footer">

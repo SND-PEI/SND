@@ -527,6 +527,57 @@
   cursor: pointer;
 }
 
+.refine-number {
+  position: relative;
+  display: block;
+}
+
+.refine-number .refine-input {
+  padding-right: 40px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.refine-number .refine-input::-webkit-inner-spin-button,
+.refine-number .refine-input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.refine-stepper {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  transform: translateY(-50%);
+}
+
+.refine-stepper button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 14px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.refine-stepper button + button {
+  border-top: 1px solid var(--border);
+}
+
+.refine-stepper button:hover {
+  color: var(--text);
+  background: var(--accent);
+}
+
 @media (max-width: 560px) {
   .refine-grid {
     grid-template-columns: 1fr;

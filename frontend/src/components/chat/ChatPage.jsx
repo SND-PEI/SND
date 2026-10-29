@@ -206,6 +206,13 @@ function Proposal({ proposal, current, decision, onDecide, onRefine }) {
 function RefineForm({ initialValues, onSubmit }) {
   const [values, setValues] = useState(initialValues)
 
+  function step(key, delta) {
+    setValues((v) => ({
+      ...v,
+      [key]: Math.max(1, (Number(v[key]) || 0) + delta),
+    }))
+  }
+
   function handleSubmit(e) {
     e.preventDefault()
     onSubmit(values)
@@ -213,7 +220,9 @@ function RefineForm({ initialValues, onSubmit }) {
 
   return (
     <form className="refine" onSubmit={handleSubmit}>
-      <p className="refine-question">What would you like to change in this network configuration?</p>
+      <p className="refine-question">
+        What would you like to change in this network configuration?
+      </p>
       <p className="muted-small">
         Edit the fields directly, or send an instruction using the chat below. Changes are for
         demonstration only.
@@ -222,14 +231,41 @@ function RefineForm({ initialValues, onSubmit }) {
         {proposalFields.map((f) => (
           <label key={f.key} className="refine-field">
             {f.label}
-            <input
-              className="refine-input"
-              type={f.type ?? 'text'}
-              min={f.type === 'number' ? 1 : undefined}
-              value={values[f.key]}
-              onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-              required
-            />
+            {f.type === 'number' ? (
+              <span className="refine-number">
+                <input
+                  className="refine-input"
+                  type="number"
+                  min={1}
+                  value={values[f.key]}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  required
+                />
+                <span className="refine-stepper">
+                  <button
+                    type="button"
+                    aria-label={`Increase ${f.label}`}
+                    onClick={() => step(f.key, 1)}
+                  >
+                    <Icon name="chevronUp" size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${f.label}`}
+                    onClick={() => step(f.key, -1)}
+                  >
+                    <Icon name="chevronDown" size={12} />
+                  </button>
+                </span>
+              </span>
+            ) : (
+              <input
+                className="refine-input"
+                value={values[f.key]}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                required
+              />
+            )}
           </label>
         ))}
       </div>
