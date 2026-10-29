@@ -1,13 +1,19 @@
 import './ProposalView.css'
 
-function ProposalView({ proposal, accent = false }) {
+function ProposalView({ proposal, accent = false, level = 3, status }) {
+  const Title = `h${level}`
+  const SectionTitle = `h${level + 1}`
+
   return (
     <div className={`proposal-view${accent ? ' proposal-view--accent' : ''}`}>
-      <h3>{proposal.title}</h3>
+      <Title className="proposal-title">
+        {status && <span className="sr-only">{status}: </span>}
+        {proposal.title}
+      </Title>
       <p>{proposal.summary}</p>
       {proposal.sections.map((section) => (
         <section key={section.title}>
-          <h4>{section.title}</h4>
+          <SectionTitle className="proposal-section-title">{section.title}</SectionTitle>
           <KeyValueTable rows={section.rows} />
         </section>
       ))}

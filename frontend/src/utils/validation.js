@@ -47,6 +47,53 @@ export function validateSignup({ name, email, password, confirm }) {
   }
 }
 
+const MCC_PATTERN = /^\d{3}$/
+const MNC_PATTERN = /^\d{2,3}$/
+const DNN_PATTERN = /^[A-Za-z0-9.-]+$/
+const CIDR_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/
+
+function validateCount(value, label, max = Infinity) {
+  const text = String(value).trim()
+  if (!text) return `${label} is required.`
+  const n = Number(text)
+  if (!Number.isInteger(n) || n < 1) return `${label} must be a whole number, 1 or more.`
+  if (n > max) return `${label} must be ${max} or less.`
+  return ''
+}
+
+function validateSubnet(value) {
+  const match = CIDR_PATTERN.exec(String(value).trim())
+  if (!match) return 'Use the format 10.45.0.0/16.'
+  const octets = match.slice(1, 5).map(Number)
+  if (octets.some((o) => o > 255) || Number(match[5]) > 32)
+    return 'Each number must be 0–255 and the part after / must be 0–32.'
+  return ''
+}
+
+export function validateProposal(values) {
+  const required = (value, label) => (String(value).trim() ? '' : `${label} is required.`)
+  const mcc = String(values.mcc).trim()
+  const mnc = String(values.mnc).trim()
+  const dnn = String(values.dnn).trim()
+  return {
+    networkType: required(values.networkType, 'Network type'),
+    core: required(values.core, 'Core network'),
+    ran: required(values.ran, 'RAN simulator'),
+    gnbs: validateCount(values.gnbs, 'gNBs'),
+    ues: validateCount(values.ues, 'UEs'),
+    mcc: MCC_PATTERN.test(mcc) ? '' : 'MCC must be exactly 3 digits, for example 001.',
+    mnc: MNC_PATTERN.test(mnc) ? '' : 'MNC must be 2 or 3 digits, for example 01.',
+    tac: validateCount(values.tac, 'TAC'),
+    dnn: !dnn
+      ? 'DNN is required.'
+      : DNN_PATTERN.test(dnn)
+        ? ''
+        : 'DNN can only use letters, numbers, dots and hyphens.',
+    sst: validateCount(values.sst, 'Slice SST', 255),
+    subnet: validateSubnet(values.subnet),
+  }
+}
+
 export const NETWORK_NAME_MAX_LENGTH = 60
 export const NETWORK_DESCRIPTION_MAX_LENGTH = 300
 

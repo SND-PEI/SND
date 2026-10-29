@@ -4,6 +4,8 @@ import Icon from '../Icon.jsx'
 import NetworkModal from '../NetworkModal.jsx'
 import ProposalView, { KeyValueTable } from '../ProposalView.jsx'
 import logo from '../../assets/logo.png'
+import { useForm } from '../../utils/useForm.js'
+import { validateProposal } from '../../utils/validation.js'
 import {
   currentUser,
   deploymentSteps,
@@ -101,6 +103,7 @@ function ChatPage() {
       ) : (
         <>
           <div className="chat-scroll">
+            <h1 className="sr-only">{conversation.title}</h1>
             <div className="messages" role="log" aria-label="Conversation">
               {messages.map((m) =>
                 m.role === 'user' ? (
@@ -134,11 +137,12 @@ function ChatPage() {
               )}
               {replying && (
                 <AssistantMessage>
-                  <span className="typing" aria-label="Assistant is typing">
+                  <span className="typing" aria-hidden="true">
                     <span />
                     <span />
                     <span />
                   </span>
+                  <span className="sr-only">Assistant is typing…</span>
                 </AssistantMessage>
               )}
               <div ref={bottomRef} />
@@ -170,8 +174,14 @@ function AssistantMessage({ children }) {
 function Proposal({ proposal, current, decision, onDecide, onRefine }) {
   return (
     <article className="proposal">
-      <span className="tag tag--pill">{current ? 'Current proposal' : 'Previous proposal'}</span>
-      <ProposalView proposal={proposal} />
+      <span className="tag tag--pill" aria-hidden="true">
+        {current ? 'Current proposal' : 'Previous proposal'}
+      </span>
+      <ProposalView
+        proposal={proposal}
+        level={2}
+        status={current ? 'Current proposal' : 'Previous proposal'}
+      />
       <hr />
 
       {decision === 'refine' && current ? (
@@ -203,22 +213,14 @@ function Proposal({ proposal, current, decision, onDecide, onRefine }) {
 }
 
 function RefineForm({ initialValues, onSubmit }) {
-  const [values, setValues] = useState(initialValues)
+  const { values, fieldProps, handleSubmit, setValue } = useForm(initialValues, validateProposal)
 
   function step(key, delta) {
-    setValues((v) => ({
-      ...v,
-      [key]: Math.max(1, (Number(v[key]) || 0) + delta),
-    }))
-  }
-
-  function handleSubmit(e) {
-    e.preventDefault()
-    onSubmit(values)
+    setValue(key, Math.max(1, (Number(values[key]) || 0) + delta))
   }
 
   return (
-    <form className="refine" onSubmit={handleSubmit}>
+    <form className="refine" onSubmit={handleSubmit(onSubmit)} noValidate>
       <p className="refine-question">
         What would you like to change in this network configuration?
       </p>
@@ -227,53 +229,58 @@ function RefineForm({ initialValues, onSubmit }) {
         demonstration only.
       </p>
       <div className="refine-grid">
-        {proposalFields.map((f) => (
-          <div key={f.key} className="refine-field">
-            <label htmlFor={`refine-${f.key}`}>{f.label}</label>
-            {f.type === 'number' ? (
-              <span className="refine-number">
-                <input
-                  id={`refine-${f.key}`}
-                  className="refine-input"
-                  type="number"
-                  min={1}
-                  value={values[f.key]}
-                  onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                  aria-describedby={`refine-${f.key}-help`}
-                  required
-                />
-                <span className="refine-stepper">
-                  <button
-                    type="button"
-                    aria-label={`Increase ${f.label}`}
-                    onClick={() => step(f.key, 1)}
-                  >
-                    <Icon name="chevronUp" size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Decrease ${f.label}`}
-                    onClick={() => step(f.key, -1)}
-                  >
-                    <Icon name="chevronDown" size={12} />
-                  </button>
+        {proposalFields.map((f) => {
+          const { error, ...inputProps } = fieldProps(f.key)
+          const describedBy = `${f.key}-help${error ? ` ${f.key}-error` : ''}`
+          const input = (
+            <input
+              {...inputProps}
+              className="refine-input"
+              type={f.type === 'number' ? 'number' : 'text'}
+              min={f.type === 'number' ? 1 : undefined}
+              aria-required="true"
+              aria-invalid={Boolean(error)}
+              aria-describedby={describedBy}
+            />
+          )
+
+          return (
+            <div key={f.key} className="refine-field">
+              <label htmlFor={f.key}>{f.label}</label>
+              {f.type === 'number' ? (
+                <span className="refine-number">
+                  {input}
+                  <span className="refine-stepper">
+                    <button
+                      type="button"
+                      aria-label={`Increase ${f.label}`}
+                      onClick={() => step(f.key, 1)}
+                    >
+                      <Icon name="chevronUp" size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${f.label}`}
+                      onClick={() => step(f.key, -1)}
+                    >
+                      <Icon name="chevronDown" size={12} />
+                    </button>
+                  </span>
                 </span>
-              </span>
-            ) : (
-              <input
-                id={`refine-${f.key}`}
-                className="refine-input"
-                value={values[f.key]}
-                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
-                aria-describedby={`refine-${f.key}-help`}
-                required
-              />
-            )}
-            <p id={`refine-${f.key}-help`} className="refine-help">
-              {f.help}
-            </p>
-          </div>
-        ))}
+              ) : (
+                input
+              )}
+              <p id={`${f.key}-help`} className="refine-help">
+                {f.help}
+              </p>
+              {error && (
+                <p id={`${f.key}-error`} className="refine-error">
+                  {error}
+                </p>
+              )}
+            </div>
+          )
+        })}
       </div>
       <button type="submit" className="refine-submit">
         Apply Changes
@@ -285,8 +292,10 @@ function RefineForm({ initialValues, onSubmit }) {
 function Deployment({ deployment, savedNetwork, onSave }) {
   const [now, setNow] = useState(() => Date.now())
   const [saving, setSaving] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
   const network = deployment.network ?? mockNetwork
   const ref = useRef(null)
+  const savedLinkRef = useRef(null)
   const totalMs = deploymentSteps.length * DEPLOY_STEP_MS
   const done = now - deployment.startedAt >= totalMs
   const activeStep = Math.floor((now - deployment.startedAt) / DEPLOY_STEP_MS)
@@ -300,7 +309,16 @@ function Deployment({ deployment, savedNetwork, onSave }) {
     return () => clearInterval(interval)
   }, [done])
 
-  const status = done ? 'Network deployed successfully.' : deploymentSteps[activeStep]
+  useEffect(() => {
+    if (justSaved && savedNetwork) savedLinkRef.current?.focus()
+  }, [justSaved, savedNetwork])
+
+  const status = !done
+    ? deploymentSteps[activeStep]
+    : justSaved && savedNetwork
+      ? `Saved as “${savedNetwork.name}”.`
+      : 'Network deployed successfully.'
+
 
   return (
     <>
@@ -319,7 +337,9 @@ function Deployment({ deployment, savedNetwork, onSave }) {
               <p className="saved-note">
                 <Icon name="check" size={16} />
                 Saved as “{savedNetwork.name}”.
-                <Link to="/implementations">View in Implementations</Link>
+                <Link to="/implementations" ref={savedLinkRef}>
+                  View in Implementations
+                </Link>
               </p>
             ) : (
               <button type="button" className="btn-save" onClick={() => setSaving(true)}>
@@ -336,6 +356,7 @@ function Deployment({ deployment, savedNetwork, onSave }) {
                 onSubmit={(values) => {
                   onSave(values)
                   setSaving(false)
+                  setJustSaved(true)
                 }}
                 onClose={() => setSaving(false)}
               />

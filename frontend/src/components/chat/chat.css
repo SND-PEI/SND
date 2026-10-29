@@ -507,6 +507,17 @@
   color: var(--text-muted);
 }
 
+.refine-error {
+  margin: -4px 0 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.refine-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
 .refine-input {
   width: 100%;
   padding: 12px;
