@@ -107,7 +107,8 @@ As regras de unicidade por ID e de referências entre objetos são executadas
 pelo validador Python e não são exportadas automaticamente para o JSON Schema.
 
 Este método devolve um dicionário Python e inclui as definições dos modelos
-auxiliares. Não grava um ficheiro automaticamente. A geração de ficheiros em
-`shared/schemas/` ainda não está implementada; quando existir, esses ficheiros
-devem ser gerados a partir dos modelos, evitando manter duas definições
-manuais do mesmo contrato.
+auxiliares. O script `shared/generate_schemas.py` grava o resultado em
+`shared/schemas/network_spec.schema.json`. Na raiz do repositório, com o
+ambiente virtual ativo, executa `python -m shared.generate_schemas`.
+Não edites o schema manualmente. Consulta as instruções em
+[shared/schemas/README.md](../schemas/README.md).

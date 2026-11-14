@@ -40,3 +40,17 @@ o exemplo, a serialização JSON, IDs repetidos, referências inexistentes,
 limites das listas, campos obrigatórios, tipos e valores inválidos.
 O `pytest.ini` configura a descoberta de testes e a importação dos módulos
 a partir da raiz do repositório.
+
+## Gerar o JSON Schema
+
+Depois de alterar os modelos, executa na raiz com o ambiente virtual ativo:
+
+```bash
+python -m shared.generate_schemas
+python -m pytest -q
+```
+
+O resultado fica em `shared/schemas/network_spec.schema.json`. Este ficheiro
+é gerado automaticamente e deve acompanhar as alterações dos modelos no Git.
+Os testes detetam se ficou desatualizado. Consulta os detalhes e limitações em
+[shared/schemas/README.md](shared/schemas/README.md).
