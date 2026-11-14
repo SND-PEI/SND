@@ -1,4 +1,7 @@
 :root {
+  color-scheme: dark;
+  --bg-glow: #2f2760;
+  --text-accent: #c4b5fd;
   --bg: #241e48;
   --bg-deep: #17132f;
   --surface: #1d1938;
@@ -17,12 +20,37 @@
   --teal: #2dd4bf;
   --danger: #f87171;
   --success: #86e0a6;
+  --success-bg: #86e0a6;
   --radius: 10px;
 
   font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f1fb;
+  --bg-deep: #eae5f5;
+  --bg-glow: #ffffff;
+  --surface: #ffffff;
+  --sidebar-bg: #f5f2fb;
+  --main-bg: #fcfbff;
+  --surface-raised: #ece6f7;
+  --border: #d5cce6;
+  --border-focus: #7541d1;
+  --input-bg: #ffffff;
+  --text: #272039;
+  --text-muted: #665c7c;
+  --text-placeholder: #766b8b;
+  --text-accent: #6940ac;
+  --accent: #7541d1;
+  --accent-hover: #6232b8;
+  --brand: #943b91;
+  --teal: #087f72;
+  --danger: #b42332;
+  --success: #227342;
 }
 
 *,
@@ -34,7 +62,7 @@
 body {
   margin: 0;
   min-height: 100vh;
-  background: radial-gradient(ellipse at top, #2f2760 0%, var(--bg) 45%, var(--bg-deep) 100%) fixed;
+  background: radial-gradient(ellipse at top, var(--bg-glow) 0%, var(--bg) 45%, var(--bg-deep) 100%) fixed;
 }
 
 button,
@@ -49,4 +77,42 @@ textarea {
   background: #f1effa;
   border-radius: 50%;
   box-shadow: 0 0 20px rgba(124, 58, 237, 0.4);
+}
+
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: var(--surface-raised);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.topbar > .theme-toggle {
+  margin-left: 0;
+}
+
+@media (max-width: 768px) {
+  .topbar > .theme-toggle {
+    margin-left: auto;
+  }
+}
+
+.auth-theme-toggle {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
 }
