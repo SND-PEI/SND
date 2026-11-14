@@ -1,1 +1,42 @@
 # SND
+
+## Desenvolver e testar os contratos Python
+
+Requer Python 3.11 ou superior. Na raiz do repositório:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+O ambiente virtual `.venv/` isola as dependências e não é incluído no Git.
+As dependências atuais são Pydantic v2 e Pytest. Para sair do ambiente,
+executa `deactivate`.
+
+Os modelos estão documentados em [shared/models/README.md](shared/models/README.md).
+O exemplo [network_spec.json](shared/examples/network_spec.json) contém um
+plano válido segundo o contrato atual, com duas VMs, um gNB e dois UEs.
+É um exemplo de dados para validação, não uma rede pronta a executar:
+inclui apenas uma função de rede e recursos ilustrativos.
+
+Para validar o exemplo manualmente, a partir da raiz e com o ambiente ativo:
+
+```bash
+python - <<'PY'
+from pathlib import Path
+from shared.models.network_spec import NetworkSpec
+
+json_text = Path("shared/examples/network_spec.json").read_text(encoding="utf-8")
+spec = NetworkSpec.model_validate_json(json_text)
+print(f"Plano válido: {spec.name}")
+print(f"VMs: {len(spec.virtual_machines)}; UEs: {len(spec.ues)}")
+PY
+```
+
+Os testes em [tests/test_network_spec.py](tests/test_network_spec.py) verificam
+o exemplo, a serialização JSON, IDs repetidos, referências inexistentes,
+limites das listas, campos obrigatórios, tipos e valores inválidos.
+O `pytest.ini` configura a descoberta de testes e a importação dos módulos
+a partir da raiz do repositório.
