@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "revision": 1,
+  "name": "Contract demonstration",
+  "virtual_machines": [
+    {
+      "id": "vm-core",
+      "name": "Core",
+      "vcpu_count": 2,
+      "memory_mb": 4096,
+      "disk_gb": 20
+    },
+    {
+      "id": "vm-ran",
+      "name": "RAN",
+      "vcpu_count": 2,
+      "memory_mb": 2048,
+      "disk_gb": 20
+    }
+  ],
+  "network_functions": [
+    {
+      "id": "nf-amf",
+      "name": "AMF",
+      "implementation": "open5gs",
+      "vm_id": "vm-core"
+    }
+  ],
+  "slices": [
+    {"id": "slice-demo", "name": "Demo", "sst": 1, "sd": "000001"}
+  ],
+  "gnbs": [
+    {
+      "id": "gnb-1",
+      "implementation": "ueransim",
+      "vm_id": "vm-ran",
+      "slice_ids": ["slice-demo"]
+    }
+  ],
+  "ues": [
+    {
+      "id": "ue-1",
+      "implementation": "ueransim",
+      "vm_id": "vm-ran",
+      "slice_id": "slice-demo"
+    },
+    {
+      "id": "ue-2",
+      "implementation": "ueransim",
+      "vm_id": "vm-ran",
+      "slice_id": "slice-demo"
+    }
+  ]
+}
