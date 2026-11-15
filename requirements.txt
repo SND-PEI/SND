@@ -1,5 +1,7 @@
-# Runtime dependencies. Python 3.11+ is required by the shared model.
+# API and test dependencies. Python 3.11+ is required by the shared model.
 fastapi>=0.115,<1
 pydantic>=2,<3
 email-validator>=2,<3
 uvicorn>=0.30,<1
+pytest>=8,<10
+httpx>=0.27,<1

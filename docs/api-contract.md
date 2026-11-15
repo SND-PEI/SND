@@ -139,7 +139,7 @@ Generic jobs no longer require planning-only `intent` or `missing_fields`. Job s
 Start the application from the repository root with `backend/.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload` and open `http://127.0.0.1:8000/docs`. Swagger loads the 36 operations (35 stubs and health) from `/openapi.json`. Valid requests to stubs return 501; `/health` returns 200. Success codes in Swagger describe future behavior.
 
 Automated contract tests are included in `backend/tests/test_api_contract.py`.
-From the repository root, install `requirements-dev.txt` and run
+From the repository root, install `requirements.txt` and run
 `python -m pytest -q` with the virtual environment activated. The test client
 runs the application without external infrastructure. Coverage includes the
 exact operation inventory, documented schemas/status codes/path parameters,

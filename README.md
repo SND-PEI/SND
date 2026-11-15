@@ -35,7 +35,7 @@ See [the API contract](docs/api-contract.md) for schemas and pending decisions.
 With the virtual environment activated, run from the repository root:
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements.txt
 python -m pytest -q
 ```
 
