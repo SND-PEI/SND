@@ -1,0 +1,333 @@
+{
+  "$defs": {
+    "CoreSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "const": "open5gs-5g-sa",
+          "title": "Profile",
+          "type": "string"
+        },
+        "vm_id": {
+          "minLength": 1,
+          "title": "Vm Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profile",
+        "vm_id"
+      ],
+      "title": "CoreSpec",
+      "type": "object"
+    },
+    "DnnSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "subnet": {
+          "anyOf": [
+            {
+              "format": "ipv4network",
+              "type": "string"
+            },
+            {
+              "format": "ipv6network",
+              "type": "string"
+            }
+          ],
+          "title": "Subnet"
+        },
+        "nat": {
+          "title": "Nat",
+          "type": "boolean"
+        },
+        "slice_id": {
+          "minLength": 1,
+          "title": "Slice Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "subnet",
+        "nat",
+        "slice_id"
+      ],
+      "title": "DnnSpec",
+      "type": "object"
+    },
+    "GnbSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "implementation": {
+          "const": "ueransim",
+          "title": "Implementation",
+          "type": "string"
+        },
+        "vm_id": {
+          "minLength": 1,
+          "title": "Vm Id",
+          "type": "string"
+        },
+        "slice_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Slice Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "implementation",
+        "vm_id",
+        "slice_ids"
+      ],
+      "title": "GnbSpec",
+      "type": "object"
+    },
+    "PlmnSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "mcc": {
+          "pattern": "^[0-9]{3}$",
+          "title": "Mcc",
+          "type": "string"
+        },
+        "mnc": {
+          "pattern": "^[0-9]{2,3}$",
+          "title": "Mnc",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mcc",
+        "mnc"
+      ],
+      "title": "PlmnSpec",
+      "type": "object"
+    },
+    "SliceSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "sst": {
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Sst",
+          "type": "integer"
+        },
+        "sd": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sd"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sst"
+      ],
+      "title": "SliceSpec",
+      "type": "object"
+    },
+    "UeGroupSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "implementation": {
+          "const": "ueransim",
+          "title": "Implementation",
+          "type": "string"
+        },
+        "count": {
+          "exclusiveMinimum": 0,
+          "title": "Count",
+          "type": "integer"
+        },
+        "vm_id": {
+          "minLength": 1,
+          "title": "Vm Id",
+          "type": "string"
+        },
+        "dnn_names": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Dnn Names",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "implementation",
+        "count",
+        "vm_id",
+        "dnn_names"
+      ],
+      "title": "UeGroupSpec",
+      "type": "object"
+    },
+    "VirtualMachineSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "vcpu_count": {
+          "exclusiveMinimum": 0,
+          "title": "Vcpu Count",
+          "type": "integer"
+        },
+        "memory_mb": {
+          "exclusiveMinimum": 0,
+          "title": "Memory Mb",
+          "type": "integer"
+        },
+        "disk_gb": {
+          "exclusiveMinimum": 0,
+          "title": "Disk Gb",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "vcpu_count",
+        "memory_mb",
+        "disk_gb"
+      ],
+      "title": "VirtualMachineSpec",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "2.0",
+      "default": "2.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "revision": {
+      "default": 1,
+      "exclusiveMinimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "plmn": {
+      "$ref": "#/$defs/PlmnSpec"
+    },
+    "tac": {
+      "maximum": 16777215,
+      "minimum": 1,
+      "title": "Tac",
+      "type": "integer"
+    },
+    "virtual_machines": {
+      "items": {
+        "$ref": "#/$defs/VirtualMachineSpec"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Virtual Machines",
+      "type": "array"
+    },
+    "core": {
+      "$ref": "#/$defs/CoreSpec"
+    },
+    "slices": {
+      "items": {
+        "$ref": "#/$defs/SliceSpec"
+      },
+      "minItems": 1,
+      "title": "Slices",
+      "type": "array"
+    },
+    "dnns": {
+      "items": {
+        "$ref": "#/$defs/DnnSpec"
+      },
+      "minItems": 1,
+      "title": "Dnns",
+      "type": "array"
+    },
+    "gnbs": {
+      "items": {
+        "$ref": "#/$defs/GnbSpec"
+      },
+      "minItems": 1,
+      "title": "Gnbs",
+      "type": "array"
+    },
+    "ue_groups": {
+      "items": {
+        "$ref": "#/$defs/UeGroupSpec"
+      },
+      "minItems": 1,
+      "title": "Ue Groups",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "plmn",
+    "tac",
+    "virtual_machines",
+    "core",
+    "slices",
+    "dnns",
+    "gnbs",
+    "ue_groups"
+  ],
+  "title": "NetworkSpec",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
