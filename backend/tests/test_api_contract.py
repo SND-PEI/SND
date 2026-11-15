@@ -8,8 +8,6 @@ from app.main import app
 from app.schemas.network_specs import NetworkSpecResponse
 from shared.models.network_spec import NetworkSpec
 
-
-# Independent inventory: changes to routes must explicitly update the contract.
 # Method, path, intended success, response model (array suffix for collections).
 OPERATIONS = [
     ('post', '/auth/register', 201, 'UserResponse'),
@@ -69,8 +67,7 @@ def concrete(path):
 
 @pytest.fixture(scope='module')
 def client():
-    # Context manager exercises application startup/shutdown; disable redirects so
-    # canonical collection URLs cannot silently pass through a 307 response.
+    # Context manager exercises application startup/shutdown; disable redirects so canonical collection URLs cannot silently pass through a 307 response.
     with TestClient(app, follow_redirects=False) as client:
         yield client
 
