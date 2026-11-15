@@ -1,0 +1,23 @@
+from datetime import datetime
+from pydantic import BaseModel
+from app.schemas.jobs import JobAcceptedResponse
+
+
+class CreateMessageRequest(BaseModel):
+    text: str
+
+
+class ConversationResponse(BaseModel):
+    id: str
+    title: str
+    createdAt: datetime
+
+
+class MessageResponse(BaseModel):
+    sender: str
+    text: str
+    sentAt: datetime
+
+
+class MessageAcceptedResponse(JobAcceptedResponse):
+    """Identifies asynchronous message processing, not its completion."""
