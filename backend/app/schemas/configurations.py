@@ -8,6 +8,7 @@ class CreateConfigGenerationRequest(BaseModel):
 
 class GeneratedConfigResponse(BaseModel):
     path: str
+    content: str
     template: str
     version: int
 
