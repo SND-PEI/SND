@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "name": "s1-basic",
+  "plmn": { "mcc": "001", "mnc": "01" },
+  "tac": 1,
+  "virtual_machines": [
+    { "id": "vm-1", "name": "snd-vm", "vcpu_count": 2, "memory_mb": 4096, "disk_gb": 30 }
+  ],
+  "network_functions": [
+    { "id": "core", "name": "Open5GS core", "implementation": "open5gs", "vm_id": "vm-1" }
+  ],
+  "slices": [
+    { "id": "embb", "name": "eMBB", "sst": 1, "dnn_ids": ["internet"] }
+  ],
+  "dnns": [
+    { "id": "internet", "name": "internet", "subnet": "192.168.100.0/24", "nat": true }
+  ],
+  "gnbs": [
+    { "id": "gnb-1", "implementation": "ueransim", "vm_id": "vm-1", "slice_ids": ["embb"] }
+  ],
+  "ue_groups": [
+    { "id": "ues", "implementation": "ueransim", "vm_id": "vm-1", "count": 1, "slice_id": "embb", "dnn_ids": ["internet"] }
+  ]
+}
