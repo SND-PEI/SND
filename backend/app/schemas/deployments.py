@@ -1,5 +1,6 @@
 from datetime import datetime
 from pydantic import BaseModel, Field
+from shared.models.statuses import DeploymentStatus
 
 
 class CreateDeploymentRequest(BaseModel):
@@ -20,7 +21,7 @@ class DeploymentResponse(BaseModel):
     spec_id: str
     version: int
     user_id: str
-    status: str
+    status: DeploymentStatus
     startedAt: datetime | None
     stoppedAt: datetime | None
     nodes: list[NodeResponse]

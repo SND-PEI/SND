@@ -70,7 +70,7 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 
 | Method | Path | Intended success | Basis / semantics |
 |---|---|---|---|
-| GET | `/jobs/{job_id}` | 200 | NFR06, NFR08, NFR11, NFR12; FR35. Status vocabulary remains unspecified. |
+| GET | `/jobs/{job_id}` | 200 | NFR06, NFR08, NFR11, NFR12; FR35. Initial job status enum is pending Worker review. |
 | GET | `/jobs/{job_id}/steps` | 200 | NFR06, NFR08, NFR11, NFR12; FR35. |
 
 ### saved_networks.py
@@ -115,7 +115,7 @@ Created:
 - `schemas/saved_networks.py`: `SaveNetworkRequest`, `SavedNetworkResponse`, `UpdateSavedNetworkRequest`.
 - `schemas/diagnoses.py`: `FixProposalResponse`.
 
-`JobAcceptedResponse` is reused for asynchronous operations; `MessageAcceptedResponse` inherits it. `GeneratedConfigResponse` is shared by generation and saved-network responses. Simple collections use arrays without invented pagination. Domain timestamps retain the diagram's camelCase field names. IDs use strings, consistent with existing `UserResponse`; versions use integers without undocumented bounds. Status fields remain strings, with no invented enums. Diff/fix changes remain opaque JSON. `NetworkSpecResponse.spec` is the shared `NetworkSpec`, with its exact version in `spec.revision`; the duplicate response `version` and untyped `components` fields are removed. API request/path `version` selects that revision.
+`JobAcceptedResponse` is reused for asynchronous operations; `MessageAcceptedResponse` inherits it. `GeneratedConfigResponse` is shared by generation and saved-network responses. Simple collections use arrays without invented pagination. Domain timestamps retain the diagram's camelCase field names. IDs use strings, consistent with existing `UserResponse`; versions use integers without undocumented bounds. Job, step and deployment statuses use shared string enums proposed for Worker review. Fix-proposal and NetworkSpec statuses remain strings pending agreement. Diff/fix changes remain opaque JSON. `NetworkSpecResponse.spec` is the shared `NetworkSpec`, with its exact version in `spec.revision`; the duplicate response `version` and untyped `components` fields are removed. API request/path `version` selects that revision.
 
 Messages now include `id`, optional `spec_id` and `spec_version` for the exact plan produced by a reply. Conversations expose the current plan reference with the same optional fields. Async message acceptance still returns a job ID, since no spec exists yet at acceptance.
 
@@ -129,7 +129,7 @@ Generic jobs no longer require planning-only `intent` or `missing_fields`. Job s
 - **Downloads:** archive layout and media type are unspecified. `application/octet-stream` is a generic binary placeholder; ZIP is not required. No file handling is implemented.
 - **Shared NetworkSpec:** the PR #1 model is reused unchanged; its documented limits still apply. Agree on status vocabulary separately from the plan schema.
 - **Diffs and fixes:** define machine-readable change representations. The API currently treats changes as JSON. Fix approval declares 202 with a job ID, following asynchronous Executor application; it does not imply completed repair. Rejection is now exposed as a synchronous decision returning the proposal; no rejection execution logic is implemented.
-- **Statuses and job results:** agree on deployment, job, step and fix-proposal values before introducing enums. Generic jobs omit planning-only fields. A future typed planning result can hold intent and missing fields; result associations still need agreement.
+- **Statuses and job results:** review the initial job, step and deployment enums against the forthcoming `deploy()` implementation with Mário. Review the initial FixProposalStatus values with Francisco. Generic jobs omit planning-only fields; a typed planning result and result associations still need agreement.
 - **Deployment resources:** specify reservation units, full allocated-resource representation, and UE registration/connectivity representation. Current responses include the documented nodes plus user/spec associations from FR35; the contract remains incomplete for detailed resource reporting.
 - **Saved networks:** define how original request and configuration associations are resolved from the exact spec version, including networks saved before configs exist. The create request uses name and exact spec reference; responses expose request/configuration data required by FR29. Reopening/refinement conversation association remains to be specified.
 - **General field conventions:** confirm ID/version formats, nullable fields, and schema payload types with the future shared model. Diagram attributes identify concepts but do not define wire types. Conversation title assignment is unspecified, so creating one requires no body. Authentication/logout mechanism and all authorization remain deferred.
@@ -150,3 +150,31 @@ response fields. These tests do not implement or validate business logic.
 Further decisions include explicit-null semantics in partial updates and deletion
 retention/cascading policies. Saved-network editing changes only its name;
 specification changes use the conversation refinement workflow.
+
+## Initial status enums for review
+
+`shared/models/statuses.py` defines the allowed values shared by the API and
+future Worker. The values below are an initial proposal, not extracted from
+`deploy()`: that implementation was not present in the published branches when
+these enums were added. Mário should review deployment and step values against
+its output before integration.
+
+| Enum | Values | Meaning |
+|---|---|---|
+| `FixProposalStatus` | `pending`, `approved`, `rejected` | User decision on the correction; pending review with Francisco. |
+| `JobStatus` | `pending`, `running`, `succeeded`, `failed` | State of the asynchronous operation. |
+| `JobStepStatus` | `pending`, `running`, `succeeded`, `failed` | State of an individual execution step. |
+| `DeploymentStatus` | `pending`, `deploying`, `running`, `failed`, `stopping`, `stopped` | State of the network and its infrastructure. |
+
+A deployment job can be `succeeded` while the network is `running`. For stop,
+`stopping` means cleanup is in progress; `stopped` means shutdown, VM deletion
+and resource release have completed. Failed cleanup must not be reported as
+`stopped`. These are contract meanings only; no transitions, persistence or
+Worker execution are implemented. All endpoint stubs still return 501.
+
+Job and step enums are separate even though their initial values match, so
+future changes can be reviewed independently. `FixProposalResponse.status`
+uses the initial FixProposalStatus enum, pending review with Francisco. Node state and
+NetworkSpec status are outside this enum change.
+
+For fix proposals, `pending` means awaiting a user decision, `approved` means the user authorized the correction, and `rejected` means the user declined it. Approval does not imply successful execution; execution is tracked through the associated job and deployment. No transition or approval logic is implemented.

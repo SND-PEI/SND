@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from shared.models.statuses import JobStatus, JobStepStatus
 
 
 class JobAcceptedResponse(BaseModel):
@@ -8,12 +9,11 @@ class JobAcceptedResponse(BaseModel):
 class JobResponse(BaseModel):
     id: str
     type: str
-    # TODO: Specify status values with the Worker contract.
-    status: str
+    status: JobStatus
 
 
 class JobStepResponse(BaseModel):
     name: str
-    status: str
+    status: JobStepStatus
     error: str | None
     error_lines: list[str] = Field(default_factory=list)
