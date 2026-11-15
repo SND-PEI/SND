@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class JobAcceptedResponse(BaseModel):
@@ -16,3 +16,4 @@ class JobStepResponse(BaseModel):
     name: str
     status: str
     error: str | None
+    error_lines: list[str] = Field(default_factory=list)

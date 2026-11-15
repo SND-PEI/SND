@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CreateDeploymentRequest(BaseModel):
@@ -24,6 +24,7 @@ class DeploymentResponse(BaseModel):
     startedAt: datetime | None
     stoppedAt: datetime | None
     nodes: list[NodeResponse]
+    error_lines: list[str] = Field(default_factory=list)
     # TODO: Specify reservation/resource units and UE connectivity status representation.
 
 
