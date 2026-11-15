@@ -51,7 +51,7 @@ async def get_deployment_checks(deployment_id: str):
     status_code=status.HTTP_202_ACCEPTED,
     response_model=JobAcceptedResponse,
     summary='Request network shutdown and resource release',
-    description='UC11; FR28, FR35. Acceptance does not mean resources have been released. Currently returns 501; business logic is not implemented.',
+    description='UC11; FR28, FR35. Stops the network, deletes its VMs and releases their resources. Stopped networks are not restarted; a new deployment is required. Acceptance does not mean resources have been released. Currently returns 501; business logic is not implemented.',
 )
 async def stop_deployment(deployment_id: str):
     # TODO: Integrate the deployments service after its contract is specified.
