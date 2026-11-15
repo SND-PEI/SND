@@ -28,6 +28,6 @@ class DeploymentResponse(BaseModel):
 
 
 class DeploymentCheckResponse(BaseModel):
-    check: str
+    name: str
     passed: bool
-    output: str
+    detail: str
