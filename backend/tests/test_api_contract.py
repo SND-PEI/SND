@@ -1,11 +1,14 @@
 """HTTP contract checks; no database, Worker, or running server required."""
+import json
+from pathlib import Path
 import re
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
-from app.schemas.network_specs import NetworkSpecResponse
+from app.schemas.network_specs import NetworkSpecResponse, NetworkSpecVersionResponse
 from shared.models.network_spec import NetworkSpec
 
 # Method, path, intended success, response model (array suffix for collections).
@@ -195,9 +198,12 @@ def test_shared_network_spec_is_exposed(openapi):
     for model in ('NetworkSpecResponse', 'NetworkSpecVersionResponse'):
         assert schemas[model]['properties']['spec']['$ref'] == '#/components/schemas/NetworkSpec'
         assert 'components' not in schemas[model]['properties']
-    assert {'revision', 'virtual_machines', 'network_functions', 'slices', 'gnbs', 'ues'} <= set(
-        schemas['NetworkSpec']['properties']
-    )
+    properties = schemas['NetworkSpec']['properties']
+    assert {'revision', 'virtual_machines', 'plmn', 'tac', 'core', 'slices',
+            'dnns', 'gnbs', 'ue_groups'} <= set(properties)
+    assert not {'network_functions', 'ues'} & set(properties)
+    assert properties['schema_version']['const'] == '2.0'
+    assert {'plmn', 'tac', 'core', 'dnns', 'ue_groups'} <= set(schemas['NetworkSpec']['required'])
 
 
 def test_frontend_and_worker_response_fields(openapi):
@@ -212,3 +218,42 @@ def test_frontend_and_worker_response_fields(openapi):
     assert schemas['GeneratedConfigResponse']['properties']['content']['type'] == 'string'
     assert {'spec_id', 'version'} <= set(schemas['ConfigGenerationResponse']['required'])
     assert not {'intent', 'missing_fields'} & set(schemas['JobResponse']['properties'])
+
+
+@pytest.fixture
+def shared_spec_example():
+    path = Path(__file__).resolve().parents[2] / 'shared/examples/network_spec.json'
+    return json.loads(path.read_text())
+
+
+@pytest.mark.parametrize('response_model', [NetworkSpecResponse, NetworkSpecVersionResponse])
+def test_api_response_accepts_shared_v2_example(response_model, shared_spec_example):
+    response = response_model.model_validate({
+        'id': 'spec-1', 'status': 'validated',
+        'createdAt': '2026-11-15T12:00:00Z', 'spec': shared_spec_example,
+    })
+    assert isinstance(response.spec, NetworkSpec)
+    assert response.model_dump(mode='json')['spec'] == shared_spec_example
+
+
+@pytest.mark.parametrize('field', ['plmn', 'tac', 'core', 'dnns', 'ue_groups'])
+def test_api_response_requires_v2_fields(shared_spec_example, field):
+    shared_spec_example.pop(field)
+    with pytest.raises(ValidationError) as error:
+        NetworkSpecResponse.model_validate({
+            'id': 'spec-1', 'status': 'validated',
+            'createdAt': '2026-11-15T12:00:00Z', 'spec': shared_spec_example,
+        })
+    assert any(item['loc'] == ('spec', field) for item in error.value.errors())
+
+
+@pytest.mark.parametrize('field', ['network_functions', 'ues'])
+def test_api_response_rejects_legacy_spec_fields(shared_spec_example, field):
+    shared_spec_example[field] = []
+    with pytest.raises(ValidationError) as error:
+        NetworkSpecResponse.model_validate({
+            'id': 'spec-1', 'status': 'validated',
+            'createdAt': '2026-11-15T12:00:00Z', 'spec': shared_spec_example,
+        })
+    assert any(item['loc'] == ('spec', field) and item['type'] == 'extra_forbidden'
+               for item in error.value.errors())
