@@ -1,14 +1,14 @@
 from datetime import datetime
 from pydantic import BaseModel, JsonValue
+from shared.models.network_spec import NetworkSpec
 
 
 class NetworkSpecResponse(BaseModel):
     id: str
-    version: int
     status: str
     createdAt: datetime
-    # TODO: Define the shared Component schema with the Worker; no model exists yet.
-    components: list[dict[str, JsonValue]]
+    # The exact plan version is spec.revision, from the shared contract.
+    spec: NetworkSpec
 
 
 class NetworkSpecVersionResponse(NetworkSpecResponse):
