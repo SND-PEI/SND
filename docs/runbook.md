@@ -24,3 +24,23 @@ sudo systemctl enable --now mongod
 ```
 
 Check: `systemctl is-active mongod` prints `active`.
+
+## 2. Open5GS
+
+Install from the Open5GS PPA. Paste one line at a time: `add-apt-repository` reads the keyboard and swallows the
+lines pasted after it.
+
+```bash
+sudo add-apt-repository -y ppa:open5gs/latest
+sudo apt-get install -y open5gs
+```
+
+Freeze every Open5GS package so `apt upgrade` can't move past the pinned version:
+
+```bash
+sudo apt-mark hold $(dpkg-query -W -f '${Package}\n' 'open5gs*')
+```
+
+Check: `dpkg -l open5gs | tail -1` shows `2.8.0~noble5`, and `systemctl list-units 'open5gs-*'` lists 17 services,
+all `active running`. Each NF is a systemd service (`open5gs-amfd`, `open5gs-smfd`, ...), configs in `/etc/open5gs/`,
+logs in `/var/log/open5gs/`.
