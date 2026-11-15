@@ -10,7 +10,7 @@ router = APIRouter(prefix='/saved-networks', tags=['Saved networks'], responses=
 
 
 @router.post(
-    '/',
+    '',
     status_code=status.HTTP_201_CREATED,
     response_model=SavedNetworkResponse,
     summary='Save a network plan for reuse',
@@ -22,7 +22,7 @@ async def save_network(data: SaveNetworkRequest):
 
 
 @router.get(
-    '/',
+    '',
     status_code=status.HTTP_200_OK,
     response_model=list[SavedNetworkResponse],
     summary='List the current user’s saved networks',

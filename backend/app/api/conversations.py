@@ -11,7 +11,7 @@ router = APIRouter(prefix='/conversations', tags=['Conversations'], responses={5
 
 
 @router.post(
-    '/',
+    '',
     status_code=status.HTTP_201_CREATED,
     response_model=ConversationResponse,
     summary='Create a network conversation',

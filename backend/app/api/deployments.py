@@ -11,7 +11,7 @@ router = APIRouter(prefix='/deployments', tags=['Deployments'], responses={501: 
 
 
 @router.post(
-    '/',
+    '',
     status_code=status.HTTP_202_ACCEPTED,
     response_model=JobAcceptedResponse,
     summary='Request deployment of an approved specification',
