@@ -4,11 +4,11 @@
 
 Reviewed the official [use cases](https://mariosantoslp.github.io/SND-microsite/docs/milestones/semester1/ms2-elaboration/use-cases), [requirements](https://mariosantoslp.github.io/SND-microsite/docs/milestones/semester1/ms2-elaboration/requirements), [domain model and diagram](https://mariosantoslp.github.io/SND-microsite/docs/milestones/semester1/ms2-elaboration/domain-model), and [architecture](https://mariosantoslp.github.io/SND-microsite/docs/milestones/semester1/ms2-elaboration/architecture) on 2026-11-15. Browser retrieval failed; direct HTTPS retrieval succeeded for all four pages and the domain diagram.
 
-The API declares 31 operations plus the unchanged health endpoint. Every new operation calls the existing `not_implemented()` helper. Success responses document intended future behavior; valid requests currently receive 501. No services, repositories, database access, Worker calls, authentication dependencies or business logic were added. No URL version prefix was added.
+The API declares 35 operations plus the unchanged health endpoint. Every new operation calls the existing `not_implemented()` helper. Success responses document intended future behavior; valid requests currently receive 501. No services, repositories, database access, Worker calls, authentication dependencies or business logic were added. No URL version prefix was added.
 
 ## Files
 
-Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.py` and this report. Routers cover authentication, users, conversations, NetworkSpecs, configurations, deployments, jobs, saved networks, fix proposals and knowledge administration. No admin-specific schema is defined because document input is unresolved. No shared domain schema existed in `shared/schemas/`.
+Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.py` and this report. Routers cover authentication, users, conversations, NetworkSpecs, configurations, deployments, jobs, saved networks, fix proposals and knowledge administration. No admin-specific schema is defined because document input is unresolved. The shared `NetworkSpec` model is imported from `shared/models/network_spec.py`, taken unchanged from PR #1 at commit `24b7f1051852d21ea7b534d336e9111fa7943c3f`. This branch carries that exact file so a fresh clone is runnable before PR #1 merges. No unrelated files from that PR are included.
 
 ## Endpoints and requirements
 
@@ -32,10 +32,11 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 
 | Method | Path | Intended success | Basis / semantics |
 |---|---|---|---|
-| POST | `/conversations/` | 201 | UC04-UC05, UC07; FR04, FR06, FR12-FR17. No creation body is specified. |
+| POST | `/conversations` | 201 | UC04-UC05, UC07; FR04, FR06, FR12-FR17. No creation body is specified. |
 | GET | `/conversations/{conversation_id}` | 200 | UC04-UC05, UC07; FR04, FR06, FR12-FR17. |
 | POST | `/conversations/{conversation_id}/messages` | 202 | UC04-UC05, UC07; FR04, FR06, FR12-FR17. Accepts requests, clarification replies and refinement instructions; processing is asynchronous. |
 | GET | `/conversations/{conversation_id}/messages` | 200 | UC04-UC05, UC07; FR04, FR06, FR12-FR17. |
+| GET | `/conversations` | 200 | Review feedback: populate the conversation sidebar. |
 
 ### network_specs.py
 
@@ -45,12 +46,13 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 | GET | `/network-specs/{spec_id}/versions/{version}` | 200 | UC06-UC07; FR16, FR18. |
 | GET | `/network-specs/{spec_id}/versions/{version}/diff` | 200 | UC07; FR16. Diff format remains to be specified. |
 | POST | `/network-specs/{spec_id}/versions/{version}/approve` | 200 | UC06, UC09; FR18. Records approval; does not start deployment or bypass validation. |
+| GET | `/network-specs/{spec_id}/versions` | 200 | Review feedback: list available revisions. |
 
 ### configurations.py
 
 | Method | Path | Intended success | Basis / semantics |
 |---|---|---|---|
-| POST | `/network-specs/{spec_id}/config-generations` | 202 | UC08; FR19-FR21. Requires a validated specification; version selection remains to be specified. |
+| POST | `/network-specs/{spec_id}/config-generations` | 202 | UC08; FR19-FR21. Requires a validated specification and a JSON body containing `version`, corresponding to `NetworkSpec.revision`. |
 | GET | `/config-generations/{generation_id}` | 200 | UC08; FR19-FR21. |
 | GET | `/config-generations/{generation_id}/download` | 200 | UC08; FR20-FR21. Binary response; packaging and exact media type remain unspecified. No files are generated or read by this stub. |
 
@@ -58,10 +60,11 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 
 | Method | Path | Intended success | Basis / semantics |
 |---|---|---|---|
-| POST | `/deployments/` | 202 | UC09, UC14; FR10, FR18, FR22-FR27, FR31, FR35. Requires validation and exact-version approval. Acceptance does not mean deployment is complete. |
+| POST | `/deployments` | 202 | UC09, UC14; FR10, FR18, FR22-FR27, FR31, FR35. Requires validation and exact-version approval. Acceptance does not mean deployment is complete. |
 | GET | `/deployments/{deployment_id}` | 200 | UC10; FR27, FR35. |
 | GET | `/deployments/{deployment_id}/checks` | 200 | UC09-UC10; FR24-FR25, FR27. |
-| POST | `/deployments/{deployment_id}/stop` | 202 | UC11; FR28, FR35. Acceptance does not mean resources have been released. |
+| POST | `/deployments/{deployment_id}/stop` | 202 | UC11; FR28, FR35. Stops the network, deletes its VMs and releases resources; a new deployment is needed to run it again. Acceptance does not mean cleanup is complete. |
+| GET | `/deployments` | 200 | Review feedback: list the user's deployments. |
 
 ### jobs.py
 
@@ -74,10 +77,9 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 
 | Method | Path | Intended success | Basis / semantics |
 |---|---|---|---|
-| POST | `/saved-networks/` | 201 | UC12; FR29, FR32. Preserve the request, exact specification and associated configurations. |
-| GET | `/saved-networks/` | 200 | UC13; FR30, FR32. Ownership enforcement is deferred. |
+| POST | `/saved-networks` | 201 | UC12; FR29, FR32. Preserve the request, exact specification and associated configurations. |
+| GET | `/saved-networks` | 200 | UC13; FR30, FR32. Ownership enforcement is deferred. |
 | GET | `/saved-networks/{network_id}` | 200 | UC13-UC14; FR30-FR32. Refinement uses conversations; redeployment uses deployments. |
-
 | PATCH | `/saved-networks/{network_id}` | 200 | Newly confirmed metadata editing; name only |
 | DELETE | `/saved-networks/{network_id}` | 204 | Newly confirmed deletion; deployment/history effects deferred |
 
@@ -87,6 +89,7 @@ Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.
 |---|---|---|---|
 | GET | `/fix-proposals/{proposal_id}` | 200 | FR24-FR25. Internal diagnostic tools are not exposed. |
 | POST | `/fix-proposals/{proposal_id}/approve` | 202 | FR25. The Executor applies the approved correction; acceptance does not mean the repair is complete. |
+| POST | `/fix-proposals/{proposal_id}/reject` | 200 | Review feedback: record rejection without execution; returns FixProposalResponse. |
 
 ### admin.py
 
@@ -107,28 +110,34 @@ Created:
 - `schemas/jobs.py`: `JobAcceptedResponse`, `JobResponse`, `JobStepResponse`.
 - `schemas/conversations.py`: `CreateMessageRequest`, `ConversationResponse`, `MessageResponse`, `MessageAcceptedResponse`.
 - `schemas/network_specs.py`: `NetworkSpecResponse`, `NetworkSpecVersionResponse`, `NetworkSpecDiffResponse`, `ApprovalResponse`.
-- `schemas/configurations.py`: `GeneratedConfigResponse`, `ConfigGenerationResponse`.
+- `schemas/configurations.py`: `CreateConfigGenerationRequest`, `GeneratedConfigResponse`, `ConfigGenerationResponse`.
 - `schemas/deployments.py`: `CreateDeploymentRequest`, `NodeResponse`, `DeploymentResponse`, `DeploymentCheckResponse`.
 - `schemas/saved_networks.py`: `SaveNetworkRequest`, `SavedNetworkResponse`, `UpdateSavedNetworkRequest`.
 - `schemas/diagnoses.py`: `FixProposalResponse`.
 
-`JobAcceptedResponse` is reused for asynchronous operations; `MessageAcceptedResponse` inherits it. `GeneratedConfigResponse` is shared by generation and saved-network responses. Simple collections use arrays without invented pagination. Domain timestamps retain the diagram's camelCase field names. IDs use strings, consistent with existing `UserResponse`; versions use integers without undocumented bounds. Status fields remain strings, with no invented enums. Undefined changes and component content remain opaque JSON, not executable commands or direct-edit request bodies.
+`JobAcceptedResponse` is reused for asynchronous operations; `MessageAcceptedResponse` inherits it. `GeneratedConfigResponse` is shared by generation and saved-network responses. Simple collections use arrays without invented pagination. Domain timestamps retain the diagram's camelCase field names. IDs use strings, consistent with existing `UserResponse`; versions use integers without undocumented bounds. Status fields remain strings, with no invented enums. Diff/fix changes remain opaque JSON. `NetworkSpecResponse.spec` is the shared `NetworkSpec`, with its exact version in `spec.revision`; the duplicate response `version` and untyped `components` fields are removed. API request/path `version` selects that revision.
+
+Messages now include `id`, optional `spec_id` and `spec_version` for the exact plan produced by a reply. Conversations expose the current plan reference with the same optional fields. Async message acceptance still returns a job ID, since no spec exists yet at acceptance.
+
+Generic jobs no longer require planning-only `intent` or `missing_fields`. Job steps retain an optional error summary and add `error_lines: list[str]`; deployment responses also expose error lines for failure feedback. Runtime checks use `{name, passed, detail}` to match the deployment contract. Generated configuration responses include `content` for file previews, and generation results identify the source `spec_id` and `version`.
 
 ## Unresolved decisions before service integration
 
 - **Knowledge base:** document content input, upload versus text versus replacement, update identity, and Open5GS version selection are unspecified. The route intentionally has no request body contract yet and cannot perform an update. Its declared 202/job response describes the future indexing operation, not an established upload protocol. Administrator enforcement is deferred.
 - **Configuration editing (FR20):** specify whether editing occurs in SND or externally after download. No editing endpoint was invented.
-- **Configuration generation:** specify which exact version the spec-only generation URL selects, how generation IDs relate to jobs and stored standalone configurations, and how generated-config versions are encoded.
+- **Configuration generation:** version selection is explicit in the request body. Storage, generation/job identity and generated-file version encoding still need agreement.
 - **Downloads:** archive layout and media type are unspecified. `application/octet-stream` is a generic binary placeholder; ZIP is not required. No file handling is implemented.
-- **Shared NetworkSpec:** define the shared Component contract and validation/status vocabulary. The current response includes domain metadata and opaque component objects, without guessing 5G fields.
-- **Diffs and fixes:** define machine-readable change representations. The API currently treats changes as JSON. Fix approval declares 202 with a job ID, following asynchronous Executor application; it does not imply completed repair. Rejection is not defined.
-- **Jobs:** define status/type/intent vocabularies, missing-field representation and detailed result associations. Current models expose domain fields and steps without inventing execution or cancellation semantics.
+- **Shared NetworkSpec:** the PR #1 model is reused unchanged; its documented limits still apply. Agree on status vocabulary separately from the plan schema.
+- **Diffs and fixes:** define machine-readable change representations. The API currently treats changes as JSON. Fix approval declares 202 with a job ID, following asynchronous Executor application; it does not imply completed repair. Rejection is now exposed as a synchronous decision returning the proposal; no rejection execution logic is implemented.
+- **Statuses and job results:** agree on deployment, job, step and fix-proposal values before introducing enums. Generic jobs omit planning-only fields. A future typed planning result can hold intent and missing fields; result associations still need agreement.
 - **Deployment resources:** specify reservation units, full allocated-resource representation, and UE registration/connectivity representation. Current responses include the documented nodes plus user/spec associations from FR35; the contract remains incomplete for detailed resource reporting.
 - **Saved networks:** define how original request and configuration associations are resolved from the exact spec version, including networks saved before configs exist. The create request uses name and exact spec reference; responses expose request/configuration data required by FR29. Reopening/refinement conversation association remains to be specified.
 - **General field conventions:** confirm ID/version formats, nullable fields, and schema payload types with the future shared model. Diagram attributes identify concepts but do not define wire types. Conversation title assignment is unspecified, so creating one requires no body. Authentication/logout mechanism and all authorization remain deferred.
 
 ## Verification
 
-Start the application from `backend/` with `.venv/bin/uvicorn app.main:app --reload` and open `http://127.0.0.1:8000/docs`. Swagger loads the 32 operations (31 stubs and health) from `/openapi.json`. Valid requests to stubs return 501; `/health` returns 200. Success codes in Swagger describe future behavior.
+Start the application from the repository root with `backend/.venv/bin/python -m uvicorn app.main:app --app-dir backend --reload` and open `http://127.0.0.1:8000/docs`. Swagger loads the 36 operations (35 stubs and health) from `/openapi.json`. Valid requests to stubs return 501; `/health` returns 200. Success codes in Swagger describe future behavior.
 
-No automated test files are included, as requested. Further decisions include explicit-null semantics in partial updates and deletion retention/cascading policies. Saved-network editing changes only its name; specification changes use the conversation refinement workflow.
+Further decisions include explicit-null semantics in partial updates and deletion
+retention/cascading policies. Saved-network editing changes only its name;
+specification changes use the conversation refinement workflow.
