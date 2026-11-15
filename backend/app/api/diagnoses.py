@@ -30,3 +30,15 @@ async def get_fix_proposal(proposal_id: str):
 async def approve_fix_proposal(proposal_id: str):
     # TODO: Integrate the diagnoses service after its contract is specified.
     not_implemented()
+
+
+@router.post(
+    '/fix-proposals/{proposal_id}/reject',
+    status_code=status.HTTP_200_OK,
+    response_model=FixProposalResponse,
+    summary='Reject a proposed correction',
+    description='Records rejection without applying the correction or starting a deployment. Currently returns 501; business logic is not implemented.',
+)
+async def reject_fix_proposal(proposal_id: str):
+    # TODO: Integrate the diagnoses service.
+    not_implemented()
