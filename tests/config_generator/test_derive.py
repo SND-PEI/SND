@@ -1,0 +1,50 @@
+from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
+
+
+def test_s1_one_ue_one_dnn(scenario):
+    d = derive(scenario("s1"))
+
+    assert len(d.ues) == 1
+    ue = d.ues[0]
+    assert ue.imsi == "001010000000001"
+    assert (ue.key, ue.opc) == (DEFAULT_KEY, DEFAULT_OPC)
+    assert (ue.sst, ue.sd) == (1, None)
+    assert ue.dnns == ("internet",)
+
+    assert len(d.dnns) == 1
+    dnn = d.dnns[0]
+    assert (dnn.name, dnn.tun, dnn.gateway, dnn.prefix_len, dnn.nat) == (
+        "internet", "ogstun", "192.168.100.1", 24, True,
+    )
+
+
+def test_s2_ten_unique_imsis(scenario):
+    d = derive(scenario("s2"))
+
+    imsis = [ue.imsi for ue in d.ues]
+    assert len(imsis) == 10
+    assert len(set(imsis)) == 10
+    assert imsis[0] == "001010000000001"
+    assert imsis[-1] == "001010000000010"
+    assert all(len(i) == 15 for i in imsis)
+
+
+def test_s3_two_dnns_two_tuns(scenario):
+    d = derive(scenario("s3"))
+
+    assert [(x.name, x.tun, x.gateway, x.nat) for x in d.dnns] == [
+        ("internet", "ogstun", "192.168.100.1", True),
+        ("ims", "ogstun2", "192.168.101.1", False),
+    ]
+    assert d.ues[0].dnns == ("internet", "ims")
+
+
+def test_s4_numbering_continues_across_groups(scenario):
+    d = derive(scenario("s4"))
+
+    assert [(ue.imsi, ue.sst, ue.sd, ue.dnns) for ue in d.ues] == [
+        ("001010000000001", 1, None, ("internet",)),
+        ("001010000000002", 1, None, ("internet",)),
+        ("001010000000003", 2, "000001", ("urllc",)),
+        ("001010000000004", 2, "000001", ("urllc",)),
+    ]
