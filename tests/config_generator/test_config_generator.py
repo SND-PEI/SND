@@ -1,4 +1,7 @@
+import yaml
+
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
+from worker.config_generator.render import render
 
 
 def test_s1_one_ue_one_dnn(scenario):
@@ -48,3 +51,20 @@ def test_s4_numbering_continues_across_groups(scenario):
         ("001010000000003", 2, "000001", ("urllc",)),
         ("001010000000004", 2, "000001", ("urllc",)),
     ]
+
+
+def test_s1_amf_fields(scenario):
+    amf = yaml.safe_load(render(scenario("s1"))["/etc/open5gs/amf.yaml"])["amf"]
+
+    plmn = {"mcc": 1, "mnc": 1}
+    assert amf["guami"][0]["plmn_id"] == plmn
+    assert amf["tai"][0]["plmn_id"] == plmn
+    assert amf["tai"][0]["tac"] == 1
+    assert amf["plmn_support"][0]["plmn_id"] == plmn
+    assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}]
+
+
+def test_s4_amf_lists_both_slices(scenario):
+    amf = yaml.safe_load(render(scenario("s4"))["/etc/open5gs/amf.yaml"])["amf"]
+
+    assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}, {"sst": 2, "sd": 1}]
