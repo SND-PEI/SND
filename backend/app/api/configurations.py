@@ -3,6 +3,7 @@ from fastapi.responses import Response
 from app.api.utils import not_implemented
 from app.schemas.configurations import (
     ConfigGenerationResponse,
+    CreateConfigGenerationRequest,
 )
 from app.schemas.jobs import JobAcceptedResponse
 
@@ -14,9 +15,9 @@ router = APIRouter(prefix='', tags=['Configurations'], responses={501: {"descrip
     status_code=status.HTTP_202_ACCEPTED,
     response_model=JobAcceptedResponse,
     summary='Request configuration generation',
-    description='UC08; FR19-FR21. Requires a validated specification; version selection remains to be specified. Currently returns 501; business logic is not implemented.',
+    description='UC08; FR19-FR21. Requires a validated specification; the required request body selects the exact version (NetworkSpec.revision). Currently returns 501; business logic is not implemented.',
 )
-async def generate_configurations(spec_id: str):
+async def generate_configurations(spec_id: str, data: CreateConfigGenerationRequest):
     # TODO: Integrate the configurations service after its contract is specified.
     not_implemented()
 
