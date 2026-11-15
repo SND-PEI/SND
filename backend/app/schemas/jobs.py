@@ -8,8 +8,6 @@ class JobAcceptedResponse(BaseModel):
 class JobResponse(BaseModel):
     id: str
     type: str
-    intent: str
-    missing_fields: list[str]
     # TODO: Specify status values with the Worker contract.
     status: str
 
