@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "revision": 1,
   "name": "Contract demonstration",
   "virtual_machines": [
@@ -16,39 +16,59 @@
       "vcpu_count": 2,
       "memory_mb": 2048,
       "disk_gb": 20
-    }
-  ],
-  "network_functions": [
+    },
     {
-      "id": "nf-amf",
-      "name": "AMF",
-      "implementation": "open5gs",
-      "vm_id": "vm-core"
+      "id": "vm-ues",
+      "name": "UEs",
+      "vcpu_count": 2,
+      "memory_mb": 2048,
+      "disk_gb": 20
     }
   ],
   "slices": [
-    {"id": "slice-demo", "name": "Demo", "sst": 1, "sd": "000001"}
+    {
+      "id": "slice-demo",
+      "name": "Demo",
+      "sst": 1,
+      "sd": "000001"
+    }
   ],
   "gnbs": [
     {
       "id": "gnb-1",
       "implementation": "ueransim",
       "vm_id": "vm-ran",
-      "slice_ids": ["slice-demo"]
+      "slice_ids": [
+        "slice-demo"
+      ]
     }
   ],
-  "ues": [
+  "plmn": {
+    "mcc": "001",
+    "mnc": "01"
+  },
+  "tac": 1,
+  "core": {
+    "profile": "open5gs-5g-sa",
+    "vm_id": "vm-core"
+  },
+  "dnns": [
     {
-      "id": "ue-1",
-      "implementation": "ueransim",
-      "vm_id": "vm-ran",
+      "name": "internet",
+      "subnet": "10.45.0.0/16",
+      "nat": true,
       "slice_id": "slice-demo"
-    },
+    }
+  ],
+  "ue_groups": [
     {
-      "id": "ue-2",
+      "id": "ue-group-1",
       "implementation": "ueransim",
-      "vm_id": "vm-ran",
-      "slice_id": "slice-demo"
+      "count": 10,
+      "vm_id": "vm-ues",
+      "dnn_names": [
+        "internet"
+      ]
     }
   ]
 }

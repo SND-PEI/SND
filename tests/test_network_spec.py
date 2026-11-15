@@ -11,7 +11,7 @@ from shared.models.network_spec import NetworkSpec
 EXAMPLE_PATH = (
     Path(__file__).resolve().parents[1] / "shared/examples/network_spec.json"
 )
-COLLECTIONS = ("virtual_machines", "network_functions", "slices", "gnbs", "ues")
+COLLECTIONS = ("virtual_machines", "slices", "gnbs", "ue_groups")
 
 
 @pytest.fixture
@@ -23,32 +23,32 @@ def plan_data():
 def test_example_and_json_round_trip():
     spec = NetworkSpec.model_validate_json(EXAMPLE_PATH.read_text(encoding="utf-8"))
     assert spec.virtual_machines[0].memory_mb == 4096
-    assert len(spec.ues) == 2
+    assert sum(group.count for group in spec.ue_groups) == 10
     assert NetworkSpec.model_validate_json(spec.model_dump_json()) == spec
 
 
 @pytest.mark.parametrize("collection", COLLECTIONS)
 def test_duplicate_ids_are_rejected(plan_data, collection):
     duplicate = deepcopy(plan_data[collection][0])
-    plan_data[collection].append(duplicate)
+    plan_data[collection][1:] = [duplicate]
     with pytest.raises(ValidationError) as error:
         NetworkSpec.model_validate(plan_data)
     assert f"Duplicate id '{duplicate['id']}' in '{collection}'" in str(error.value)
 
 
 def test_same_id_in_different_collections_is_allowed(plan_data):
-    plan_data["network_functions"][0]["id"] = plan_data["virtual_machines"][0]["id"]
+    plan_data["gnbs"][0]["id"] = plan_data["virtual_machines"][0]["id"]
     NetworkSpec.model_validate(plan_data)
 
 
-@pytest.mark.parametrize("collection", ("network_functions", "gnbs", "ues"))
+@pytest.mark.parametrize("collection", ("gnbs", "ue_groups"))
 def test_unknown_vm_is_rejected(plan_data, collection):
     plan_data[collection][0]["vm_id"] = "missing-vm"
     with pytest.raises(ValidationError, match="unknown VM 'missing-vm'"):
         NetworkSpec.model_validate(plan_data)
 
 
-@pytest.mark.parametrize("collection", ("gnbs", "ues"))
+@pytest.mark.parametrize("collection", ("gnbs", "dnns"))
 def test_unknown_slice_is_rejected(plan_data, collection):
     if collection == "gnbs":
         plan_data[collection][0]["slice_ids"].append("missing-slice")
@@ -72,7 +72,8 @@ def test_vm_count_boundaries(plan_data, count):
     plan_data["virtual_machines"] = [
         {**template, "id": f"vm-{index}"} for index in range(count)
     ]
-    for collection in ("network_functions", "gnbs", "ues"):
+    plan_data["core"]["vm_id"] = "vm-0"
+    for collection in ("gnbs", "ue_groups"):
         for item in plan_data[collection]:
             item["vm_id"] = "vm-0"
     if count <= 3:
@@ -97,9 +98,9 @@ def test_invalid_vm_resources_are_rejected(plan_data, field, value):
     [
         (("name",), ""),
         (("revision",), 0),
-        (("schema_version",), "2.0"),
+        (("schema_version",), "1.0"),
         (("virtual_machines", 0, "id"), ""),
-        (("network_functions", 0, "implementation"), "unsupported"),
+        (("core", "profile"), "unsupported"),
         (("slices", 0, "sst"), -1),
         (("slices", 0, "sst"), 256),
         (("slices", 0, "sd"), "ZZZZZZ"),
@@ -139,6 +140,6 @@ def test_defaults_and_optional_sd(plan_data):
     del plan_data["revision"]
     del plan_data["slices"][0]["sd"]
     spec = NetworkSpec.model_validate(plan_data)
-    assert spec.schema_version == "1.0"
+    assert spec.schema_version == "2.0"
     assert spec.revision == 1
     assert spec.slices[0].sd is None

@@ -32,9 +32,13 @@ compatível com Draft 2020-12. O exemplo de dados está em
 `shared/examples/network_spec.json`.
 
 O schema não inclui as verificações Python de IDs únicos dentro de cada
-lista nem de referências a VMs e slices existentes. Essas regras continuam
+lista, referências a VMs/slices/DNNs, sobreposição de subnets ou a exclusão
+do TAC reservado `0xFFFFFE`. Essas regras continuam
 a exigir a validação do `NetworkSpec`. Também não reproduz necessariamente
 as conversões de tipos ou o comportamento estrito do Pydantic.
 
 Gerar este ficheiro não o liga automaticamente ao Frontend ou ao Planner;
 essa integração deve ser feita pelo componente que o vai consumir.
+
+O contrato atual é a versão `2.0`. A migração dos campos `network_functions`
+e `ues` está descrita em [models/README.md](../models/README.md).

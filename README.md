@@ -17,9 +17,9 @@ executa `deactivate`.
 
 Os modelos estão documentados em [shared/models/README.md](shared/models/README.md).
 O exemplo [network_spec.json](shared/examples/network_spec.json) contém um
-plano válido segundo o contrato atual, com duas VMs, um gNB e dois UEs.
+plano válido segundo o contrato atual, com três VMs, um gNB e um grupo de dez UEs, um PLMN, um TAC e um DNN.
 É um exemplo de dados para validação, não uma rede pronta a executar:
-inclui apenas uma função de rede e recursos ilustrativos.
+seleciona o perfil de core completo `open5gs-5g-sa` e recursos ilustrativos.
 
 Para validar o exemplo manualmente, a partir da raiz e com o ambiente ativo:
 
@@ -31,7 +31,7 @@ from shared.models.network_spec import NetworkSpec
 json_text = Path("shared/examples/network_spec.json").read_text(encoding="utf-8")
 spec = NetworkSpec.model_validate_json(json_text)
 print(f"Plano válido: {spec.name}")
-print(f"VMs: {len(spec.virtual_machines)}; UEs: {len(spec.ues)}")
+print(f"VMs: {len(spec.virtual_machines)}; UEs: {sum(group.count for group in spec.ue_groups)}")
 PY
 ```
 
