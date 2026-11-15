@@ -56,3 +56,15 @@ async def get_network_spec_diff(spec_id: str, version: int):
 async def approve_network_spec(spec_id: str, version: int):
     # TODO: Integrate the network_specs service after its contract is specified.
     not_implemented()
+
+
+@router.get(
+    '/{spec_id}/versions',
+    status_code=status.HTTP_200_OK,
+    response_model=list[NetworkSpecVersionResponse],
+    summary='List specification versions',
+    description='Retrieve the available revisions for review. Currently returns 501; business logic is not implemented.',
+)
+async def list_network_spec_versions(spec_id: str):
+    # TODO: Integrate the network_specs service.
+    not_implemented()

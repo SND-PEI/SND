@@ -56,3 +56,15 @@ async def send_message(conversation_id: str, data: CreateMessageRequest):
 async def get_messages(conversation_id: str):
     # TODO: Integrate the conversations service after its contract is specified.
     not_implemented()
+
+
+@router.get(
+    '',
+    status_code=status.HTTP_200_OK,
+    response_model=list[ConversationResponse],
+    summary='List the current user’s conversations',
+    description='Supports the conversation sidebar. Ownership enforcement is deferred. Currently returns 501; business logic is not implemented.',
+)
+async def list_conversations():
+    # TODO: Integrate the conversations service.
+    not_implemented()

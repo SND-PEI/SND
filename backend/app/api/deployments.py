@@ -56,3 +56,15 @@ async def get_deployment_checks(deployment_id: str):
 async def stop_deployment(deployment_id: str):
     # TODO: Integrate the deployments service after its contract is specified.
     not_implemented()
+
+
+@router.get(
+    '',
+    status_code=status.HTTP_200_OK,
+    response_model=list[DeploymentResponse],
+    summary='List the current user’s deployments',
+    description='Retrieve deployments for the status overview. Ownership enforcement is deferred. Currently returns 501; business logic is not implemented.',
+)
+async def list_deployments():
+    # TODO: Integrate the deployments service.
+    not_implemented()
