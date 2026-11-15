@@ -111,7 +111,7 @@ nohup ~/UERANSIM/build/nr-gnb -c gnb.yaml > gnb.log 2>&1 < /dev/null &
 sudo bash -c 'nohup /home/atnoguser/UERANSIM/build/nr-ue -c /home/atnoguser/s1/ue.yaml > /home/atnoguser/s1/ue.log 2>&1 < /dev/null &'
 ```
 
-Stop: `sudo pkill -INT -x nr-ue; pkill -INT -x nr-gnb`. The UE should delete its namespace on exit; check `ip netns list`.
+Stop: `sudo pkill -INT -x nr-ue; pkill -INT -x nr-gnb`. The UE deletes its namespace on exit (`ip netns list` is empty).
 
 ### Check
 
@@ -121,6 +121,23 @@ Stop: `sudo pkill -INT -x nr-ue; pkill -INT -x nr-gnb`. The UE should delete its
 - `ue.log`: `TUN interface[uesimtun0, 192.168.100.x] is up in namespace[ueransim-001010000000001-internet-psi1]`
 - `/var/log/open5gs/smf.log`: `UE SUPI[imsi-001010000000001] DNN[internet] IPv4[192.168.100.x]`
 - Data: `sudo ip netns exec ueransim-001010000000001-internet-psi1 ping -I uesimtun0 -c 3 8.8.8.8`
+
+## S2
+
+S1 with 10 UEs, IMSIs 001010000000001..010. Same Open5GS, networking and gNB (the S1 gNB keeps running).
+`~/s2/ue.yaml` is the S1 `ue.yaml` unchanged; `-n 10` adds 1 to the IMSI (and IMEI) per UE, one namespace per UE.
+
+```bash
+for n in $(seq 2 10); do open5gs-dbctl add $(printf '0010100000000%02d' $n) 465B5CE8B199B49FAA5F0A2EE238A6BC E8ED289DEBA952E4283B54E88E6183CA; done
+sudo bash -c 'nohup /home/atnoguser/UERANSIM/build/nr-ue -c /home/atnoguser/s2/ue.yaml -n 10 > /home/atnoguser/s2/ue.log 2>&1 < /dev/null &'
+```
+
+Check: in `ue.log` the three S1 UE lines each appear once per IMSI (lines are prefixed `[<imsi>|nas]`), with 10
+different IPs; all 10 were up in ~1.5 s. Data, one line per UE:
+
+```bash
+for ns in $(ip netns list | awk '/^ueransim-/{print $1}' | sort); do sudo ip netns exec $ns ping -I uesimtun0 -c 3 -W 2 -q 8.8.8.8 >/dev/null && echo "PASS $ns" || echo "FAIL $ns"; done
+```
 
 ## Problems seen
 
