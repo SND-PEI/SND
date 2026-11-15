@@ -68,3 +68,23 @@ def test_s4_amf_lists_both_slices(scenario):
     amf = yaml.safe_load(render(scenario("s4"))["/etc/open5gs/amf.yaml"])["amf"]
 
     assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}, {"sst": 2, "sd": 1}]
+
+
+def test_s3_second_dnn_gets_own_tun(scenario):
+    files = render(scenario("s3"))
+    upf = yaml.safe_load(files["/etc/open5gs/upf.yaml"])["upf"]
+
+    assert upf["session"][1] == {
+        "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "dnn": "ims", "dev": "ogstun2",
+    }
+    assert "Address=192.168.101.1/24" in files["/etc/systemd/network/99-open5gs-ogstun2.network"]
+
+
+def test_s4_slices_in_nssf_and_ue_groups(scenario):
+    files = render(scenario("s4"))
+    nssf = yaml.safe_load(files["/etc/open5gs/nssf.yaml"])["nssf"]
+    urllc = yaml.safe_load(files["/etc/ueransim/ue-ues-urllc.yaml"])
+
+    assert [n["s_nssai"] for n in nssf["sbi"]["client"]["nsi"]] == [{"sst": 1}, {"sst": 2, "sd": 1}]
+    assert urllc["supi"] == "imsi-001010000000003"
+    assert urllc["sessions"] == [{"type": "IPv4", "apn": "urllc", "slice": {"sst": 2, "sd": 1}}]

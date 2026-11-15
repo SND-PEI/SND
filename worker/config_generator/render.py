@@ -7,9 +7,16 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from worker.config_generator.derive import derive
 
 PLUGINS = Path(__file__).parent / "plugins"
+OPEN5GS = "open5gs/templates"
+UERANSIM = "ueransim/templates"
 
-FILES = {
-    "/etc/open5gs/amf.yaml": "open5gs/templates/amf.yaml.j2",
+CORE_FILES = {
+    "/etc/open5gs/amf.yaml": f"{OPEN5GS}/amf.yaml.j2",
+    "/etc/open5gs/nrf.yaml": f"{OPEN5GS}/nrf.yaml.j2",
+    "/etc/open5gs/nssf.yaml": f"{OPEN5GS}/nssf.yaml.j2",
+    "/etc/open5gs/smf.yaml": f"{OPEN5GS}/smf.yaml.j2",
+    "/etc/open5gs/upf.yaml": f"{OPEN5GS}/upf.yaml.j2",
+    "/etc/ueransim/gnb.yaml": f"{UERANSIM}/gnb.yaml.j2",
 }
 
 _env = Environment(
@@ -21,11 +28,49 @@ _env = Environment(
 )
 
 
+def _ue_groups(derived):
+    """One entry per UE group: the first UE's values plus how many UEs."""
+    groups = {}
+    for ue in derived.ues:
+        if ue.group_id in groups:
+            groups[ue.group_id]["count"] += 1
+        else:
+            groups[ue.group_id] = {
+                "id": ue.group_id,
+                "first_imsi": ue.imsi,
+                "count": 1,
+                "key": ue.key,
+                "opc": ue.opc,
+                "sst": ue.sst,
+                "sd": ue.sd,
+                "dnns": ue.dnns,
+            }
+    return list(groups.values())
+
+
+def _tun_path(tun: str, ext: str) -> str:
+    name = "99-open5gs" if tun == "ogstun" else f"99-open5gs-{tun}"
+    return f"/etc/systemd/network/{name}.{ext}"
+
+
 def render(spec) -> dict[str, str]:
+    derived = derive(spec)
+    slices = {s.id: s for s in spec.slices}
     context = {
         "plmn": spec.plmn,
         "tac": spec.tac,
         "slices": spec.slices,
-        "derived": derive(spec),
+        "gnb_slices": [slices[i] for i in spec.gnbs[0].slice_ids],
+        "derived": derived,
     }
-    return {path: _env.get_template(t).render(context) for path, t in FILES.items()}
+
+    def r(template, **extra):
+        return _env.get_template(template).render(context, **extra)
+
+    files = {path: r(t) for path, t in CORE_FILES.items()}
+    for dnn in derived.dnns:
+        files[_tun_path(dnn.tun, "netdev")] = r(f"{OPEN5GS}/tun.netdev.j2", dnn=dnn)
+        files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
+    for group in _ue_groups(derived):
+        files[f"/etc/ueransim/ue-{group['id']}.yaml"] = r(f"{UERANSIM}/ue.yaml.j2", group=group)
+    return files
