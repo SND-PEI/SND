@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    UniqueConstraint,
     Integer,
     String,
     Text,
@@ -76,7 +77,7 @@ class SavedNetwork(Base):
 
     spec_version: Mapped["NetworkSpecVersion"] = relationship()
 
-    saved_network_config_generations = Table(
+saved_network_config_generations = Table(
         "saved_network_config_generations",
         Base.metadata,
 
