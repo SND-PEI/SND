@@ -7,7 +7,7 @@ import yaml
 
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import SUBSCRIBERS, render
+from worker.config_generator.render import EXPECTED, SUBSCRIBERS, render
 
 
 def test_s1_one_ue_one_dnn(scenario):
@@ -168,3 +168,25 @@ def test_render_rejects_second_gnb(scenario):
 
     with pytest.raises(ValueError, match="one gNB"):
         render(spec)
+
+
+def test_s3_expected_lists_both_dnns(scenario):
+    expected = json.loads(render(scenario("s3"))[EXPECTED])
+
+    assert expected["gnbs"] == ["gnb-1"]
+    assert [ue["imsi"] for ue in expected["ues"]] == ["001010000000001"]
+    assert expected["ues"][0]["dnns"] == [
+        {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True},
+        {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False},
+    ]
+
+
+def test_s4_expected_slice_per_ue(scenario):
+    expected = json.loads(render(scenario("s4"))[EXPECTED])
+
+    assert [(ue["imsi"], ue["group"], ue["sst"], ue["sd"]) for ue in expected["ues"]] == [
+        ("001010000000001", "ues-embb", 1, None),
+        ("001010000000002", "ues-embb", 1, None),
+        ("001010000000003", "ues-urllc", 2, "000001"),
+        ("001010000000004", "ues-urllc", 2, "000001"),
+    ]
