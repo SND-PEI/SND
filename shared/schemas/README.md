@@ -32,8 +32,12 @@ compatível com Draft 2020-12. O exemplo de dados está em
 `shared/examples/network_spec.json`.
 
 O schema não inclui as verificações Python de IDs únicos dentro de cada
-lista, referências a VMs/slices/DNNs, sobreposição de subnets ou a exclusão
-do TAC reservado `0xFFFFFE`. Essas regras continuam
+lista, referências a VMs/slices/DNNs, sobreposição de subnets, unicidade de
+SST + SD, DNNs de um grupo no mesmo slice ou cobertura por gNB. Também não
+exporta a exclusão do TAC reservado `0xFFFFFE` e do SD `FFFFFF`, nem a
+restrição das subnets aos três intervalos privados com prefixo até `/30`.
+O formato IPv4, os limites do SST e o padrão dos nomes dos DNNs aparecem no
+schema. As regras Python adicionais continuam
 a exigir a validação do `NetworkSpec`. Também não reproduz necessariamente
 as conversões de tipos ou o comportamento estrito do Pydantic.
 

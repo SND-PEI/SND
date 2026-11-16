@@ -1,4 +1,4 @@
-from ipaddress import IPv4Network, IPv6Network
+from ipaddress import IPv4Network
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -13,6 +13,9 @@ from pydantic import (
 
 Identifier = Annotated[str, Field(min_length=1)]
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
+PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+))
 
 
 class ContractModel(BaseModel):
@@ -41,15 +44,32 @@ class CoreSpec(ContractModel):
 class SliceSpec(ContractModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1)]
-    sst: Annotated[int, Field(strict=True, ge=0, le=255)]
+    sst: Annotated[int, Field(strict=True, ge=1, le=255)]
     sd: Annotated[str, Field(pattern=r"^[0-9A-Fa-f]{6}$")] | None = None
+
+    @field_validator("sd")
+    @classmethod
+    def reject_reserved_sd(cls, value: str | None) -> str | None:
+        if value is not None and value.upper() == "FFFFFF":
+            raise ValueError("SD FFFFFF is reserved; omit SD or use null instead.")
+        return value
 
 
 class DnnSpec(ContractModel):
-    name: Identifier
-    subnet: IPv4Network | IPv6Network
+    name: Annotated[str, Field(pattern=r"^[a-z0-9-]+$")]
+    subnet: IPv4Network
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
+
+    @field_validator("subnet")
+    @classmethod
+    def validate_private_subnet(cls, value: IPv4Network) -> IPv4Network:
+        # is_private também inclui intervalos especiais fora dos três permitidos.
+        if not any(value.subnet_of(network) for network in PRIVATE_NETWORKS):
+            raise ValueError("DNN subnet must be within 10/8, 172.16/12 or 192.168/16.")
+        if value.prefixlen > 30:
+            raise ValueError("DNN subnet must have prefix length <= 30 (/30 or larger).")
+        return value
 
 
 class GnbSpec(ContractModel):
@@ -134,6 +154,15 @@ class NetworkSpec(ContractModel):
                     )
 
         slice_ids = {slice_spec.id for slice_spec in self.slices}
+        seen_slice_keys: set[tuple[int, str | None]] = set()
+        for index, slice_spec in enumerate(self.slices):
+            key = (slice_spec.sst, slice_spec.sd.upper() if slice_spec.sd is not None else None)
+            if key in seen_slice_keys:
+                add_error(
+                    ("slices", index, "sd"), slice_spec.sd,
+                    f"Duplicate SST + SD combination: {key}.",
+                )
+            seen_slice_keys.add(key)
         for index, gnb in enumerate(self.gnbs):
             seen_slices: set[str] = set()
             for reference_index, slice_id in enumerate(gnb.slice_ids):
@@ -171,6 +200,8 @@ class NetworkSpec(ContractModel):
                         f"Subnet of DNN '{dnn.name}' overlaps DNN '{previous.name}'.",
                     )
 
+        dnns_by_name = {dnn.name: dnn for dnn in self.dnns}
+        served_slices = {slice_id for gnb in self.gnbs for slice_id in gnb.slice_ids}
         for index, group in enumerate(self.ue_groups):
             seen_dnns: set[str] = set()
             for reference_index, dnn_name in enumerate(group.dnn_names):
@@ -183,6 +214,21 @@ class NetworkSpec(ContractModel):
                 if dnn_name in seen_dnns:
                     add_error(location, dnn_name, f"Duplicate DNN reference '{dnn_name}'.")
                 seen_dnns.add(dnn_name)
+
+            group_slices = {
+                dnns_by_name[name].slice_id for name in group.dnn_names
+                if name in dnns_by_name
+            }
+            if len(group_slices) > 1:
+                add_error(
+                    ("ue_groups", index, "dnn_names"), group.dnn_names,
+                    f"All DNNs of UE group '{group.id}' must belong to the same slice.",
+                )
+            for slice_id in sorted(group_slices & slice_ids - served_slices):
+                add_error(
+                    ("ue_groups", index, "dnn_names"), group.dnn_names,
+                    f"Slice '{slice_id}' of UE group '{group.id}' is not served by any gNB.",
+                )
 
         if errors:
             raise ValidationError.from_exception_data(type(self).__name__, errors)

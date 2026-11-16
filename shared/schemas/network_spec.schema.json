@@ -25,22 +25,14 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9-]+$",
           "title": "Name",
           "type": "string"
         },
         "subnet": {
-          "anyOf": [
-            {
-              "format": "ipv4network",
-              "type": "string"
-            },
-            {
-              "format": "ipv6network",
-              "type": "string"
-            }
-          ],
-          "title": "Subnet"
+          "format": "ipv4network",
+          "title": "Subnet",
+          "type": "string"
         },
         "nat": {
           "title": "Nat",
@@ -134,7 +126,7 @@
         },
         "sst": {
           "maximum": 255,
-          "minimum": 0,
+          "minimum": 1,
           "title": "Sst",
           "type": "integer"
         },

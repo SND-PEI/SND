@@ -11,8 +11,8 @@ Backend, Config Generator e Deployment. Não são entidades ORM.
 | `PlmnSpec` | PLMN único: MCC com três algarismos e MNC com dois ou três, como strings para preservar zeros. |
 | `VirtualMachineSpec` | ID, nome, vCPUs, memória em MB e disco em GB da VM planeada. Os tamanhos continuam explícitos no plano. |
 | `CoreSpec` | Perfil de core completo `open5gs-5g-sa` e referência à VM que o aloja. |
-| `SliceSpec` | ID, nome, SST e SD opcional com seis caracteres hexadecimais. |
-| `DnnSpec` | Nome único no plano, subnet IPv4 ou IPv6, booleano NAT obrigatório e referência a um slice. |
+| `SliceSpec` | ID, nome, SST entre 1 e 255 e SD opcional com seis caracteres hexadecimais, exceto `FFFFFF`. |
+| `DnnSpec` | Nome único no plano (letras minúsculas, números e hífen), subnet IPv4 privada, booleano NAT obrigatório e referência a um slice. |
 | `GnbSpec` | ID, implementação UERANSIM, VM e referências aos slices suportados. |
 | `UeGroupSpec` | ID, implementação UERANSIM, quantidade positiva (`count`), VM e lista de nomes de DNNs. |
 | `NetworkSpec` | Agrega PLMN, TAC, core, 1–3 VMs e listas não vazias de slices, DNNs, gNBs e grupos de UEs. |
@@ -46,13 +46,21 @@ pela equipa de infraestrutura; não são inventadas pelo contrato.
 Cada DNN tem um nome único em todo o plano e pertence a um slice. Cada grupo
 de UEs referencia uma lista de nomes de DNNs. A associação ao slice é obtida
 pelo DNN, evitando repetir uma segunda associação que possa contradizê-lo.
+Todos os DNNs de um grupo devem pertencer ao mesmo slice, servido por pelo
+menos um gNB. Slices não usados por grupos não precisam de cobertura nesta regra.
 `nat` é obrigatório e aceita apenas `true` ou `false`, não strings ou números.
 
 Uma subnet deve ser uma rede válida em notação CIDR, sem bits de host
-(por exemplo, `10.45.0.0/16`, não `10.45.0.1/16`). Subnets de DNNs da mesma
-família não podem sobrepor-se, mesmo em slices diferentes. Aceitar IPv4 e
-IPv6 estruturalmente não garante que o plugin selecionado suporte ambas;
-essa compatibilidade continua a pertencer ao Plan Validator.
+(por exemplo, `10.45.0.0/16`, não `10.45.0.1/16`). Subnets de DNNs não podem sobrepor-se, mesmo em slices diferentes.
+Só são aceites redes IPv4 inteiramente contidas em `10.0.0.0/8`,
+`172.16.0.0/12` ou `192.168.0.0/16`, com prefixo até `/30`. Assim, `/24`
+é permitido e `/31` e `/32` são rejeitados. IPv6, loopback, link-local e
+outros intervalos especiais não são aceites.
+
+A combinação SST + SD deve ser única entre slices, mesmo com IDs distintos.
+O SD é comparado sem distinguir maiúsculas/minúsculas; dois slices com o mesmo
+SST e sem SD também são duplicados. Para ausência de SD, omitir o campo ou
+usar `null`, nunca `FFFFFF` (em qualquer capitalização).
 
 Um grupo com `count: 10` representa dez UEs que partilham a VM e os DNNs.
 O número total de UEs é `sum(group.count for group in spec.ue_groups)`.
@@ -78,6 +86,8 @@ Após os campos passarem a validação estrutural, o validador do plano verifica
 - Referências de grupos a DNNs existentes.
 - Referências repetidas nas listas de slices de gNBs ou DNNs de grupos.
 - Sobreposição de subnets dos DNNs.
+- Unicidade da combinação SST + SD.
+- DNNs de cada grupo no mesmo slice e cobertura desse slice por algum gNB.
 
 Os problemas de consistência são acumulados e devolvidos num único
 `ValidationError`, com uma localização por campo. Por exemplo:
@@ -127,6 +137,7 @@ perfil, endereços e credenciais exige integração com Config Generator e Deplo
 
 O JSON Schema é gerado com `python -m shared.generate_schemas` a partir da
 raiz. Não deve ser editado manualmente. Regras Python entre objetos e a
-exclusão do TAC reservado não são exportadas automaticamente. Um consumidor
+exclusão do TAC/SD reservado e os limites privados/prefixo das subnets não
+são exportados automaticamente. Um consumidor
 deve respeitar também as limitações descritas em
 [shared/schemas/README.md](../schemas/README.md).

@@ -59,6 +59,7 @@ def test_multiple_reference_errors_are_reported_together(plan):
         ("core", "vm_id"),
         ("gnbs", 0, "vm_id"),
         ("gnbs", 0, "slice_ids", 0),
+        ("ue_groups", 0, "dnn_names"),
     }
 
 
@@ -77,12 +78,14 @@ def test_multiple_dnns_and_groups(plan):
         "slice_id": "slice-private",
     })
     plan["gnbs"][0]["slice_ids"].append("slice-private")
-    plan["ue_groups"][0]["dnn_names"].append("private")
-    plan["ue_groups"].append({**plan["ue_groups"][0], "id": "group-2", "count": 2})
+    plan["ue_groups"].append({
+        **plan["ue_groups"][0], "id": "group-2", "count": 2, "dnn_names": ["private"],
+    })
     spec = NetworkSpec.model_validate(plan)
     assert sum(group.count for group in spec.ue_groups) == 12
     assert spec.dnns[1].nat is False
-    assert spec.ue_groups[0].dnn_names == ["internet", "private"]
+    assert spec.ue_groups[0].dnn_names == ["internet"]
+    assert spec.ue_groups[1].dnn_names == ["private"]
 
 
 @pytest.mark.parametrize("subnet", ["10.45.0.0/16", "10.45.1.0/24", "10.0.0.0/8"])
@@ -96,17 +99,9 @@ def test_overlapping_subnets_rejected_across_slices(plan, subnet):
     assert error.value.errors()[0]["loc"] == ("dnns", 1, "subnet")
 
 
-def test_ipv6_subnet_overlap(plan):
-    plan["dnns"][0]["subnet"] = "2001:db8::/48"
-    plan["dnns"].append({**plan["dnns"][0], "name": "other", "subnet": "2001:db8:0:1::/64"})
-    with pytest.raises(ValidationError, match="overlaps"):
-        NetworkSpec.model_validate(plan)
-
-
-def test_adjacent_subnets_and_different_families_do_not_overlap(plan):
+def test_adjacent_subnets_do_not_overlap(plan):
     plan["dnns"][0]["subnet"] = "10.45.0.0/24"
-    for name, subnet in [("adjacent", "10.45.1.0/24"), ("ipv6", "2001:db8::/64")]:
-        plan["dnns"].append({**plan["dnns"][0], "name": name, "subnet": subnet})
+    plan["dnns"].append({**plan["dnns"][0], "name": "adjacent", "subnet": "10.45.1.0/24"})
     NetworkSpec.model_validate(plan)
 
 
@@ -182,3 +177,109 @@ def test_core_profile_is_required(plan):
     with pytest.raises(ValidationError) as error:
         NetworkSpec.model_validate(plan)
     assert error.value.errors()[0]["loc"] == ("core", "profile")
+
+
+@pytest.mark.parametrize("subnet", [
+    "2001:db8::/64", "fd00::/64", "127.0.0.0/24", "8.8.8.0/24",
+    "100.64.0.0/10", "169.254.0.0/16", "0.0.0.0/0", "10.0.0.0/7",
+    "172.16.0.0/11", "192.168.0.0/15", "172.32.0.0/16",
+    "10.0.0.0/31", "192.168.0.1/32",
+])
+def test_unsupported_dnn_subnets(plan, subnet):
+    plan["dnns"][0]["subnet"] = subnet
+    with pytest.raises(ValidationError) as error:
+        NetworkSpec.model_validate(plan)
+    assert error.value.errors()[0]["loc"] == ("dnns", 0, "subnet")
+
+
+@pytest.mark.parametrize("subnet", [
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "10.255.255.252/30", "172.31.255.252/30", "192.168.255.252/30",
+])
+def test_private_subnet_boundaries(plan, subnet):
+    plan["dnns"][0]["subnet"] = subnet
+    NetworkSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("name", ["My Internet", "Internet", "internet_1", "internet.example", "", "café", "internet\n"])
+def test_invalid_dnn_names(plan, name):
+    plan["dnns"][0]["name"] = name
+    with pytest.raises(ValidationError) as error:
+        NetworkSpec.model_validate(plan)
+    assert error.value.errors()[0]["loc"] == ("dnns", 0, "name")
+
+
+@pytest.mark.parametrize("name", ["internet", "ims-1", "5g"])
+def test_valid_dnn_names(plan, name):
+    plan["dnns"][0]["name"] = name
+    plan["ue_groups"][0]["dnn_names"] = [name]
+    NetworkSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("sst", [0, -1, 256, True, "1"])
+def test_invalid_sst(plan, sst):
+    plan["slices"][0]["sst"] = sst
+    with pytest.raises(ValidationError):
+        NetworkSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("sst", [1, 255])
+@pytest.mark.parametrize("sd", [None, "000000", "fffffe"])
+def test_valid_slice_boundaries(plan, sst, sd):
+    plan["slices"][0].update(sst=sst, sd=sd)
+    NetworkSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("sd", ["FFFFFF", "ffffff", "FfFfFf"])
+def test_reserved_sd(plan, sd):
+    plan["slices"][0]["sd"] = sd
+    with pytest.raises(ValidationError, match="reserved"):
+        NetworkSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("first,second", [(None, None), ("abcdef", "ABCDEF"), ("000001", "000001")])
+def test_duplicate_slice_identity(plan, first, second):
+    plan["slices"][0]["sd"] = first
+    plan["slices"].append({**plan["slices"][0], "id": "other", "sd": second})
+    with pytest.raises(ValidationError, match="Duplicate SST") as error:
+        NetworkSpec.model_validate(plan)
+    assert error.value.errors()[0]["loc"] == ("slices", 1, "sd")
+
+
+@pytest.mark.parametrize("sst,sd", [(2, "000001"), (1, "000002"), (1, None)])
+def test_distinct_slice_identity(plan, sst, sd):
+    plan["slices"][0].update(sst=1, sd="000001")
+    plan["slices"].append({"id": "other", "name": "Other", "sst": sst, "sd": sd})
+    NetworkSpec.model_validate(plan)
+
+
+def test_multiple_dnns_on_same_slice(plan):
+    plan["dnns"].append({**plan["dnns"][0], "name": "ims", "subnet": "10.46.0.0/16"})
+    plan["ue_groups"][0]["dnn_names"].append("ims")
+    NetworkSpec.model_validate(plan)
+
+
+def test_cross_slice_and_unserved_errors_accumulate(plan):
+    plan["slices"].append({"id": "other", "name": "Other", "sst": 2})
+    plan["dnns"].append({**plan["dnns"][0], "name": "ims", "subnet": "10.46.0.0/16", "slice_id": "other"})
+    plan["ue_groups"][0]["dnn_names"].append("ims")
+    with pytest.raises(ValidationError) as error:
+        NetworkSpec.model_validate(plan)
+    assert len(error.value.errors()) == 2
+    assert "same slice" in str(error.value)
+    assert "not served" in str(error.value)
+    plan["gnbs"][0]["slice_ids"].append("other")
+    with pytest.raises(ValidationError, match="same slice") as error:
+        NetworkSpec.model_validate(plan)
+    assert len(error.value.errors()) == 1
+
+
+def test_ue_slice_can_be_served_by_any_gnb(plan):
+    original = plan["gnbs"][0]
+    plan["gnbs"].append({**original, "id": "second-gnb"})
+    plan["slices"].append({"id": "other", "name": "Other", "sst": 2})
+    original["slice_ids"] = ["other"]
+    NetworkSpec.model_validate(plan)
+    plan["gnbs"].pop()
+    with pytest.raises(ValidationError, match="not served"):
+        NetworkSpec.model_validate(plan)
