@@ -11,6 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy import CheckConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +26,12 @@ class Job(Base):
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False,
+        index=True,
     )
 
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -90,11 +97,16 @@ class Job(Base):
 class JobStep(Base):
     __tablename__ = "job_steps"
 
+
     __table_args__ = (
         UniqueConstraint(
             "job_id",
             "position",
             name="uq_job_steps_position",
+        ),
+        CheckConstraint(
+            "position >= 0",
+            name="ck_job_steps_position_non_negative",
         ),
     )
 
