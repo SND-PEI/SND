@@ -2,10 +2,13 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
     ForeignKey,
     String,
     Text,
+    Integer,
+    ForeignKeyConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -83,4 +86,30 @@ class Message(Base):
 
     conversation: Mapped["Conversation"] = relationship(
         back_populates="messages",
+    )
+
+    spec_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+
+    spec_version: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["spec_id", "spec_version"],
+            [
+                "network_spec_versions.spec_id",
+                "network_spec_versions.version",
+            ],
+            name="fk_message_spec_version",
+        ),
+        CheckConstraint(
+            "(spec_id IS NULL AND spec_version IS NULL) OR "
+            "(spec_id IS NOT NULL AND spec_version IS NOT NULL)",
+            name="ck_message_spec_version_pair",
+        ),
     )

@@ -95,3 +95,7 @@ class NetworkSpecVersion(Base):
         back_populates="versions",
     )
 
+    produced_by_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("jobs.id"),
+        nullable=True,
+    )
