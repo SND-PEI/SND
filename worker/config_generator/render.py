@@ -5,10 +5,14 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from worker.config_generator.derive import derive
+from worker.config_generator.plugins.open5gs.subscribers import subscribers_json
 
 PLUGINS = Path(__file__).parent / "plugins"
 OPEN5GS = "open5gs/templates"
 UERANSIM = "ueransim/templates"
+
+# Loaded into MongoDB by the deploy, not read by Open5GS itself.
+SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 
 CORE_FILES = {
     "/etc/open5gs/amf.yaml": f"{OPEN5GS}/amf.yaml.j2",
@@ -73,4 +77,5 @@ def render(spec) -> dict[str, str]:
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
     for group in _ue_groups(derived):
         files[f"/etc/ueransim/ue-{group['id']}.yaml"] = r(f"{UERANSIM}/ue.yaml.j2", group=group)
+    files[SUBSCRIBERS] = subscribers_json(derived.ues)
     return files

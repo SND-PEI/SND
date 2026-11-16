@@ -6,7 +6,7 @@ import yaml
 
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import render
+from worker.config_generator.render import SUBSCRIBERS, render
 
 
 def test_s1_one_ue_one_dnn(scenario):
@@ -136,3 +136,12 @@ def test_subscriber_two_dnns_matches_dbctl(scenario):
     sessions = expected["slice"][0]["session"]
     sessions[1] = copy.deepcopy(sessions[0]) | {"name": "ims"}
     assert doc == expected
+
+
+def test_s4_render_has_one_subscriber_per_ue(scenario):
+    subs = json.loads(render(scenario("s4"))[SUBSCRIBERS])
+
+    assert [s["imsi"] for s in subs] == [
+        "001010000000001", "001010000000002", "001010000000003", "001010000000004",
+    ]
+    assert subs[2]["slice"][0]["sd"] == "000001"
