@@ -21,6 +21,7 @@ CORE_FILES = {
     "/etc/open5gs/smf.yaml": f"{OPEN5GS}/smf.yaml.j2",
     "/etc/open5gs/upf.yaml": f"{OPEN5GS}/upf.yaml.j2",
     "/etc/ueransim/gnb.yaml": f"{UERANSIM}/gnb.yaml.j2",
+    "/etc/nftables.d/snd-nat.nft": f"{OPEN5GS}/nat.nft.j2",
 }
 
 _env = Environment(

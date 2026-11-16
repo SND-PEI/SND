@@ -1,0 +1,15 @@
+#!/usr/sbin/nft -f
+# NAT for the DNNs that reach the internet. A DNN without nat (e.g. ims) gets no rule.
+
+# Delete the old table first so loading again does not duplicate rules.
+table ip snd_nat
+delete table ip snd_nat
+
+table ip snd_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+{% for dnn in derived.dnns if dnn.nat %}
+        ip saddr {{ dnn.subnet }} oifname != "{{ dnn.tun }}" masquerade
+{% endfor %}
+    }
+}

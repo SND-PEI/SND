@@ -145,3 +145,10 @@ def test_s4_render_has_one_subscriber_per_ue(scenario):
         "001010000000001", "001010000000002", "001010000000003", "001010000000004",
     ]
     assert subs[2]["slice"][0]["sd"] == "000001"
+
+
+def test_s3_nat_only_for_internet(scenario):
+    nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
+
+    assert 'ip saddr 192.168.100.0/24 oifname != "ogstun" masquerade' in nat
+    assert "192.168.101.0/24" not in nat  # ims stays off the internet

@@ -24,3 +24,81 @@
     mongoimport --db open5gs --collection subscribers
     --jsonArray --drop --file /var/lib/snd/subscribers.json
   changed_when: true
+
+# Tuns from an earlier deploy (ogstun2, ...) would keep their subnet's route and could steal
+# a new DNN's traffic. ogstun (first DNN) always exists and is only reconfigured.
+- name: Remove extra tun interfaces from earlier deploys
+  ansible.builtin.shell: |
+    for f in /etc/systemd/network/99-open5gs-ogstun*.netdev; do
+      [ -e "$f" ] || continue
+      name=$(sed -n 's/^Name=//p' "$f")
+      rm -f "/etc/systemd/network/99-open5gs-$name.netdev" "/etc/systemd/network/99-open5gs-$name.network"
+      ip link delete "$name" 2>/dev/null || true
+      echo "removed $name"
+    done
+  register: old_tuns
+  changed_when: "'removed' in old_tuns.stdout"
+
+# One tun interface per DNN (ogstun, ogstun2, ...), made by systemd-networkd.
+- name: Copy tun interface files
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/etc/systemd/network/"
+    dest: /etc/systemd/network/
+    mode: "0644"
+
+# flush: drop the old address so a new subnet takes its place.
+- name: Reload tun interfaces
+  ansible.builtin.shell: |
+    ip addr flush dev ogstun 2>/dev/null || true
+    networkctl reload
+    for f in /etc/systemd/network/99-open5gs*.netdev; do
+      networkctl reconfigure "$(sed -n 's/^Name=//p' "$f")" 2>/dev/null || true
+    done
+  changed_when: true
+
+# A new tun can take a few seconds to appear.
+- name: Wait for tun interfaces
+  ansible.builtin.shell: |
+    for f in /etc/systemd/network/99-open5gs*.netdev; do
+      name=$(sed -n 's/^Name=//p' "$f")
+      timeout 30 sh -c "until ip -4 addr show $name | grep -q inet; do sleep 1; done" || { echo "$name not up"; exit 1; }
+    done
+  changed_when: false
+
+- name: Turn on IP forwarding
+  ansible.builtin.copy:
+    content: "net.ipv4.ip_forward=1\n"
+    dest: /etc/sysctl.d/99-snd.conf
+    mode: "0644"
+
+- name: Apply IP forwarding
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/99-snd.conf
+  changed_when: false
+
+- name: Copy NAT rules
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/etc/nftables.d/"
+    dest: /etc/nftables.d/
+    mode: "0644"
+
+# So the NAT rules come back after a reboot.
+- name: Load NAT rules at boot
+  ansible.builtin.lineinfile:
+    path: /etc/nftables.conf
+    line: 'include "/etc/nftables.d/*.nft"'
+
+- name: Turn on nftables at boot
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+
+- name: Load NAT rules now
+  ansible.builtin.command: nft -f /etc/nftables.d/snd-nat.nft
+  changed_when: true
+
+# NRF first: the other NFs register with it.
+- name: Restart NFs in order
+  ansible.builtin.systemd_service:
+    name: "open5gs-{{ item }}d"
+    state: restarted
+  loop: [nrf, nssf, upf, smf, amf]
