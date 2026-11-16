@@ -6,3 +6,4 @@ from app.models.saved_network import SavedNetwork, saved_network_config_generati
 from app.models.configuration import ConfigGeneration, GeneratedConfig
 from app.models.deployment import Deployment, Node, DeploymentCheck
 from app.models.resource import Host, Reservation
+from app.models.plugin import Plugin
