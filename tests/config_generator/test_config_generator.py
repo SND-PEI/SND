@@ -152,3 +152,10 @@ def test_s3_nat_only_for_internet(scenario):
 
     assert 'ip saddr 192.168.100.0/24 oifname != "ogstun" masquerade' in nat
     assert "192.168.101.0/24" not in nat  # ims stays off the internet
+
+
+def test_s4_ue_count_per_group(scenario):
+    files = render(scenario("s4"))
+
+    assert files["/etc/ueransim/ue-ues-embb.env"] == "UE_COUNT=2\n"
+    assert files["/etc/ueransim/ue-ues-urllc.env"] == "UE_COUNT=2\n"

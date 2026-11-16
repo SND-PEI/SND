@@ -1,0 +1,19 @@
+# UERANSIM is built in ~/UERANSIM (see runbook); put the binaries on the PATH.
+- name: Install UERANSIM binaries
+  ansible.builtin.copy:
+    src: "/home/{{ ansible_user }}/UERANSIM/build/{{ item }}"
+    dest: /usr/local/bin/
+    remote_src: true
+    mode: "0755"
+  loop: [nr-gnb, nr-ue, nr-cli]
+
+- name: Install gNB and UE services
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/systemd/system/
+    mode: "0644"
+  loop: [snd-gnb.service, snd-ue@.service]
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true

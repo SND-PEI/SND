@@ -78,5 +78,7 @@ def render(spec) -> dict[str, str]:
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
     for group in _ue_groups(derived):
         files[f"/etc/ueransim/ue-{group['id']}.yaml"] = r(f"{UERANSIM}/ue.yaml.j2", group=group)
+        # Read by the snd-ue@<group> service: nr-ue -n $UE_COUNT
+        files[f"/etc/ueransim/ue-{group['id']}.env"] = f"UE_COUNT={group['count']}\n"
     files[SUBSCRIBERS] = subscribers_json(derived.ues)
     return files

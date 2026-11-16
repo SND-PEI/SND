@@ -56,15 +56,6 @@
     done
   changed_when: true
 
-# A new tun can take a few seconds to appear.
-- name: Wait for tun interfaces
-  ansible.builtin.shell: |
-    for f in /etc/systemd/network/99-open5gs*.netdev; do
-      name=$(sed -n 's/^Name=//p' "$f")
-      timeout 30 sh -c "until ip -4 addr show $name | grep -q inet; do sleep 1; done" || { echo "$name not up"; exit 1; }
-    done
-  changed_when: false
-
 - name: Turn on IP forwarding
   ansible.builtin.copy:
     content: "net.ipv4.ip_forward=1\n"
@@ -102,3 +93,12 @@
     name: "open5gs-{{ item }}d"
     state: restarted
   loop: [nrf, nssf, upf, smf, amf]
+
+# A tun gets its IP only once the UPF has opened it, so wait after the restart.
+- name: Wait for tun interfaces
+  ansible.builtin.shell: |
+    for f in /etc/systemd/network/99-open5gs*.netdev; do
+      name=$(sed -n 's/^Name=//p' "$f")
+      timeout 30 sh -c "until ip -4 addr show $name | grep -q inet; do sleep 1; done" || { echo "$name not up"; exit 1; }
+    done
+  changed_when: false
