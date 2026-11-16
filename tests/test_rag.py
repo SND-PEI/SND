@@ -116,3 +116,27 @@ def test_format_context_includes_source_and_content(index: KnowledgeIndex):
 
     assert "[Fonte: open5gs_5g_sa_core.md#1 | score=" in context_text
     assert "0xFFFFFE" in context_text
+
+
+def test_portuguese_query_retrieves_matching_english_sections(index: KnowledgeIndex):
+    """Garante que um pedido em Português funciona mesmo com o TfidfEmbedder offline."""
+    results = index.retrieve(
+        "Criar uma rede 5G SA numa única máquina virtual com 2 fatias, 1 antena e 5 telemóveis",
+        top_k=6,
+    )
+    returned_ids = {item.chunk.id for item in results}
+    assert "open5gs_5g_sa_core.md#2" in returned_ids
+    assert "ueransim_ran_ue.md#1" in returned_ids
+
+
+def test_retrieve_for_agent_returns_query_sections_and_context(index: KnowledgeIndex):
+    """Valida a função direta retrieve_for_agent exportada em worker.rag."""
+    from worker.rag import retrieve_for_agent
+
+    query = "Create a 5G SA network with 1 gNB and 2 slices"
+    payload = retrieve_for_agent(query, top_k=6, index=index)
+
+    assert payload["query"] == query
+    assert len(payload["sections"]) == 6
+    assert "[Fonte:" in payload["context"]
+

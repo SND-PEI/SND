@@ -40,7 +40,7 @@ class KnowledgeIndex:
         active_embedder = embedder or TfidfEmbedder([c.content for c in chunks])
         return cls(chunks=chunks, embedder=active_embedder)
 
-    def retrieve(self, query: str, top_k: int = 3) -> list[ScoredChunk]:
+    def retrieve(self, query: str, top_k: int = 6) -> list[ScoredChunk]:
         """Devolve os 'top_k' chunks mais relevantes para a pergunta 'query'."""
         if not query.strip() or not self.chunks or top_k <= 0:
             return []
@@ -81,7 +81,7 @@ if __name__ == "__main__":
     for query in sample_queries:
         print("=" * 80)
         print(f"PERGUNTA: {query}\n")
-        top_results = index.retrieve(query, top_k=4)
+        top_results = index.retrieve(query, top_k=6)
         for rank, res in enumerate(top_results, start=1):
             print(
                 f"  #{rank} (score={res.score:.3f}) [{res.chunk.id}] "

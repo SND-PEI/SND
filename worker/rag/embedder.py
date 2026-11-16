@@ -6,7 +6,38 @@ import math
 import os
 import re
 from typing import Protocol
+import unicodedata
 from urllib import request
+
+# Mapa de sinónimos técnicos Português -> Inglês para que o TfidfEmbedder (modo offline)
+# compreenda pedidos em Português mesmo estando a documentação oficial em Inglês.
+PT_TO_EN_SYNONYMS: dict[str, list[str]] = {
+    "rede": ["network"],
+    "unica": ["single"],
+    "maquina": ["vm", "virtual", "machine"],
+    "maquinas": ["vm", "virtual", "machines"],
+    "fatia": ["slice", "slices", "s_nssai", "sst"],
+    "fatias": ["slice", "slices", "s_nssai", "sst"],
+    "antena": ["gnb", "gnbs", "ueransim"],
+    "antenas": ["gnb", "gnbs", "ueransim"],
+    "estacao": ["gnb", "gnbs"],
+    "telemovel": ["ue", "ues", "ue_groups", "ueransim"],
+    "telemoveis": ["ue", "ues", "ue_groups", "ueransim"],
+    "utilizador": ["ue", "ues", "ue_groups"],
+    "utilizadores": ["ue", "ues", "ue_groups"],
+    "equipamento": ["ue", "ues"],
+    "equipamentos": ["ue", "ues"],
+    "privada": ["private"],
+    "privado": ["private"],
+    "isolamento": ["namespace", "usenamespace"],
+    "isolado": ["namespace", "usenamespace"],
+    "falha": ["fail", "failure", "troubleshooting"],
+    "erro": ["fail", "failure", "troubleshooting"],
+    "reservado": ["reserved"],
+    "reservados": ["reserved"],
+    "valido": ["valid"],
+    "validos": ["valid"],
+}
 
 
 class Embedder(Protocol):
@@ -38,6 +69,8 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 
     Quanto mais perto de 1.0, mais parecidos são os significados dos dois textos.
     """
+    if len(vec_a) != len(vec_b):
+        return 0.0
     norm_a = math.sqrt(sum(a * a for a in vec_a))
     norm_b = math.sqrt(sum(b * b for b in vec_b))
     if norm_a == 0.0 or norm_b == 0.0:
@@ -116,8 +149,20 @@ class TfidfEmbedder:
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
-        """Converte texto em minúsculas e extrai tokens alfanuméricos (incluindo termos como 5g, s1, v2)."""
-        return re.findall(r"[a-z0-9_]+", text.lower())
+        """Remove acentos, extrai tokens alfanuméricos e expande sinónimos técnicos PT -> EN."""
+        ascii_text = (
+            unicodedata.normalize("NFKD", text.lower())
+            .encode("ascii", "ignore")
+            .decode("ascii")
+        )
+        base_tokens = re.findall(r"[a-z0-9_]+", ascii_text)
+        expanded_tokens: list[str] = []
+        for token in base_tokens:
+            expanded_tokens.append(token)
+            synonyms = PT_TO_EN_SYNONYMS.get(token)
+            if synonyms:
+                expanded_tokens.extend(synonyms)
+        return expanded_tokens
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Converte cada texto num vetor TF-IDF normalizado com a dimensão do vocabulário."""
