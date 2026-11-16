@@ -14,3 +14,8 @@
   hosts: ue
   become: true
   roles: [ue]
+
+- name: Checks
+  hosts: core
+  become: true
+  roles: [check]

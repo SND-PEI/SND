@@ -127,8 +127,13 @@ def check(expected: dict, timeout: float) -> list[dict]:
         add("gnb_connected", gnb, ok, "NG Setup successful" if ok else "no NG Setup in gNB log")
 
     # Registration per UE
+    group_size = {}
+    for ue in expected["ues"]:
+        group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
+
     def registered(ue):
-        tag = f"[{ue['imsi']}|nas]"
+        # nr-ue tags lines with the IMSI only when it runs more than one UE.
+        tag = f"[{ue['imsi']}|nas]" if group_size[ue["group"]] > 1 else "[nas]"
         return any(tag in line and "Initial Registration is successful" in line
                    for line in journal(f"snd-ue@{ue['group']}").splitlines())
 
