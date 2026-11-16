@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime, ForeignKey, ForeignKeyConstraint,
     Integer, String, Text, UniqueConstraint, func
 )
+from sqlalchemy import CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -95,7 +96,13 @@ class GeneratedConfig(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "generation_id", "path",
-            name="uq_generated_config_path"
+            "generation_id",
+            "path",
+            name="uq_generated_config_path",
+        ),
+        CheckConstraint(
+            "content IS NOT NULL OR storage_uri IS NOT NULL",
+            name="ck_generated_config_storage",
         ),
     )
+
