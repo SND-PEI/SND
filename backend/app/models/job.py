@@ -97,7 +97,6 @@ class Job(Base):
 class JobStep(Base):
     __tablename__ = "job_steps"
 
-
     __table_args__ = (
         UniqueConstraint(
             "job_id",

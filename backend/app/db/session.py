@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 
-DATABASE_URL = os.environ["DATABASE_URL"]
+DATABASE_URL = os.environ["DATABASE_URL"] 
 
 
 engine = create_async_engine(
