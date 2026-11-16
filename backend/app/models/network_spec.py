@@ -56,6 +56,16 @@ class NetworkSpecVersion(Base):
             "version > 0",
             name="ck_network_spec_versions_version",
         ),
+        CheckConstraint(
+            "jsonb_typeof(spec_data) = 'object'",
+            name="ck_network_spec_versions_json_object",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(spec_data -> 'revision') = 'number' "
+            "AND (spec_data ->> 'revision') ~ '^[0-9]+$' "
+            "AND (spec_data ->> 'revision')::numeric = version",
+            name="ck_network_spec_versions_revision",
+        ),
     )
 
     spec_id: Mapped[uuid.UUID] = mapped_column(
