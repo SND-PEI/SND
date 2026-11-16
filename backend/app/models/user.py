@@ -1,7 +1,13 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Index,
+    String,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -11,10 +17,15 @@ from app.db.base import Base
 class User(Base):
     __tablename__ = "users"
 
+
     __table_args__ = (
         CheckConstraint(
             "role IN ('user', 'admin')",
             name="ck_users_role",
+        ),
+        CheckConstraint(
+            "length(btrim(email)) > 0",
+            name="ck_users_email_not_blank",
         ),
     )
 
@@ -26,9 +37,7 @@ class User(Base):
 
     email: Mapped[str] = mapped_column(
         String(255),
-        unique=True,
         nullable=False,
-        index=True,
     )
 
     # Passwords must be hashed using Argon2id before storage; plaintext passwords must never be stored in the database.
@@ -60,3 +69,9 @@ class User(Base):
     saved_networks: Mapped[list["SavedNetwork"]] = relationship(
         back_populates="user",
     )
+
+Index(
+    "uq_users_email_lower",
+    func.lower(User.email),
+    unique=True,
+)
