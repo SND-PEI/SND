@@ -62,12 +62,13 @@ def derive(spec) -> Derived:
         )
 
     slices = {s.id: s for s in spec.slices}
-    dnn_names = {d.id: d.name for d in spec.dnns}
+    dnn_slice = {d.name: d.slice_id for d in spec.dnns}
 
     ues = []
     number = 1
     for group in spec.ue_groups:
-        sl = slices[group.slice_id]
+        # The validator makes all DNNs of a group share one slice.
+        sl = slices[dnn_slice[group.dnn_names[0]]]
         for _ in range(group.count):
             ues.append(
                 Ue(
@@ -77,7 +78,7 @@ def derive(spec) -> Derived:
                     group_id=group.id,
                     sst=sl.sst,
                     sd=sl.sd,
-                    dnns=tuple(dnn_names[d] for d in group.dnn_ids),
+                    dnns=tuple(group.dnn_names),
                 )
             )
             number += 1

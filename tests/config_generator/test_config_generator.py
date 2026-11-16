@@ -1,3 +1,4 @@
+import pytest
 import yaml
 
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
@@ -88,3 +89,11 @@ def test_s4_slices_in_nssf_and_ue_groups(scenario):
     assert [n["s_nssai"] for n in nssf["sbi"]["client"]["nsi"]] == [{"sst": 1}, {"sst": 2, "sd": 1}]
     assert urllc["supi"] == "imsi-001010000000003"
     assert urllc["sessions"] == [{"type": "IPv4", "apn": "urllc", "slice": {"sst": 2, "sd": 1}}]
+
+
+def test_render_rejects_second_gnb(scenario):
+    spec = scenario("s1")
+    spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))
+
+    with pytest.raises(ValueError, match="one gNB"):
+        render(spec)

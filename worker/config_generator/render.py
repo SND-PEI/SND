@@ -54,6 +54,10 @@ def _tun_path(tun: str, ext: str) -> str:
 
 
 def render(spec) -> dict[str, str]:
+    # MVP: one gNB.
+    if len(spec.gnbs) > 1:
+        raise ValueError("Only one gNB is supported for now")
+
     derived = derive(spec)
     slices = {s.id: s for s in spec.slices}
     context = {
