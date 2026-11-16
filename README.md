@@ -12,3 +12,15 @@ As configurações fixas da infraestrutura para o MVP são:
 Todas as VMs utilizarão o mesmo template base. O Planner será responsável por
 planear os recursos necessários, a quantidade de VMs e a distribuição dos
 serviços pelas VMs, respeitando estas configurações.
+## Correr a API
+
+Com Python 3.11 ou superior, executar na raiz do projeto:
+
+```bash
+python3 -m venv backend/.venv
+source backend/.venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --app-dir backend --reload
+```
+
+Swagger: http://127.0.0.1:8000/docs
