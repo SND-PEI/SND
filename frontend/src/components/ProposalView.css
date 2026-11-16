@@ -47,7 +47,7 @@
 
 .proposal-view--accent h3,
 .proposal-view--accent h4 {
-  color: #c4b5fd;
+  color: var(--text-accent);
 }
 
 .proposal-view--accent h3 {
