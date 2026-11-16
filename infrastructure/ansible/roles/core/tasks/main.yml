@@ -1,0 +1,26 @@
+# files_dir = render() output, laid out like the VM (files_dir/etc/open5gs/amf.yaml, ...).
+
+- name: Copy Open5GS configs
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/etc/open5gs/"
+    dest: /etc/open5gs/
+    mode: "0644"
+
+- name: Create SND folder
+  ansible.builtin.file:
+    path: /var/lib/snd
+    state: directory
+    mode: "0755"
+
+- name: Copy subscribers
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/var/lib/snd/subscribers.json"
+    dest: /var/lib/snd/subscribers.json
+    mode: "0644"
+
+# --drop: start from exactly the subscribers in the spec, nothing left from a previous deploy.
+- name: Load subscribers into MongoDB
+  ansible.builtin.command: >
+    mongoimport --db open5gs --collection subscribers
+    --jsonArray --drop --file /var/lib/snd/subscribers.json
+  changed_when: true
