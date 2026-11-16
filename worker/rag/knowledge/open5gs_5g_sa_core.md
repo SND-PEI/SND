@@ -1,40 +1,155 @@
-# Open5GS 2.8.0 — 5G Standalone (SA) Core Reference
+# Open5GS 2.8.0 — Official 5G Standalone (SA) Core & YAML Configuration Reference
 
-## Core Profile and Architecture in SND
-In SND, the 5G Standalone (5G SA) core network is deployed using **Open5GS 2.8.0** on **Ubuntu 24.04 LTS** with **MongoDB 8.0** for subscriber storage.
-In the `NetworkSpec` (`schema_version: "2.0"`), the core is represented as a single complete profile:
-- `core.profile`: must always be `"open5gs-5g-sa"`.
-- `core.vm_id`: ID of the virtual machine hosting the Open5GS core functions (NRF, SCP, AMF, SMF, UPF, AUSF, UDM, UDR, PCF, NSSF, BSF).
-The Planner must never select individual core Network Functions (such as only an AMF or SMF); selecting `"open5gs-5g-sa"` provisions the complete 5G SA core on the target VM.
+## 5G SA Service-Based Architecture (SBA) and Default Loopback IP Map (`127.0.0.X`)
+Open5GS 2.8.0 implements a 3GPP Release 17 compliant 5G Standalone (SA) Core using a **Service-Based Architecture (SBA)** over HTTP/2 (`port 7777`). Control-plane Network Functions (NFs) register with the NRF and communicate indirectly via the SCP:
+- **NRF (NF Repository Function)** — `open5gs-nrfd` (`127.0.0.10:7777`): Service registration and NF discovery for the serving PLMN.
+- **SCP (Service Communication Proxy)** — `open5gs-scpd` (`127.0.0.200:7777`): Indirect routing proxy between SBI control-plane NFs.
+- **AMF (Access and Mobility Management Function)** — `open5gs-amfd` (SBI `127.0.0.5:7777`, NGAP/SCTP `127.0.0.5:38412`): Terminates N1 (NAS from UE) and N2 (NGAP over SCTP port `38412` from gNBs).
+- **SMF (Session Management Function)** — `open5gs-smfd` (SBI `127.0.0.4:7777`, PFCP `127.0.0.4:8805`, GTP-C `127.0.0.4:2123`, GTP-U `127.0.0.4:2152`): Manages PDU sessions, allocates UE IPv4 addresses, and controls the UPF over N4 (PFCP UDP port `8805`).
+- **UPF (User Plane Function)** — `open5gs-upfd` (PFCP `127.0.0.7:8805`, GTP-U `127.0.0.7:2152`): Terminates N3 GTP-U tunnels from gNBs (UDP port `2152`) and forwards UE packets to external Data Networks via the `ogstun` TUN interface.
+- **AUSF (`127.0.0.11:7777`), UDM (`127.0.0.12:7777`), UDR (`127.0.0.20:7777`)**: Mutual 5G-AKA authentication and subscriber data management backed by MongoDB 8.0 (`127.0.0.1:27017`, database `open5gs`).
+- **PCF (`127.0.0.13:7777`), NSSF (`127.0.0.14:7777`), BSF (`127.0.0.15:7777`)**: Policy and charging rules, network slice selection (`nsi`), and PDU session binding.
 
-## PLMN and Tracking Area Code (TAC) in AMF
-Open5GS `amf.yaml` requires a global Public Land Mobile Network (`plmn`) identifier and Tracking Area Code (`tac`) across `guami`, `tai`, and `plmn_support`:
-- `mcc` (Mobile Country Code): 3-digit string preserving leading zeroes (default testbed value: `"001"`).
-- `mnc` (Mobile Network Code): 2-digit or 3-digit string preserving leading zeroes (default testbed value: `"01"`).
-- `tac` (Tracking Area Code): 24-bit positive integer between `1` and `16777215` (`0xFFFFFF`). The values `0` and `16777214` (`0xFFFFFE`) are reserved by 3GPP TS 23.003 and rejected. Default testbed value is `1`.
-All gNBs and UEs in the network share the same `plmn` and `tac` as the AMF.
+When the gNB runs on the same VM as the Core, `127.0.0.5` (AMF NGAP) and `127.0.0.7` (UPF GTP-U) can be used directly. When the gNB runs on a separate VM, `amf.ngap.server.address` in `/etc/open5gs/amf.yaml` and `upf.gtpu.server.address` in `/etc/open5gs/upf.yaml` MUST bind to the Core VM's reachable IP address.
 
-## Network Slicing (S-NSSAI) in Open5GS
-In Open5GS 2.8.0, network slices are configured under `plmn_support.s_nssai` in `amf.yaml` and matched with `slices` in the gNB and UE session configurations:
-- `sst` (Slice/Service Type): integer from `0` to `255`.
-  - Standard 3GPP values: `1` for **eMBB** (enhanced Mobile Broadband, default for general data/internet), `2` for **URLLC** (ultra-reliable low-latency communications), `3` for **mMTC** (massive IoT).
-- `sd` (Slice Differentiator): optional 6-character hexadecimal string (e.g., `"000001"`).
-  - For a standard single-slice eMBB network, `sst` is `1` and `sd` is omitted (`null`).
+## PLMN Identity (`mcc`, `mnc`), Tracking Area Code (`tac`), and Official `amf.yaml` / `nrf.yaml`
+In Open5GS, the Public Land Mobile Network (PLMN) identity consists of `mcc` (3 digits, default `"999"`) and `mnc` (2 or 3 digits, default `"70"`). The PLMN and Tracking Area Code (`tac`) configured in `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` (`guami`, `tai`, and `plmn_support`) MUST match the gNB (`gnb.yaml`) and UE (`ue.yaml`) configurations:
+- **Valid TAC range**: `tac` is a 24-bit integer in the range `1` to `16777213` (`0x000001` to `0xFFFFFD`).
+- **Reserved TAC values**: Per 3GPP TS 38.413 / TS 23.003, `0` (`0x000000`) and `16777214` (`0xFFFFFE`) are reserved to indicate that no TAC is broadcast, and `16777215` (`0xFFFFFF`) is invalid. Never use `0` or `0xFFFFFE` (`16777214`).
 
-## Data Network Names (DNN), Subnets, TUN Interfaces, and NAT
-In Open5GS 2.8.0, each Data Network Name (`dnn`) defines a user-plane IP pool managed by `smf.yaml` and `upf.yaml`:
-- `name`: unique DNN identifier across the plan (for example, `"internet"` for general connectivity or `"ims"` for voice/signaling).
-- `subnet`: IPv4 or IPv6 CIDR network address without host bits (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). The first usable host address in the subnet (for example, `192.168.100.1`) is automatically derived by the Config Generator as the UPF tunnel gateway.
-- `tun` interface mapping: the Config Generator maps the first DNN to `ogstun`, the second DNN to `ogstun2`, the third to `ogstun3`, and so on.
-- `nat`: boolean (`true` or `false`).
-  - Set `nat: true` for external internet connectivity (such as an `"internet"` DNN), which enables IPv4 forwarding (`net.ipv4.ip_forward=1`) and an `iptables` `MASQUERADE` rule on the DNN subnet.
-  - Set `nat: false` for isolated internal networks (such as `"ims"`).
-- `slice_id`: every DNN belongs to exactly one slice declared in `slices`.
+Official `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` structure:
+```yaml
+# /etc/open5gs/nrf.yaml
+nrf:
+  serving:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
+  sbi:
+    server:
+      - address: 127.0.0.10
+        port: 7777
 
-## Subscriber Provisioning and Credentials
-Subscribers are stored in MongoDB and provisioned via `open5gs-dbctl` (from Open5GS tag `v2.8.0`):
-- **IMSI format**: 15 digits formed by concatenating `mcc` (3 digits) + `mnc` (2 digits) + sequential 10-digit MSIN starting at `0000000001` (for example, `"001010000000001"` for PLMN `001-01`).
-- **Default UERANSIM SIM credentials**:
-  - `key` (`K`): `465B5CE8B199B49FAA5F0A2EE238A6BC`
-  - `opc` (`OPc`): `E8ED289DEBA952E4283B54E88E6183CA`
-- In SND, the Planner does not generate IMSIs or cryptographic keys; it only specifies `ue_groups` with `count` and `dnn_names`, and `worker/config_generator/derive.py` derives the IMSIs and keys deterministically.
+# /etc/open5gs/amf.yaml
+amf:
+  sbi:
+    server:
+      - address: 127.0.0.5
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777
+  ngap:
+    server:
+      - address: 127.0.0.5
+  guami:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
+      amf_id:
+        region: 2
+        set: 1
+  tai:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
+      tac: 1
+  plmn_support:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
+      s_nssai:
+        - sst: 1
+  security:
+    integrity_order : [ NIA2, NIA1, NIA0 ]
+    ciphering_order : [ NEA0, NEA1, NEA2 ]
+  network_name:
+    full: Open5GS
+    short: Next
+  amf_name: open5gs-amf0
+```
+
+## Network Slicing (`S-NSSAI`), `SmfInfo`, and Official `smf.yaml` / `nssf.yaml`
+In Open5GS 2.8.0, network slices are configured under `plmn_support.s_nssai` in `amf.yaml`, `nsi` in `nssf.yaml`, and `info` in `smf.yaml`. Each slice is identified by an `S-NSSAI` consisting of:
+- **`sst` (Slice/Service Type)**: 8-bit integer (`1` to `255`). Standardized 3GPP values are:
+  - `sst: 1` — **eMBB** (Enhanced Mobile Broadband, default for general internet and high-throughput video).
+  - `sst: 2` — **URLLC** (Ultra-Reliable Low-Latency Communications, for industrial control and low latency).
+  - `sst: 3` — **mIoT / MIoT** (Massive IoT, for high-density sensor telemetry).
+- **`sd` (Slice Differentiator)**: Optional 6-digit hexadecimal string (`000001` to `FFFFFE`) used to distinguish multiple slices sharing the same `sst`.
+
+In a 5G SA Core, SMF selection uses `SmfInfo`: the SMF sends its supported `(s_nssai, dnn, tai)` list to the NRF, and the AMF selects the SMF matching the UE's requested slice and DNN:
+```yaml
+# /etc/open5gs/smf.yaml (Multi-Slice & Multi-DNN Official Structure)
+smf:
+  sbi:
+    server:
+      - address: 127.0.0.4
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777
+  pfcp:
+    server:
+      - address: 127.0.0.4
+    client:
+      upf:
+        - address: 127.0.0.7
+  gtpc:
+    server:
+      - address: 127.0.0.4
+  gtpu:
+    server:
+      - address: 127.0.0.4
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      dnn: internet
+  dns:
+    - 8.8.8.8
+    - 8.8.4.4
+  mtu: 1400
+  info:
+    - s_nssai:
+        - sst: 1
+          dnn:
+            - internet
+        - sst: 3
+          sd: 000001
+          dnn:
+            - iot
+      tai:
+        - plmn_id:
+            mcc: 999
+            mnc: 70
+          tac: 1
+```
+
+## Data Network Names (`dnn`), UPF Subnets (`upf.yaml`), `ogstun`, and NAT (`MASQUERADE`)
+Each Data Network (`dnn`, e.g., `"internet"`, `"iot"`, `"ims"`) maps to an IPv4 CIDR `subnet` (default `10.45.0.0/16` with gateway `10.45.0.1`) and DNS servers (`8.8.8.8`, `1.1.1.1`). The `session` subnets and gateways configured in `/etc/open5gs/upf.yaml` MUST match `/etc/open5gs/smf.yaml` and must not overlap across different DNNs:
+```yaml
+# /etc/open5gs/upf.yaml
+upf:
+  pfcp:
+    server:
+      - address: 127.0.0.7
+  gtpu:
+    server:
+      - address: 127.0.0.7
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      dnn: internet
+      dev: ogstun
+```
+To bridge UE traffic from the UPF (`ogstun`) to the external WAN (Internet) when `nat_enabled: true`:
+1. Configure the gateway IP on `ogstun` (`sudo ip addr add 10.45.0.1/16 dev ogstun && sudo ip link set ogstun up`).
+2. Enable kernel IPv4 forwarding: `sudo sysctl -w net.ipv4.ip_forward=1`.
+3. Add the `iptables` NAT `MASQUERADE` rule:
+   `sudo iptables -t nat -A POSTROUTING -s 10.45.0.0/16 ! -o ogstun -j MASQUERADE`
+   `sudo iptables -I INPUT -i ogstun -j ACCEPT`
+
+## Subscriber Provisioning in MongoDB 8.0 (`open5gs.subscribers`)
+5G NR employs mutual authentication between the UE and UDM/AUSF/UDR using subscriber records stored in MongoDB (`mongodb://localhost/open5gs`, collection `subscribers`). Each subscriber document requires:
+- **`imsi`**: 15-digit string starting with `<MCC><MNC>` (e.g., `"999700000000001"`), matching `supi: "imsi-999700000000001"` in UERANSIM `ue.yaml`.
+- **`security`**: Permanent subscriber key `k` (default `"465B5CE8B199B49FAA5F0A2EE238A6BC"`), operator key `opc` (default `"E8ED289DEBA952E4283B54E88E6183CA"`), and authentication management field `amf: "8000"`.
+- **`slice`**: Array of authorized `s_nssai` objects (`sst` and optional `sd`), each listing its authorized `session` Data Network Names (`name: "internet"`, `type: 3` for IPv4, QoS `5qi: 9`, ARP).

@@ -1,29 +1,42 @@
-# Testbed Operations, Runtime Verification, and Troubleshooting
+# Testbed Operations, Runtime Verification, and Official Troubleshooting Guide
 
-## Pinned Testbed Software and VM Requirements
-The SND testbed runs on KVM virtual machines (Proxmox VE) with the following pinned software versions:
-- **Operating System**: Ubuntu 24.04 LTS (`noble`), CPU type `host` (required because MongoDB 8.0 requires AVX instructions).
-- **Recommended Single-VM Resources**: 2 vCPU, 4096 MB RAM, 30 GB disk.
-- **Subscriber Database**: MongoDB 8.0 (`mongodb-org`).
-- **5G SA Core**: Open5GS 2.8.0 (`ppa:open5gs/latest` + `open5gs-dbctl` from tag `v2.8.0`).
-- **RAN & UE Simulator**: UERANSIM `v3.3.0`.
+## Pinned Testbed Environment and Open5GS systemd Services
+All SND deployments target the pinned testbed software versions:
+- **OS**: Ubuntu 24.04 LTS (`noble`)
+- **Database**: MongoDB 8.0 (`mongod.service`, database `open5gs`)
+- **5G SA Core**: Open5GS 2.8.0 (`profile: "open5gs-5g-sa"`) managed via `systemd` services: `open5gs-nrfd`, `open5gs-scpd`, `open5gs-amfd`, `open5gs-smfd`, `open5gs-upfd`, `open5gs-ausfd`, `open5gs-udmd`, `open5gs-udrd`, `open5gs-pcfd`, `open5gs-nssfd`, `open5gs-bsfd`.
+- **5G RAN & UE Simulator**: UERANSIM v3.3.0 (`type: "ueransim"`, binaries `nr-gnb`, `nr-ue`, `nr-cli`, `nr-binder`).
 
-## Open5GS Tunnel Interfaces, Forwarding, and Service Order
-When configuring user-plane connectivity on the VM:
-1. `systemd-networkd` configures the UPF TUN interfaces: the first DNN uses `ogstun` (`/etc/systemd/network/99-open5gs.network`), and additional DNNs create `ogstun2`, `ogstun3`, etc. (`99-open5gs-ogstun2.netdev` and `.network`).
-2. Each DNN subnet assigns its first usable IP address (e.g., `192.168.100.1/24` for `192.168.100.0/24`) as the gateway on the corresponding `ogstun` interface.
-3. For DNNs with `nat: true`, Linux IPv4 forwarding (`net.ipv4.ip_forward=1`) and an `iptables` `MASQUERADE` rule (`iptables -t nat -A POSTROUTING -s <subnet> ! -o <tun> -j MASQUERADE`) are required.
-4. Service restart order: always start or restart `open5gs-nrfd` first, followed by `open5gs-upfd`, `open5gs-smfd`, and `open5gs-amfd`.
+Confirm all Open5GS 5G SA services are active and inspect logs in `/var/log/open5gs/*.log` or via `journalctl`:
+```bash
+systemctl is-active open5gs-nrfd open5gs-scpd open5gs-amfd open5gs-smfd open5gs-upfd open5gs-ausfd open5gs-udmd open5gs-udrd open5gs-pcfd open5gs-nssfd open5gs-bsfd
+journalctl -u open5gs-amfd.service --since today -f
+```
 
 ## Runtime Verification Checks
 A deployed 5G SA network is verified at runtime using four protocol checks:
-- **gNB NGAP Setup (`gnb.log`)**: must log `NG Setup procedure is successful`.
-- **UE NAS Registration and PDU Session (`ue.log`)**: must log `Initial Registration is successful`, `PDU Session establishment is successful PSI[1]`, and `TUN interface[uesimtun0, <ip>] is up in namespace[ueransim-<imsi>-<dnn>-psi1]`.
-- **SMF Session Allocation (`/var/log/open5gs/smf.log`)**: must log `UE SUPI[imsi-<imsi>] DNN[<dnn>] IPv4[<ip>]`.
-- **End-to-End Data Plane Connectivity**: executing `sudo ip netns exec ueransim-<imsi>-<dnn>-psi1 ping -I uesimtun0 -c 3 8.8.8.8` must succeed for NAT-enabled DNNs (and pinging the DNN gateway IP must succeed for internal DNNs without NAT).
+- **gNB NGAP Setup Check**: Inspect `/var/log/open5gs/amf.log` and `nr-cli <gnb-node> --exec "amf-list"` to confirm SCTP/NGAP association (`NG Setup Response`) between each gNB and the AMF on port `38412`.
+- **UE Registration Check**: Inspect `nr-cli imsi-<supi> --exec "status"` and `/var/log/open5gs/amf.log` to confirm `RM-REGISTERED` and `CM-CONNECTED` state after 5G-AKA authentication.
+- **PDU Session Establishment Check**: Inspect `nr-cli imsi-<supi> --exec "ps-list"`, `/var/log/open5gs/smf.log`, and `ip addr show uesimtun0` to verify `PS-ACTIVE` state and IPv4 address allocation from the DNN subnet.
+- **End-to-End Data Plane Connectivity Check (`ping`)**: Execute `ping -I uesimtun0 -c 4 8.8.8.8` (or inside the UE network namespace `sudo ip netns exec <ns> ping -I uesimtun0 -c 4 8.8.8.8`) to verify GTP-U encapsulation over N3, decapsulation on `ogstun`, and NAT forwarding.
 
-## Known Operational Issues and Diagnosis Rules
-- **Missing `open5gs-dbctl` binary**: the Ubuntu PPA package does not include `open5gs-dbctl`; download it directly from the official Open5GS `v2.8.0` tag.
-- **Local routing loop on single-VM deployments**: when `nr-ue` and `open5gs-upfd` run on the same VM, pinging via `uesimtun0` without network namespaces fails because the UE IP is local to the host and loops back into `uesimtun0`. Setting `useNamespace: true` in `ue.yaml` and running `ping` inside `ip netns exec` fixes this.
-- **gNB does not reconnect after AMF restart**: if `open5gs-amfd` restarts, `nr-gnb` logs `Association terminated for AMF` and never reconnects (`AMF selection ... failed`, causing UE registration timeout). Always restart `nr-gnb` after any `open5gs-amfd` restart.
-- **Initial PLMN selection delay**: when `nr-ue` starts shortly after `nr-gnb`, it may log `PLMN selection failure, no cells in coverage` a few times before registering (~8 seconds). Wait for registration with a timeout instead of a fixed short sleep.
+## gNB Connection Issues (`NGAP` / `SCTP` Port 38412) and UE Authentication Failures
+- **No NGAP/SCTP Connection**: 3GPP defines SCTP (`port 38412`) as the transport protocol for N2 (NGAP) traffic. Verify `amfConfigs.address` in `gnb.yaml` matches `amf.ngap.server.address` in `/etc/open5gs/amf.yaml`, and no firewall blocks SCTP port `38412`. On multi-VM setups, `amf.ngap.server.address` and `upf.gtpu.server.address` cannot remain on loopback (`127.0.0.5` / `127.0.0.7`); they must bind to the Core VM's reachable IP.
+- **NGAP Connection Rejected by AMF**: Caused by a mismatch between `gnb.yaml` and `/etc/open5gs/amf.yaml`:
+  1. `mcc` / `mnc` in `gnb.yaml` does not match `guami`, `tai`, and `plmn_support` in `amf.yaml`.
+  2. `tac` in `gnb.yaml` does not match `amf.tai.tac` in `amf.yaml`.
+  3. Supported `slices` (`sst` / `sd`) in `gnb.yaml` do not match `amf.plmn_support.s_nssai` in `amf.yaml`.
+- **UE Registration / Authentication Failure (`Cannot find IMSI in DB` or `MAC failure`)**:
+  1. If `supi` (`imsi-<15 digits>`) in `ue.yaml` is missing from MongoDB (`open5gs.subscribers`), UDM/AUSF rejects registration. Note: Ubuntu PPA packages do not install `open5gs-dbctl` in `/usr/bin`; provision subscribers via `mongosh open5gs`.
+  2. If `key` (`K`), `op` (`OPc`), or `opType` (`OPC`) in `ue.yaml` does not match the subscriber's `security.k` and `security.opc` in MongoDB, authentication fails with `MAC failure`.
+  3. If the UE requests a `slice` (`sst`/`sd`) or `apn` (DNN) not provisioned in MongoDB or missing from `smf.yaml` / `upf.yaml`, PDU session establishment is rejected.
+
+## Single-VM Data Plane Failure (Martian Packet on `ogstun` vs. `uesimtun0`) and Official Fix
+If the UE registers and establishes a PDU session (`uesimtun0` gets an IP such as `10.45.0.2`), but `ping -I uesimtun0 8.8.8.8` fails on a single-VM deployment:
+1. **Verify IPv4 Forwarding and NAT on the UPF Host**:
+   Confirm `sysctl net.ipv4.ip_forward=1` and `iptables -t nat -A POSTROUTING -s 10.45.0.0/16 ! -o ogstun -j MASQUERADE` are active.
+2. **Martian Packet Drop When `nr-ue` and UPF (`ogstun`) Share the Same Host**:
+   When UERANSIM (`nr-ue`) runs on the same VM as the Open5GS UPF (`ogstun`) in the default root network namespace, the UE IP (`10.45.0.2`) is assigned locally to `uesimtun0`. When the UPF decapsulates uplink GTP-U packets onto `ogstun`, the Linux kernel sees a packet arriving on `ogstun` whose source IP (`10.45.0.2`) belongs to a local interface (`uesimtun0`) on the host itself and drops it as a **martian packet** (`IPv4: martian source 8.8.8.8 from 10.45.0.2, on dev ogstun`).
+   **Official Fixes**:
+   - **Set `useNamespace: true` in UERANSIM v3.3.0 `ue.yaml` (`use_namespace: true` in `UeGroupSpec`)**: Places `uesimtun0` inside an isolated Linux network namespace so UE ping traffic traverses the GTP-U tunnel to `ogstun` without colliding with the host routing table.
+   - **Dedicated `ran` Network Namespace with `veth` Pair (or Multi-VM Split)**: Run the gNB/UE in a separate VM or inside a `ran` namespace (`ip netns add ran`) linked via a `veth` pair (`10.10.0.1/24` $\leftrightarrow$ `10.10.0.2/24`).

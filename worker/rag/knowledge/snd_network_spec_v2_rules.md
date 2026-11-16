@@ -12,7 +12,7 @@ At the root of `NetworkSpec`:
 - `plmn` (`PlmnSpec`):
   - `mcc`: 3-digit string (`^[0-9]{3}$`, default `"001"`).
   - `mnc`: 2-digit or 3-digit string (`^[0-9]{2,3}$`, default `"01"`).
-- `tac`: 24-bit integer between `1` and `16777215` (`0xFFFFFF`), excluding reserved `0xFFFFFE` (`16777214`). Default is `1`.
+- `tac`: valid TAC values in `NetworkSpec` v2.0 are 24-bit integers between `1` and `16777215` (`0xFFFFFF`), excluding the reserved TAC value `0xFFFFFE` (`16777214`) in Open5GS AMF. Default is `1`.
 - `virtual_machines` (list of `1` to `3` `VirtualMachineSpec` objects):
   - Fields: `id` (unique string), `name` (non-empty string), `vcpu_count` (`int > 0`), `memory_mb` (`int > 0`), `disk_gb` (`int > 0`).
   - Baseline sizing for a single VM running Open5GS and UERANSIM: `vcpu_count: 2`, `memory_mb: 4096`, `disk_gb: 30`.
