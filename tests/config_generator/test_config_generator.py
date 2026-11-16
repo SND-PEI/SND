@@ -2,6 +2,7 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
@@ -159,3 +160,11 @@ def test_s4_ue_count_per_group(scenario):
 
     assert files["/etc/ueransim/ue-ues-embb.env"] == "UE_COUNT=2\n"
     assert files["/etc/ueransim/ue-ues-urllc.env"] == "UE_COUNT=2\n"
+
+
+def test_render_rejects_second_gnb(scenario):
+    spec = scenario("s1")
+    spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))
+
+    with pytest.raises(ValueError, match="one gNB"):
+        render(spec)

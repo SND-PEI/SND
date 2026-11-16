@@ -41,7 +41,7 @@
   margin: 0;
   font-size: 1.3rem;
   font-weight: 600;
-  color: #c4b5fd;
+  color: var(--text-accent);
 }
 
 .modal-close {
