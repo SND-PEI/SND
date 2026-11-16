@@ -1,6 +1,11 @@
+import copy
+import json
+from pathlib import Path
+
 import yaml
 
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
+from worker.config_generator.plugins.open5gs.subscribers import subscriber
 from worker.config_generator.render import render
 
 
@@ -88,3 +93,46 @@ def test_s4_slices_in_nssf_and_ue_groups(scenario):
     assert [n["s_nssai"] for n in nssf["sbi"]["client"]["nsi"]] == [{"sst": 1}, {"sst": 2, "sd": 1}]
     assert urllc["supi"] == "imsi-001010000000003"
     assert urllc["sessions"] == [{"type": "IPv4", "apn": "urllc", "slice": {"sst": 2, "sd": 1}}]
+
+
+# Subscribers exported from MongoDB on the dev VM, made by open5gs-dbctl.
+REFERENCE = Path(__file__).parent / "reference_subscribers"
+
+
+def _reference(imsi):
+    doc = json.loads((REFERENCE / f"sub-{imsi}.json").read_text())
+
+    def drop_ids(x):
+        if isinstance(x, dict):
+            return {k: drop_ids(v) for k, v in x.items() if k != "_id"}
+        if isinstance(x, list):
+            return [drop_ids(v) for v in x]
+        return x
+
+    doc = drop_ids(doc)
+    # Filled in by the core after the UE registered, not by us.
+    doc["imeisv"] = []
+    doc["security"].pop("sqn", None)
+    return doc
+
+
+def test_subscriber_one_dnn_matches_dbctl(scenario):
+    ue = derive(scenario("s1")).ues[0]
+    assert subscriber(ue) == _reference("001010000000001")
+
+
+def test_subscriber_slice_with_sd_matches_dbctl(scenario):
+    ue = derive(scenario("s4")).ues[2]
+    assert subscriber(ue) == _reference("001010000000003")
+
+
+def test_subscriber_two_dnns_matches_dbctl(scenario):
+    ue = derive(scenario("s3")).ues[0]
+    doc = subscriber(ue)
+    doc["imsi"] = "001010000000099"
+
+    expected = _reference("001010000000099")
+    # dbctl's update_apn writes other defaults for the 2nd DNN; we write it like the 1st.
+    sessions = expected["slice"][0]["session"]
+    sessions[1] = copy.deepcopy(sessions[0]) | {"name": "ims"}
+    assert doc == expected
