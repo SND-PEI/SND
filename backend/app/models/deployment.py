@@ -80,3 +80,93 @@ class Deployment(Base):
             name="ck_deployment_status"
         ),
     )
+
+
+class Node(Base):
+    __tablename__ = "nodes"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    deployment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("deployments.id"),
+        nullable=False
+    )
+
+    reservation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("reservations.id"),
+        nullable=True
+    )
+
+    name: Mapped[str] = mapped_column(
+        String,
+        nullable=False
+    )
+
+    type: Mapped[str] = mapped_column(
+        String,
+        nullable=False
+    )
+
+    address: Mapped[str | None] = mapped_column(
+        String,
+        nullable=True
+    )
+
+    state: Mapped[str] = mapped_column(
+        String,
+        nullable=False
+    )
+
+    created_by: Mapped[str] = mapped_column(
+        String,
+        nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deployment_id", "name",
+            name="uq_deployment_node_name"
+        ),
+    )
+
+
+class DeploymentCheck(Base):
+    __tablename__ = "deployment_checks"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4
+    )
+
+    deployment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("deployments.id"),
+        nullable=False
+    )
+
+    name: Mapped[str] = mapped_column(
+        String,
+        nullable=False
+    )
+
+    passed: Mapped[bool] = mapped_column(
+        nullable=False
+    )
+
+    detail: Mapped[str] = mapped_column(
+        String,
+        nullable=False,
+        default=""
+    )
+
+    checked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
