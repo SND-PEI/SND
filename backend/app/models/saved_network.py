@@ -8,6 +8,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Table,
+    Column,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -73,3 +75,22 @@ class SavedNetwork(Base):
     )
 
     spec_version: Mapped["NetworkSpecVersion"] = relationship()
+
+    saved_network_config_generations = Table(
+        "saved_network_config_generations",
+        Base.metadata,
+
+        Column(
+            "saved_network_id",
+            UUID(as_uuid=True),
+            ForeignKey("saved_networks.id"),
+            primary_key=True
+        ),
+
+        Column(
+            "generation_id",
+            UUID(as_uuid=True),
+            ForeignKey("config_generations.id"),
+            primary_key=True
+        ),
+    )
