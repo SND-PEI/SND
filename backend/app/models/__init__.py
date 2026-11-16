@@ -1,3 +1,3 @@
 from app.models.user import User
 from app.models.conversation import Conversation, Message
-from app.models.network_spec import NetworkSpecModel
+from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
