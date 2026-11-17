@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from worker.deployment.deploy import CHECK_TASK, _inventory, _result
+from worker.deployment.deploy import CHECK_TASK, _inventory, _result, _step
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
 
@@ -74,3 +74,22 @@ def test_unreachable_vm_is_deploy_failed():
 
     assert result.status == "deploy_failed"
     assert result.failed_step == "Gathering Facts"
+
+
+def test_steps_from_events():
+    start = {"event": "playbook_on_task_start", "event_data": {"task": "Copy configs"}}
+    failed = {"event": "runner_on_failed", "event_data": {"task": "Restart gNB and wait for NG Setup"}}
+
+    assert _step(start) == ("Copy configs", "running")
+    assert _step(ok_event("Copy configs")) == ("Copy configs", "succeeded")
+    assert _step(failed) == ("Restart gNB and wait for NG Setup", "failed")
+
+
+def test_ignored_error_is_not_a_failed_step():
+    ignored = {"event": "runner_on_failed", "event_data": {"task": "Stop old UEs", "ignore_errors": True}}
+
+    assert _step(ignored) == ("Stop old UEs", "succeeded")
+
+
+def test_other_events_are_not_steps():
+    assert _step({"event": "playbook_on_stats", "event_data": {}}) is None

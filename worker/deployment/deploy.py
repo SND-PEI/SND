@@ -19,6 +19,14 @@ CHECK_TASK = "Check the network"
 # Same user and Python as the VM template.
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
+# Same values as the Backend's job step statuses.
+STEP_STATUS = {
+    "playbook_on_task_start": "running",
+    "runner_on_ok": "succeeded",
+    "runner_on_skipped": "succeeded",
+    "runner_on_failed": "failed",
+    "runner_on_unreachable": "failed",
+}
 
 
 @dataclass
@@ -73,8 +81,28 @@ def _result(events) -> DeployResult:
     )
 
 
-def deploy(spec, hosts: dict[str, str]) -> DeployResult:
-    """hosts = VM address per role, e.g. the same IP three times on one VM."""
+def _step(event) -> tuple[str, str] | None:
+    """One playbook event -> (task name, status), or None if it is not a step change."""
+    status = STEP_STATUS.get(event.get("event"))
+    data = event.get("event_data", {})
+    if status is None or not data.get("task"):
+        return None
+    # An ignored error does not stop the deploy.
+    if status == "failed" and data.get("ignore_errors"):
+        status = "succeeded"
+    return data["task"], status
+
+
+def deploy(spec, hosts: dict[str, str], on_step=None) -> DeployResult:
+    """hosts = VM address per role, e.g. the same IP three times on one VM.
+    on_step(name, status) is called as each Ansible task starts and ends."""
+
+    def handler(event):
+        step = _step(event)
+        if on_step and step:
+            on_step(*step)
+        return True  # keep the event for _result
+
     inventory = _inventory(hosts)
     files = render(spec)
     with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:
@@ -89,5 +117,6 @@ def deploy(spec, hosts: dict[str, str]) -> DeployResult:
             inventory=str(tmp / "inventory.ini"),
             extravars={"files_dir": str(tmp / "files")},
             quiet=True,
+            event_handler=handler,
         )
         return _result(run.events)
