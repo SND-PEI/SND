@@ -1,0 +1,93 @@
+"""Deploys a spec on its VM(s) with Ansible and returns what happened.
+
+Safe to run again on the same VM: the playbook replaces configs and subscribers,
+stops the old UEs and restarts the gNB.
+"""
+
+import json
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import ansible_runner
+
+from worker.config_generator.render import render
+
+ANSIBLE_DIR = Path(__file__).parents[2] / "infrastructure/ansible"
+ROLES = ("core", "gnb", "ue")
+CHECK_TASK = "Check the network"
+# Same user and Python as the VM template.
+HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
+MAX_ERROR_LINES = 20
+
+
+@dataclass
+class DeployResult:
+    # ok | not_working (deployed, some check failed) | deploy_failed (a step broke)
+    status: str
+    failed_step: str | None = None
+    checks: list[dict] = field(default_factory=list)
+    error_lines: list[str] = field(default_factory=list)
+
+
+def _inventory(hosts: dict[str, str]) -> str:
+    if set(hosts) != set(ROLES):
+        raise ValueError(f"hosts needs exactly these keys: {', '.join(ROLES)}")
+    groups = "".join(f"[{role}]\n{hosts[role]}\n\n" for role in ROLES)
+    return groups + "[all:vars]\n" + HOST_VARS
+
+
+def _write_files(files: dict[str, str], root: Path) -> None:
+    """Each file goes under root at its path on the VM: /etc/x -> root/etc/x."""
+    for path, text in files.items():
+        target = root / path.lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+
+def _error_lines(res: dict) -> list[str]:
+    lines = []
+    if res.get("msg"):
+        lines += str(res["msg"]).splitlines()
+    lines += res.get("stdout_lines", []) + res.get("stderr_lines", [])
+    return lines[-MAX_ERROR_LINES:]
+
+
+def _result(events) -> DeployResult:
+    """Reads the playbook events: the step that broke, or snd-check's JSON."""
+    report = None
+    for e in events:
+        data = e.get("event_data", {})
+        task = data.get("task")
+        res = data.get("res", {})
+        if e["event"] in ("runner_on_failed", "runner_on_unreachable") and not data.get("ignore_errors"):
+            return DeployResult("deploy_failed", failed_step=task, error_lines=_error_lines(res))
+        if e["event"] == "runner_on_ok" and task == CHECK_TASK:
+            report = json.loads(res["stdout"])
+    if report is None:
+        return DeployResult("deploy_failed", error_lines=["snd-check did not run"])
+    return DeployResult(
+        "ok" if report["ok"] else "not_working",
+        checks=report["checks"],
+        error_lines=report["error_lines"],
+    )
+
+
+def deploy(spec, hosts: dict[str, str]) -> DeployResult:
+    """hosts = VM address per role, e.g. the same IP three times on one VM."""
+    inventory = _inventory(hosts)
+    files = render(spec)
+    with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:
+        tmp = Path(tmp)
+        _write_files(files, tmp / "files")
+        (tmp / "inventory.ini").write_text(inventory)
+        (tmp / "runner").mkdir()
+        run = ansible_runner.run(
+            private_data_dir=str(tmp / "runner"),
+            project_dir=str(ANSIBLE_DIR),
+            playbook="site.yml",
+            inventory=str(tmp / "inventory.ini"),
+            extravars={"files_dir": str(tmp / "files")},
+            quiet=True,
+        )
+        return _result(run.events)
