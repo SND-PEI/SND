@@ -1,5 +1,9 @@
-# Run once to turn a clean VM into the SND template.
-# For now only the UERANSIM services; the full runbook install comes later.
+# Run once to turn a clean Ubuntu 24.04 VM into the SND template.
+- name: Core (MongoDB, Open5GS)
+  hosts: core
+  become: true
+  roles: [core_install]
+
 - name: UERANSIM
   hosts: gnb:ue
   become: true

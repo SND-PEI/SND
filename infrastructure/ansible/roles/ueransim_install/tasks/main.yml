@@ -1,7 +1,28 @@
-# UERANSIM is built in ~/UERANSIM (see runbook); put the binaries on the PATH.
+# Build UERANSIM 3.3.0 from source and install the gNB/UE services. Run once, for the template.
+
+- name: Install build packages
+  ansible.builtin.apt:
+    name: [make, gcc, g++, cmake, libsctp-dev, lksctp-tools, iproute2, git]
+    update_cache: true
+
+- name: Get UERANSIM 3.3.0
+  ansible.builtin.git:
+    repo: https://github.com/aligungr/UERANSIM
+    dest: /opt/UERANSIM
+    version: v3.3.0
+    depth: 1
+    update: false  # already cloned: leave it (updating a shallow tag clone fails)
+
+# ~10 min on 2 vCPU; skipped when already built.
+- name: Build UERANSIM
+  ansible.builtin.command: make -j{{ ansible_facts["processor_vcpus"] }}
+  args:
+    chdir: /opt/UERANSIM
+    creates: /opt/UERANSIM/build/nr-ue
+
 - name: Install UERANSIM binaries
   ansible.builtin.copy:
-    src: "/home/{{ ansible_user }}/UERANSIM/build/{{ item }}"
+    src: "/opt/UERANSIM/build/{{ item }}"
     dest: /usr/local/bin/
     remote_src: true
     mode: "0755"
