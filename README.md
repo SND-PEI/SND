@@ -24,3 +24,10 @@ python -m uvicorn app.main:app --app-dir backend --reload
 ```
 
 Swagger: http://127.0.0.1:8000/docs
+
+## Correr com Docker
+
+Para iniciar PostgreSQL, backend FastAPI e frontend localmente, consultar
+[docs/docker.md](docs/docker.md). Inclui configuração do ambiente, healthchecks,
+verificação da ligação à BD, persistência e comandos de migração Alembic quando
+as migrações do PR #46 estiverem disponíveis.
