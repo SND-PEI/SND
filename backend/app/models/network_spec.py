@@ -61,7 +61,8 @@ class NetworkSpecVersion(Base):
             name="ck_network_spec_versions_json_object",
         ),
         CheckConstraint(
-            "jsonb_typeof(spec_data -> 'revision') = 'number' "
+            "spec_data ? 'revision' "
+            "AND jsonb_typeof(spec_data -> 'revision') = 'number' "
             "AND (spec_data ->> 'revision') ~ '^[0-9]+$' "
             "AND (spec_data ->> 'revision')::numeric = version",
             name="ck_network_spec_versions_revision",
