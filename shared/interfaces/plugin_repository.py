@@ -1,5 +1,7 @@
 from typing import Protocol
 
+from shared.models.plugin import PluginMetadata
+
 
 class PluginRepository(Protocol):
 
