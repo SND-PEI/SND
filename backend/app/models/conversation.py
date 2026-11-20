@@ -106,6 +106,8 @@ class Message(Base):
                 "network_spec_versions.version",
             ],
             name="fk_message_spec_version",
+            # Break the messages -> spec versions -> jobs -> messages DDL cycle.
+            use_alter=True,
         ),
         CheckConstraint(
             "(spec_id IS NULL AND spec_version IS NULL) OR "
