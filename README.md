@@ -16,7 +16,7 @@ serviços pelas VMs, respeitando estas configurações.
 Os parâmetros de infraestrutura e autenticação são configuráveis por ambiente.
 Consultar [a configuração partilhada do Proxmox](docs/proxmox.md) e o
 [ficheiro de exemplo](.env.example). O cliente partilhado já permite autenticação
-e consultas de recursos; o guia inclui um teste de ligação opcional. A criação
+e consulta do estado de VMs; o guia inclui um teste de ligação opcional. A criação
 de VMs e a ligação aos endpoints de deployment serão integradas posteriormente.
 
 ## Correr a API

@@ -1,6 +1,6 @@
 # Proxmox
 
-The shared client authenticates and reads resources from Proxmox. VM creation and
+The shared client authenticates and reads VM status from Proxmox. VM creation and
 connection to deployment endpoints will be implemented in later branches.
 
 ## Setup
@@ -20,7 +20,7 @@ Fill in `.env` with the server and project settings:
 | `PROXMOX_POOL` | `pei-smart-networks` |
 | `PROXMOX_STORAGE` | `performance` |
 | `PROXMOX_BRIDGE` | Confirm the project bridge |
-| `PROXMOX_TEMPLATE_ID` | Confirm the numeric VM template ID |
+| `PROXMOX_TEMPLATE_ID` | `123` (`snd-template`) |
 | `PROXMOX_VERIFY_TLS` | `true` by default |
 | `PROXMOX_TIMEOUT` | Request timeout in seconds; default: `30` |
 
@@ -54,25 +54,18 @@ API token authentication is also available: set `PROXMOX_AUTH_METHOD=token`,
 ```python
 from shared.proxmox import ProxmoxClient
 
-async def inspect_resources():
+async def inspect_vm(vm_id):
     async with ProxmoxClient.from_env(env_file=".env") as client:
-        return await client.get_node_resources()
+        return await client.get_vm_status(vm_id)
 ```
 
 The `.env` path is explicit and relative to the working directory. Environment
 variables override the file. Omit `env_file` to use only environment variables.
 The first query authenticates; importing the client does not connect to Proxmox.
 
-| Method | Returns |
-| --- | --- |
-| `list_nodes()` | Accessible nodes |
-| `get_node_resources()` | Resources/status of the configured node |
-| `list_vms()` | QEMU VMs and templates on that node |
-| `get_vm_status(vm_id)` | Current status of one VM |
-
-Results retain Proxmox field names and units. VM lists follow account permissions
-and are not filtered by pool. Catch `ProxmoxError` from `shared.proxmox.errors`
-for authentication, permissions, connection, timeout or response failures.
+`get_vm_status(vm_id)` returns the VM's current status on the configured node,
+retaining Proxmox field names and units. Resource discovery belongs to the Resource
+Manager. Catch `ProxmoxError` from `shared.proxmox.errors` for request failures.
 
 ## Tests
 
@@ -83,19 +76,22 @@ python -m pytest tests/test_proxmox_client.py tests/test_proxmox_config.py -q
 ```
 
 To check a real connection, complete `.env` and run from the repository root
-with the virtual environment active. This only lists nodes; it does not create VMs.
+with the virtual environment active. This reads an existing VM status; it does not create VMs.
+Replace `123` with the ID of a VM accessible to your account.
 
 ```bash
-python - <<'PYTHON'
+VM_ID=123 python - <<'PYTHON'
 import asyncio
+import os
 from shared.proxmox import ProxmoxClient
 from shared.proxmox.errors import ProxmoxError
 
 async def main():
+    vm_id = int(os.environ["VM_ID"])
     try:
         async with ProxmoxClient.from_env(env_file=".env") as client:
-            nodes = await client.list_nodes()
-            print(f"Connected: {len(nodes)} visible nodes")
+            status = await client.get_vm_status(vm_id)
+            print(f"VM status: {status.get('status', 'unknown')}")
     except ProxmoxError as error:
         raise SystemExit(str(error)) from None
 
