@@ -33,3 +33,4 @@ class DeploymentCheckResponse(BaseModel):
     name: str
     passed: bool
     detail: str
+    target: str | None = None
