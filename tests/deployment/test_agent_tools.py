@@ -43,3 +43,17 @@ def test_read_logs(monkeypatch):
     # unknown source: the script's error comes back as is
     monkeypatch.setattr(subprocess, "run", fake_ssh(2, json.dumps({"error": "unknown source 'sshd'"})))
     assert agent_tools.read_logs("10.0.0.5", "sshd") == {"error": "unknown source 'sshd'"}
+
+
+def test_ssh_uses_snd_key(monkeypatch):
+    sent = []
+    monkeypatch.setattr(subprocess, "run",
+                        lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0, "{}", ""))
+    monkeypatch.setenv("SND_SSH_KEY", "/secrets/snd_key")
+    agent_tools.get_checks("10.0.0.5")
+    assert sent[-1][1:3] == ["-i", "/secrets/snd_key"]
+    assert "StrictHostKeyChecking=no" in sent[-1]
+
+    monkeypatch.delenv("SND_SSH_KEY")
+    agent_tools.get_checks("10.0.0.5")
+    assert "-i" not in sent[-1]

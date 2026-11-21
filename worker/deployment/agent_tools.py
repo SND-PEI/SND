@@ -5,6 +5,7 @@ The agent never sends its own commands.
 """
 
 import json
+import os
 import shlex
 import subprocess
 
@@ -14,8 +15,13 @@ SSH_TIMEOUT = 30  # seconds for the whole command
 
 def _ssh(host: str, command: str) -> tuple[int, str]:
     """Run a command on the VM; returns (exit code, stdout). Raises OSError if ssh can't connect."""
+    # SND's key from the environment, not a tool argument: the agent must not choose keys.
+    key = ["-i", os.environ["SND_SSH_KEY"]] if os.environ.get("SND_SSH_KEY") else []
     p = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{SSH_USER}@{host}", command],
+        ["ssh", *key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+         # fresh clones reuse IPs with new host keys: don't check or store them (as Ansible does)
+         "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+         f"{SSH_USER}@{host}", command],
         capture_output=True, text=True, timeout=SSH_TIMEOUT,
     )
     if p.returncode == 255:  # ssh's own error code: connection or login failed
