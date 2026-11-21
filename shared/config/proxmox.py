@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,8 +22,15 @@ class ProxmoxInfrastructureSettings(BaseSettings):
     storage: str = Field(min_length=1, pattern=r"\S")
     bridge: str = Field(min_length=1, pattern=r"\S")
     template_id: int = Field(gt=0)
+    ca_file: Path | None = None
     verify_tls: bool = True
     timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+
+
+    @field_validator("ca_file", mode="before")
+    @classmethod
+    def empty_ca_file(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 class ProxmoxSettings(ProxmoxInfrastructureSettings):
