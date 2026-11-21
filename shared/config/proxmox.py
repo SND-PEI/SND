@@ -20,16 +20,16 @@ class ProxmoxInfrastructureSettings(BaseSettings):
     node: str = Field(min_length=1, pattern=r"\S")
     pool: str = Field(min_length=1, pattern=r"\S")
     storage: str = Field(min_length=1, pattern=r"\S")
-    bridge: str = Field(min_length=1, pattern=r"\S")
+    bridge: str | None = Field(default=None, min_length=1, pattern=r"\S")
     template_id: int = Field(gt=0)
     ca_file: Path | None = None
     verify_tls: bool = True
     timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
 
 
-    @field_validator("ca_file", mode="before")
+    @field_validator("bridge", "ca_file", mode="before")
     @classmethod
-    def empty_ca_file(cls, value):
+    def empty_optional_setting(cls, value):
         return None if isinstance(value, str) and not value.strip() else value
 
 
