@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive
+from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
 from worker.config_generator.render import EXPECTED, SUBSCRIBERS, render
 
@@ -36,6 +36,11 @@ def test_s2_ten_unique_imsis(scenario):
     assert imsis[0] == "001010000000001"
     assert imsis[-1] == "001010000000010"
     assert all(len(i) == 15 for i in imsis)
+
+
+def test_imsi_is_15_digits_with_3_digit_mnc():
+    assert imsi("001", "01", 1) == "001010000000001"
+    assert imsi("001", "001", 1) == "001001000000001"
 
 
 def test_s3_two_dnns_two_tuns(scenario):

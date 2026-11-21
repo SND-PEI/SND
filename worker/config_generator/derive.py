@@ -7,7 +7,7 @@ from ipaddress import IPv4Network
 DEFAULT_KEY = "465B5CE8B199B49FAA5F0A2EE238A6BC"
 DEFAULT_OPC = "E8ED289DEBA952E4283B54E88E6183CA"
 
-MSIN_DIGITS = 10
+IMSI_DIGITS = 15
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,9 @@ def tun_name(index: int) -> str:
 
 
 def imsi(mcc: str, mnc: str, number: int) -> str:
-    return f"{mcc}{mnc}{number:0{MSIN_DIGITS}d}"
+    """15 digits: the MSIN fills what MCC + MNC leave (10 or 9 digits)."""
+    msin_digits = IMSI_DIGITS - len(mcc) - len(mnc)
+    return f"{mcc}{mnc}{number:0{msin_digits}d}"
 
 
 def derive(spec) -> Derived:
