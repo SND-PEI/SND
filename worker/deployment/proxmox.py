@@ -1,0 +1,68 @@
+"""Create and delete SND VMs on the ATNoG Proxmox (cluster Flux).
+
+Every VM is a full clone of the SND template, in our pool, on one node.
+Login comes from environment variables, never from the repo:
+  PVE_HOST (default flux-node1.av.it.pt, any Flux node answers), PVE_USER (user@realm), PVE_PASSWORD
+  PVE_CA_FILE: the cluster's own CA (pve-root-ca.pem); the HTTPS certificate is signed by it, not by a public CA.
+"""
+
+import os
+import time
+
+from proxmoxer import ProxmoxAPI
+from proxmoxer.core import ResourceException
+
+NODE = "flux-node5"
+TEMPLATE_ID = 123  # snd-template: Ubuntu 24.04 + Open5GS + UERANSIM
+POOL = "pei-smart-networks"
+STORAGE = "performance"
+NAME_PREFIX = "snd-"  # every VM we create starts with this
+
+
+def connect() -> ProxmoxAPI:
+    # Certificate check always on; only PVE_VERIFY_SSL=0 turns it off, on purpose.
+    verify = os.environ.get("PVE_CA_FILE") or os.environ.get("PVE_VERIFY_SSL", "1") != "0"
+    return ProxmoxAPI(os.environ.get("PVE_HOST", "flux-node1.av.it.pt"),
+                      user=os.environ["PVE_USER"], password=os.environ["PVE_PASSWORD"], verify_ssl=verify)
+
+
+def _wait_task(node, upid: str, timeout: float) -> None:
+    """Proxmox runs clone/start as background tasks; wait until this one ends well."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        task = node.tasks(upid).status.get()
+        if task["status"] == "stopped":
+            if task.get("exitstatus") != "OK":
+                raise RuntimeError(f"Proxmox task failed: {task.get('exitstatus')}")
+            return
+        time.sleep(2)
+    raise TimeoutError(f"Proxmox task still running after {timeout:.0f} s")
+
+
+def _wait_ip(node, vmid: int, timeout: float) -> str:
+    """Ask the guest agent inside the VM for its IPv4 (it answers once the VM has booted)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            for iface in node.qemu(vmid).agent("network-get-interfaces").get()["result"]:
+                for addr in iface.get("ip-addresses", []):
+                    ip = addr["ip-address"]
+                    if addr["ip-address-type"] == "ipv4" and not ip.startswith("127."):
+                        return ip
+        except ResourceException:
+            pass  # agent not running yet
+        time.sleep(3)
+    raise TimeoutError(f"VM {vmid} has no IPv4 after {timeout:.0f} s")
+
+
+def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
+    """Clone the SND template, start it and wait for its IP. Returns (vmid, ip)."""
+    if not name.startswith(NAME_PREFIX):
+        raise ValueError(f"VM name must start with {NAME_PREFIX!r}")
+    px = px or connect()
+    node = px.nodes(NODE)
+    vmid = int(px.cluster.nextid.get())
+    upid = node.qemu(TEMPLATE_ID).clone.post(newid=vmid, name=name, pool=POOL, full=1, storage=STORAGE)
+    _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
+    _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
+    return vmid, _wait_ip(node, vmid, timeout=300)

@@ -1,0 +1,42 @@
+from unittest.mock import MagicMock
+
+import pytest
+
+from worker.deployment import proxmox
+
+
+def fake_proxmox(clone_status="OK"):
+    """A fake Proxmox: next free id 130, tasks end with clone_status, guest agent reports lo + eth0."""
+    px = MagicMock()
+    px.cluster.nextid.get.return_value = "130"
+    node = px.nodes.return_value
+    node.qemu.return_value.clone.post.return_value = "UPID:clone"
+    node.qemu.return_value.status.start.post.return_value = "UPID:start"
+    node.tasks.return_value.status.get.return_value = {"status": "stopped", "exitstatus": clone_status}
+    node.qemu.return_value.agent.return_value.get.return_value = {"result": [
+        {"name": "lo", "ip-addresses": [{"ip-address-type": "ipv4", "ip-address": "127.0.0.1"}]},
+        {"name": "eth0", "ip-addresses": [{"ip-address-type": "ipv6", "ip-address": "fe80::1"},
+                                          {"ip-address-type": "ipv4", "ip-address": "10.255.32.80"}]},
+    ]}
+    return px, node
+
+
+def test_create_vm(monkeypatch):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+
+    # full clone of the template into our pool, then the VM's real IP (not lo, not IPv6)
+    px, node = fake_proxmox()
+    assert proxmox.create_vm("snd-test-1", px) == (130, "10.255.32.80")
+    px.nodes.assert_called_with("flux-node5")
+    node.qemu.assert_any_call(123)
+    node.qemu.return_value.clone.post.assert_called_once_with(
+        newid=130, name="snd-test-1", pool="pei-smart-networks", full=1, storage="performance")
+
+    # a failed clone stops here
+    px, _ = fake_proxmox(clone_status="permission denied")
+    with pytest.raises(RuntimeError, match="permission denied"):
+        proxmox.create_vm("snd-test-1", px)
+
+    # only names we own
+    with pytest.raises(ValueError):
+        proxmox.create_vm("someone-elses-vm", px)
