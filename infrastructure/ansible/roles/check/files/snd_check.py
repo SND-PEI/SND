@@ -27,14 +27,24 @@ def run(*cmd: str) -> tuple[int, str]:
     return p.returncode, p.stdout + p.stderr
 
 
-def journal(unit: str) -> str:
-    """Log lines of the unit's current run only (older runs are ignored)."""
+def journal(unit: str, since: str | None = None) -> str:
+    """Log lines of the unit's current run only (older runs are ignored), optionally only after `since`."""
     _, inv = run("systemctl", "show", unit, "-p", "InvocationID", "--value")
     inv = inv.strip()
     if not inv:
         return ""
-    _, out = run("journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "cat", "--no-pager")
+    cmd = ["journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "cat", "--no-pager"]
+    if since:
+        cmd += ["--since", since]
+    _, out = run(*cmd)
     return ANSI.sub("", out)
+
+
+def started_at(unit: str) -> str | None:
+    """When the unit last started, as '@<unix seconds>' for journalctl --since."""
+    _, out = run("systemctl", "show", unit, "-p", "ActiveEnterTimestamp", "--value", "--timestamp=unix")
+    out = out.strip()
+    return out if out.startswith("@") else None
 
 
 class Waiter:
@@ -173,11 +183,16 @@ def check(expected: dict, timeout: float) -> list[dict]:
                           "gateway unreachable" if not gw else "internet reachable without NAT")
                 add("isolated", target, ok, detail)
 
-    # Slice per UE, from the AMF log
-    slices = parse_slices(journal("open5gs-amfd"))
+    # Slice per UE, from the AMF log. The AMF may run longer than the UEs, so only
+    # lines written after the UE's service started count.
+    slices_by_group = {}
+    for group in group_size:
+        unit = f"snd-ue@{group}"
+        start = started_at(unit)
+        slices_by_group[group] = parse_slices(journal("open5gs-amfd", since=start)) if start else {}
     for ue in expected["ues"]:
         want_slice = (ue["sst"], int(ue["sd"], 16) if ue["sd"] else NO_SD)
-        got = slices.get(ue["imsi"])
+        got = slices_by_group[ue["group"]].get(ue["imsi"])
         if got is None:
             add("slice", ue["imsi"], False, "no session line in AMF log")
         else:
