@@ -1,35 +1,35 @@
 """Create and delete SND VMs on the ATNoG Proxmox (cluster Flux).
 
 Every VM is a full clone of the SND template, in our pool, on one node.
-Login comes from environment variables, never from the repo:
-  PVE_HOST (default flux-node1.av.it.pt, any Flux node answers), PVE_USER (user@realm),
-  then either PVE_TOKEN_NAME + PVE_TOKEN_VALUE (API token, preferred) or PVE_PASSWORD
-  PVE_CA_FILE: the cluster's own CA (pve-root-ca.pem); the HTTPS certificate is signed by it, not by a public CA.
+Node, template, pool, storage and login come from the shared PROXMOX_* settings
+(shared/config/proxmox.py, docs/proxmox.md), read from the git-ignored .env at the repo root.
 """
 
-import os
 import subprocess
 import time
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
 
-NODE = "flux-node5"
-TEMPLATE_ID = 123  # snd-template: Ubuntu 24.04 + Open5GS + UERANSIM
-POOL = "pei-smart-networks"
-STORAGE = "performance"
+from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
+
 NAME_PREFIX = "snd-"  # every VM we create starts with this
+ENV_FILE = Path(__file__).parents[2] / ".env"  # git-ignored; environment variables still win
 
 
-def connect() -> ProxmoxAPI:
-    # Certificate check always on; only PVE_VERIFY_SSL=0 turns it off, on purpose.
-    verify = os.environ.get("PVE_CA_FILE") or os.environ.get("PVE_VERIFY_SSL", "1") != "0"
-    host, user = os.environ.get("PVE_HOST", "flux-node1.av.it.pt"), os.environ["PVE_USER"]
-    if os.environ.get("PVE_TOKEN_NAME"):  # token: the IT password never leaves the user's own machine
-        return ProxmoxAPI(host, user=user, token_name=os.environ["PVE_TOKEN_NAME"],
-                          token_value=os.environ["PVE_TOKEN_VALUE"], verify_ssl=verify)
-    return ProxmoxAPI(host, user=user, password=os.environ["PVE_PASSWORD"], verify_ssl=verify)
+def connect(settings: ProxmoxSettings) -> ProxmoxAPI:
+    # The cluster signs its HTTPS certificate with its own CA: give that file, or the default check.
+    verify = str(settings.ca_file) if settings.ca_file else settings.verify_tls
+    common = dict(port=settings.host.port, verify_ssl=verify, timeout=settings.timeout)
+    if settings.auth_method == "token":
+        # Proxmox writes a token ID as user@realm!name; proxmoxer wants the two parts apart.
+        user, _, name = settings.token_name.partition("!")
+        return ProxmoxAPI(settings.host.host, user=user, token_name=name,
+                          token_value=settings.token_value.get_secret_value(), **common)
+    return ProxmoxAPI(settings.host.host, user=settings.username,
+                      password=settings.password.get_secret_value(), **common)
 
 
 def _wait_task(node, upid: str, timeout: float) -> None:
@@ -88,17 +88,22 @@ def _wait_ssh(ip: str, timeout: float, key_file: str | None = None) -> None:
     raise TimeoutError(f"VM at {ip} has an IP but SSH never answered in {timeout:.0f} s")
 
 
-def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = None) -> tuple[int, str]:
+def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = None,
+              settings: ProxmoxSettings | None = None) -> tuple[int, str]:
     """Clone the SND template, start it and wait until SSH works. Returns (vmid, ip).
 
     ssh_key: path to SND's private key; its .pub is added to the VM, and the SSH wait uses it.
     """
     if not name.startswith(NAME_PREFIX):
         raise ValueError(f"VM name must start with {NAME_PREFIX!r}")
-    px = px or connect()
-    node = px.nodes(NODE)
+    settings = settings or load_proxmox_settings(ENV_FILE)
+    if settings.bridge:  # clones keep the template's bridge; changing it isn't needed yet
+        raise ValueError("PROXMOX_BRIDGE is set, but create_vm only keeps the template's bridge")
+    px = px or connect(settings)
+    node = px.nodes(settings.node)
     vmid = int(px.cluster.nextid.get())
-    upid = node.qemu(TEMPLATE_ID).clone.post(newid=vmid, name=name, pool=POOL, full=1, storage=STORAGE)
+    upid = node.qemu(settings.template_id).clone.post(newid=vmid, name=name, pool=settings.pool, full=1,
+                                                     storage=settings.storage)
     _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
     if ssh_key:  # before the first boot: cloud-init only reads the keys then
         with open(f"{ssh_key}.pub") as f:
@@ -109,16 +114,17 @@ def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = Non
     return vmid, ip
 
 
-def delete_vm(vmid: int, px: ProxmoxAPI | None = None) -> None:
+def delete_vm(vmid: int, px: ProxmoxAPI | None = None, settings: ProxmoxSettings | None = None) -> None:
     """Stop and remove one SND VM. Refuses anything that isn't ours: the nodes are shared with other projects.
 
     A VM that is already gone is fine (safe to call twice, e.g. when cleaning up after a failure).
     """
-    px = px or connect()
+    settings = settings or load_proxmox_settings(ENV_FILE)
+    px = px or connect(settings)
     vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
     if vm is None:
         return
-    if vmid == TEMPLATE_ID or vm.get("template") or vm.get("pool") != POOL \
+    if vmid == settings.template_id or vm.get("template") or vm.get("pool") != settings.pool \
             or not str(vm.get("name", "")).startswith(NAME_PREFIX):
         raise PermissionError(f"VM {vmid} ({vm.get('name')}, pool {vm.get('pool')}) is not an SND VM; not deleting")
 

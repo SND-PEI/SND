@@ -2,7 +2,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shared.config.proxmox import ProxmoxSettings
 from worker.deployment import proxmox
+
+SETTINGS = dict(host="https://flux-node1.av.it.pt:8006", node="flux-node5", pool="pei-smart-networks",
+                storage="performance", template_id=123, auth_method="token",
+                token_name="mariosantos@av.it.pt!snd", token_value="secret")
+
+
+def settings(**changes):
+    return ProxmoxSettings(**{**SETTINGS, **changes})
 
 
 def fake_proxmox(clone_status="OK"):
@@ -31,7 +40,7 @@ def test_create_vm(monkeypatch):
 
     # full clone of the template into our pool, then the VM's real IP (not lo, not IPv6)
     px, node = fake_proxmox()
-    assert proxmox.create_vm("snd-test-1", px) == (130, "10.255.32.80")
+    assert proxmox.create_vm("snd-test-1", px, settings=settings()) == (130, "10.255.32.80")
     px.nodes.assert_called_with("flux-node5")
     node.qemu.assert_any_call(123)
     node.qemu.return_value.clone.post.assert_called_once_with(
@@ -41,11 +50,15 @@ def test_create_vm(monkeypatch):
     # a failed clone stops here
     px, _ = fake_proxmox(clone_status="permission denied")
     with pytest.raises(RuntimeError, match="permission denied"):
-        proxmox.create_vm("snd-test-1", px)
+        proxmox.create_vm("snd-test-1", px, settings=settings())
 
     # only names we own
     with pytest.raises(ValueError):
-        proxmox.create_vm("someone-elses-vm", px)
+        proxmox.create_vm("someone-elses-vm", px, settings=settings())
+
+    # a bridge override is refused, not silently ignored
+    with pytest.raises(ValueError, match="BRIDGE"):
+        proxmox.create_vm("snd-test-1", px, settings=settings(bridge="vmbr0"))
 
 
 def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
@@ -63,7 +76,7 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
     vm.config.put.side_effect = lambda **kw: order.append("keys")
     vm.status.start.post.side_effect = lambda: order.append("start") or "UPID:start"
 
-    proxmox.create_vm("snd-test-1", px, ssh_key=str(key))
+    proxmox.create_vm("snd-test-1", px, ssh_key=str(key), settings=settings())
 
     # existing key kept, ours added, stored URL-encoded, before the first boot
     sent = vm.config.put.call_args.kwargs["sshkeys"]
@@ -81,7 +94,7 @@ def test_delete_vm(monkeypatch):
     # ours and running: stop, then remove with its disks
     px, node = fake_proxmox()
     px.cluster.resources.get.return_value = [ours]
-    proxmox.delete_vm(136, px)
+    proxmox.delete_vm(136, px, settings=settings())
     node.qemu.return_value.status.stop.post.assert_called_once()
     node.qemu.return_value.delete.assert_called_once_with(purge=1, **{"destroy-unreferenced-disks": 1})
 
@@ -92,27 +105,28 @@ def test_delete_vm(monkeypatch):
         px, node = fake_proxmox()
         px.cluster.resources.get.return_value = [other]
         with pytest.raises(PermissionError):
-            proxmox.delete_vm(other["vmid"], px)
+            proxmox.delete_vm(other["vmid"], px, settings=settings())
         node.qemu.return_value.delete.assert_not_called()
 
     # already gone: nothing to do
     px, node = fake_proxmox()
     px.cluster.resources.get.return_value = []
-    proxmox.delete_vm(136, px)
+    proxmox.delete_vm(136, px, settings=settings())
     node.qemu.return_value.delete.assert_not_called()
 
 
-def test_connect_prefers_token(monkeypatch):
+def test_connect(monkeypatch):
     calls = []
-    monkeypatch.setattr(proxmox, "ProxmoxAPI", lambda host, **kw: calls.append(kw))
-    monkeypatch.setenv("PVE_USER", "mariosantos@av.it.pt")
-    monkeypatch.setenv("PVE_PASSWORD", "it-password")
-    monkeypatch.setenv("PVE_TOKEN_NAME", "snd")
-    monkeypatch.setenv("PVE_TOKEN_VALUE", "secret")
+    monkeypatch.setattr(proxmox, "ProxmoxAPI", lambda host, **kw: calls.append((host, kw)))
 
-    proxmox.connect()
-    assert calls[-1]["token_name"] == "snd" and "password" not in calls[-1]
+    # token ID user@realm!name is split for proxmoxer; CA file used for the HTTPS check
+    proxmox.connect(settings(ca_file="/keys/pve-root-ca.pem"))
+    host, kw = calls[-1]
+    assert (host, kw["port"], kw["user"], kw["token_name"]) == ("flux-node1.av.it.pt", 8006, "mariosantos@av.it.pt", "snd")
+    assert kw["token_value"] == "secret" and kw["verify_ssl"] == "/keys/pve-root-ca.pem"
+    assert "password" not in kw
 
-    monkeypatch.delenv("PVE_TOKEN_NAME")
-    proxmox.connect()
-    assert calls[-1]["password"] == "it-password"
+    # password login
+    proxmox.connect(settings(auth_method="password", username="mariosantos@av.it.pt", password="it-password"))
+    host, kw = calls[-1]
+    assert (kw["user"], kw["password"], kw["verify_ssl"]) == ("mariosantos@av.it.pt", "it-password", True)
