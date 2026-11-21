@@ -44,11 +44,11 @@ def test_token_configuration(configured_environment, monkeypatch):
     monkeypatch.setenv("PROXMOX_AUTH_METHOD", "token")
     monkeypatch.delenv("PROXMOX_USERNAME")
     monkeypatch.delenv("PROXMOX_PASSWORD")
-    monkeypatch.setenv("PROXMOX_TOKEN_ID", "automation@pve!backend")
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", "test-token-only")
+    monkeypatch.setenv("PROXMOX_TOKEN_NAME", "mariosantos@av.it.pt!snd")
+    monkeypatch.setenv("PROXMOX_TOKEN_VALUE", "test-token-only")
     settings = load_proxmox_settings()
-    assert settings.token_id == "automation@pve!backend"
-    assert settings.token_secret.get_secret_value() == "test-token-only"
+    assert settings.token_name == "mariosantos@av.it.pt!snd"
+    assert settings.token_value.get_secret_value() == "test-token-only"
 
 
 @pytest.mark.parametrize("field,value", [
@@ -72,20 +72,20 @@ def test_missing_required_setting(configured_environment, monkeypatch, field):
         load_proxmox_settings()
 
 
-@pytest.mark.parametrize("token_id,secret", [
+@pytest.mark.parametrize("token_name,secret", [
     ("", "secret"), ("user@pve", "secret"), ("user@pve!", "secret"),
     ("user@pve!token", ""), ("user@pve!token", " "),
 ])
-def test_invalid_token(configured_environment, monkeypatch, token_id, secret):
+def test_invalid_token(configured_environment, monkeypatch, token_name, secret):
     monkeypatch.setenv("PROXMOX_AUTH_METHOD", "token")
-    monkeypatch.setenv("PROXMOX_TOKEN_ID", token_id)
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", secret)
+    monkeypatch.setenv("PROXMOX_TOKEN_NAME", token_name)
+    monkeypatch.setenv("PROXMOX_TOKEN_VALUE", secret)
     with pytest.raises(ValidationError):
         load_proxmox_settings()
 
 
 def test_secrets_are_masked(configured_environment, monkeypatch):
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", "test-token-only")
+    monkeypatch.setenv("PROXMOX_TOKEN_VALUE", "test-token-only")
     settings = load_proxmox_settings()
     for output in (repr(settings), str(settings), settings.model_dump_json()):
         assert "test-password-only" not in output
