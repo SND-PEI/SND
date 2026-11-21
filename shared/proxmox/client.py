@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 from typing import Any, Self
+from urllib.parse import quote
 
 import httpx
 from pydantic import SecretStr
@@ -132,3 +133,42 @@ class ProxmoxClient:
                 self._session = None
         headers, _ = await self._auth_headers()
         return await self._send("GET", path, headers=headers)
+
+    @staticmethod
+    def _object(data: Any) -> dict[str, Any]:
+        if not isinstance(data, dict):
+            raise ProxmoxResponseError("Proxmox returned an unexpected object response")
+        return data
+
+    @staticmethod
+    def _objects(data: Any) -> list[dict[str, Any]]:
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise ProxmoxResponseError("Proxmox returned an unexpected list response")
+        return data
+
+    def _node_path(self) -> str:
+        node = self._settings.node
+        if node in (".", "..") or any(char.isspace() or char in "/\\" for char in node):
+            raise ValueError("Configured Proxmox node must be a single nonblank path segment")
+        return f"nodes/{quote(node, safe='')}"
+
+    async def list_nodes(self) -> list[dict[str, Any]]:
+        """List accessible nodes; also serves as a read-only connectivity check."""
+        return self._objects(await self._get("nodes"))
+
+    async def get_node_resources(self) -> dict[str, Any]:
+        """Return the configured node's status, retaining Proxmox field names/units."""
+        return self._object(await self._get(f"{self._node_path()}/status"))
+
+    async def list_vms(self) -> list[dict[str, Any]]:
+        """List QEMU VMs/templates on the configured node, not LXC containers.
+
+        Proxmox permissions control visibility; results are not pool-filtered.
+        """
+        return self._objects(await self._get(f"{self._node_path()}/qemu"))
+
+    async def get_vm_status(self, vm_id: int) -> dict[str, Any]:
+        """Read a VM's current status on the configured node."""
+        if type(vm_id) is not int or vm_id <= 0:
+            raise ValueError("VM ID must be a positive integer")
+        return self._object(await self._get(f"{self._node_path()}/qemu/{vm_id}/status/current"))
