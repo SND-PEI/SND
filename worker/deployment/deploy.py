@@ -38,11 +38,12 @@ class DeployResult:
     error_lines: list[str] = field(default_factory=list)
 
 
-def _inventory(hosts: dict[str, str]) -> str:
+def _inventory(hosts: dict[str, str], ssh_key: str | None = None) -> str:
     if set(hosts) != set(ROLES):
         raise ValueError(f"hosts needs exactly these keys: {', '.join(ROLES)}")
     groups = "".join(f"[{role}]\n{hosts[role]}\n\n" for role in ROLES)
-    return groups + "[all:vars]\n" + HOST_VARS
+    key = f"ansible_ssh_private_key_file={ssh_key}\n" if ssh_key else ""  # else ssh's default key
+    return groups + "[all:vars]\n" + HOST_VARS + key
 
 
 def _write_files(files: dict[str, str], root: Path) -> None:
@@ -93,9 +94,10 @@ def _step(event) -> tuple[str, str] | None:
     return data["task"], status
 
 
-def deploy(spec, hosts: dict[str, str], on_step=None) -> DeployResult:
+def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None) -> DeployResult:
     """hosts = VM address per role, e.g. the same IP three times on one VM.
-    on_step(name, status) is called as each Ansible task starts and ends."""
+    on_step(name, status) is called as each Ansible task starts and ends.
+    ssh_key = path to SND's private key (the worker's); without it ssh uses its default key."""
 
     def handler(event):
         step = _step(event)
@@ -103,7 +105,7 @@ def deploy(spec, hosts: dict[str, str], on_step=None) -> DeployResult:
             on_step(*step)
         return True  # keep the event for _result
 
-    inventory = _inventory(hosts)
+    inventory = _inventory(hosts, ssh_key)
     files = render(spec)
     with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:
         tmp = Path(tmp)
