@@ -39,8 +39,8 @@ class ProxmoxSettings(ProxmoxInfrastructureSettings):
     auth_method: Literal["password", "token"]
     username: str | None = None
     password: SecretStr | None = Field(default=None, repr=False)
-    token_id: str | None = None
-    token_secret: SecretStr | None = Field(default=None, repr=False)
+    token_name: str | None = None
+    token_value: SecretStr | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def validate_authentication(self) -> Self:
@@ -50,13 +50,13 @@ class ProxmoxSettings(ProxmoxInfrastructureSettings):
             if self.password is None or not self.password.get_secret_value().strip():
                 raise ValueError("Password authentication requires PASSWORD")
         else:
-            user, separator, token = (self.token_id or "").partition("!")
+            user, separator, token = (self.token_name or "").partition("!")
             if not separator or not self._valid_user(user) or not token or any(
                 char.isspace() or char == "!" for char in token
             ):
-                raise ValueError("Token authentication requires TOKEN_ID in user@realm!token format")
-            if self.token_secret is None or not self.token_secret.get_secret_value().strip():
-                raise ValueError("Token authentication requires TOKEN_SECRET")
+                raise ValueError("Token authentication requires TOKEN_NAME in user@realm!token format")
+            if self.token_value is None or not self.token_value.get_secret_value().strip():
+                raise ValueError("Token authentication requires TOKEN_VALUE")
         return self
 
     @staticmethod
