@@ -6,7 +6,7 @@ uvicorn>=0.30,<1
 pytest>=8,<10
 httpx>=0.27,<1
 
-# Database connectivity for Docker; aligned with pending PR #46.
+# Database
 sqlalchemy[asyncio]>=2.0,<3.0
 psycopg[binary]>=3.2,<4.0
-alembic>=1.14,<2.0
+alembic>=1.16,<2.0

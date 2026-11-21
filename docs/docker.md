@@ -47,7 +47,7 @@ Não foi alterada a lógica do frontend nem os endpoints.
 
 ## Configuração das imagens
 
-- Backend: `python:3.11-slim-bookworm`, utilizador sem privilégios, `/app` como
+- Backend: `python:3.12-slim-bookworm`, utilizador sem privilégios, `/app` como
   WORKDIR e `PYTHONPATH=/app/backend:/app`, para imports `app.*` e `shared.*`.
 - O build parte da raiz e inclui backend, shared, requirements.txt e alembic.ini
   quando existir. `.dockerignore` usa uma lista positiva e exclui ambientes,
@@ -55,9 +55,8 @@ Não foi alterada a lógica do frontend nem os endpoints.
 - PostgreSQL: `postgres:17-alpine`; volume nomeado `snd-local_postgres_data`.
   O nome de projeto `snd-local` isola esta stack de configurações anteriores.
 - Frontend: Node 22 para `npm ci` e `npm run build`; Nginx 1.28 para servir dist.
-- Mantiveram-se os intervalos do requirements.txt, acrescentando apenas as três
-  dependências de BD com os mesmos intervalos do PR #46. O package-lock.json é
-  respeitado por npm ci. As imagens têm versões explícitas, mas as tags e os
+- As dependências de BD vêm do PR #46, já integrado através da `dev`; esta
+  implementação não as redefine. O package-lock.json é respeitado por npm ci. As imagens têm versões explícitas, mas as tags e os
   intervalos Python recebem atualizações: o build não é um lock byte-a-byte.
 
 ## Operação
@@ -85,6 +84,8 @@ O healthcheck do backend consulta /health, que só comprova que a API responde,
 não a ligação à BD. O depends_on ordena o arranque, não recupera transações nem
 reinicia automaticamente o backend quando a BD falha posteriormente.
 
+As dependências de BD do PR #46 estão incluídas na imagem após reconstrução.
+
 ```bash
 curl --fail http://localhost:8000/health
 curl --fail -o /dev/null http://localhost:8000/docs
@@ -110,7 +111,7 @@ PY
 ```
 
 A ligação usa a DATABASE_URL injetada, com driver postgresql+psycopg e hostname db.
-Não imprime credenciais. Testa o acesso real mesmo antes da integração ORM.
+Não imprime credenciais. Testa o acesso real à base de dados.
 
 Para testar persistência, criar um registo de teste numa tabela separada, reiniciar
 com `restart`, consultar esse registo e remover apenas a tabela de teste. Não usar
@@ -119,11 +120,11 @@ Alterar POSTGRES_PASSWORD no ficheiro não altera a password de uma BD já inici
 
 ## Alembic e dependência do PR #46
 
-Na implementação deste Docker, PR #46 está aberto/draft, não integrado nesta
-branch, e a migração inicial ainda está pendente. Não foram copiados modelos,
-repositories ou interfaces do PR, nem geradas migrações.
+O PR #46 foi integrado na `dev` e incorporado nesta branch. Inclui a configuração
+do Alembic e a migração inicial. Não foram alterados modelos, repositories ou
+interfaces nesta revisão do Docker.
 
-Quando o trabalho for integrado e houver migrações revistas, reconstruir a imagem.
+Depois de atualizar o código, reconstruir a imagem.
 O contexto já inclui `alembic.ini` e `backend/alembic/` quando existirem. Executar
 explicitamente, com os serviços a correr:
 
@@ -132,8 +133,8 @@ docker compose --env-file .env.docker -f infrastructure/docker/compose.yaml exec
 docker compose --env-file .env.docker -f infrastructure/docker/compose.yaml exec backend python -m alembic -c /app/alembic.ini current
 ```
 
-Sem alembic.ini estes comandos falham; sem revisões, upgrade head não cria o esquema
-da aplicação. A criação/revisão da migração inicial continua a pertencer ao Samuel.
+A migração inicial é a fornecida pelo PR #46; este Docker apenas disponibiliza
+o comando para a aplicar explicitamente.
 Não existe execução automática de revision --autogenerate ou upgrade no arranque.
 A integração dos endpoints com a persistência também permanece fora desta tarefa.
 
@@ -149,20 +150,18 @@ Referências: [Issue #36](https://github.com/SND-PEI/SND/issues/36),
 [PR #46](https://github.com/SND-PEI/SND/pull/46) e
 [ordem de arranque do Compose](https://docs.docker.com/compose/how-tos/startup-order/).
 
-## Validação realizada nesta implementação
+## Validação
 
-- Compose config --quiet e build: sucesso.
-- up -d --wait: db, backend e frontend saudáveis, também após restart.
-- HTTP 200: /health e /docs da API; raiz e rota /login do frontend; /api/health
-  através do proxy Nginx.
-- SELECT 1 via SQLAlchemy assíncrono/psycopg, executado no backend: sucesso.
-- Registo numa tabela exclusiva de teste preservado após restart dos containers.
-  A tabela foi removida depois da verificação; nenhum volume foi eliminado.
-- Imports app e shared na imagem: sucesso. .env, .git e .venv ausentes de /app.
-- 287 testes existentes passaram na imagem Python 3.11. Houve avisos de
-  depreciação do TestClient e cache pytest sem permissão de escrita, sem falhas.
-- Alembic instalado e executável; upgrade/current da aplicação não executados,
-  porque alembic.ini e as revisões ainda não existem nesta branch.
+Validação após integrar a `dev` com o PR #46 e atualizar para Python 3.12:
+
+- Compose config e build: sucesso; db, backend e frontend saudáveis.
+- Backend executado com Python 3.12; /health e /docs devolveram HTTP 200.
+- SELECT 1 através do backend: sucesso.
+- Alembic upgrade head: sucesso; current confirmou `77f089a5af46 (head)`.
+- Suite existente: 301 testes passaram e 10 foram ignorados; um aviso de
+  depreciação do TestClient. Os testes PostgreSQL que exigem configuração própria
+  não foram ativados por este comando; SELECT 1 e Alembic foram validados à parte.
+- Nenhum volume foi eliminado.
 
 Para repetir a suite existente sem copiar os testes para a imagem:
 
