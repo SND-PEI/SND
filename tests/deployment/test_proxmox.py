@@ -100,3 +100,19 @@ def test_delete_vm(monkeypatch):
     px.cluster.resources.get.return_value = []
     proxmox.delete_vm(136, px)
     node.qemu.return_value.delete.assert_not_called()
+
+
+def test_connect_prefers_token(monkeypatch):
+    calls = []
+    monkeypatch.setattr(proxmox, "ProxmoxAPI", lambda host, **kw: calls.append(kw))
+    monkeypatch.setenv("PVE_USER", "mariosantos@av.it.pt")
+    monkeypatch.setenv("PVE_PASSWORD", "it-password")
+    monkeypatch.setenv("PVE_TOKEN_NAME", "snd")
+    monkeypatch.setenv("PVE_TOKEN_VALUE", "secret")
+
+    proxmox.connect()
+    assert calls[-1]["token_name"] == "snd" and "password" not in calls[-1]
+
+    monkeypatch.delenv("PVE_TOKEN_NAME")
+    proxmox.connect()
+    assert calls[-1]["password"] == "it-password"

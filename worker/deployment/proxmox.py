@@ -2,7 +2,8 @@
 
 Every VM is a full clone of the SND template, in our pool, on one node.
 Login comes from environment variables, never from the repo:
-  PVE_HOST (default flux-node1.av.it.pt, any Flux node answers), PVE_USER (user@realm), PVE_PASSWORD
+  PVE_HOST (default flux-node1.av.it.pt, any Flux node answers), PVE_USER (user@realm),
+  then either PVE_TOKEN_NAME + PVE_TOKEN_VALUE (API token, preferred) or PVE_PASSWORD
   PVE_CA_FILE: the cluster's own CA (pve-root-ca.pem); the HTTPS certificate is signed by it, not by a public CA.
 """
 
@@ -24,8 +25,11 @@ NAME_PREFIX = "snd-"  # every VM we create starts with this
 def connect() -> ProxmoxAPI:
     # Certificate check always on; only PVE_VERIFY_SSL=0 turns it off, on purpose.
     verify = os.environ.get("PVE_CA_FILE") or os.environ.get("PVE_VERIFY_SSL", "1") != "0"
-    return ProxmoxAPI(os.environ.get("PVE_HOST", "flux-node1.av.it.pt"),
-                      user=os.environ["PVE_USER"], password=os.environ["PVE_PASSWORD"], verify_ssl=verify)
+    host, user = os.environ.get("PVE_HOST", "flux-node1.av.it.pt"), os.environ["PVE_USER"]
+    if os.environ.get("PVE_TOKEN_NAME"):  # token: the IT password never leaves the user's own machine
+        return ProxmoxAPI(host, user=user, token_name=os.environ["PVE_TOKEN_NAME"],
+                          token_value=os.environ["PVE_TOKEN_VALUE"], verify_ssl=verify)
+    return ProxmoxAPI(host, user=user, password=os.environ["PVE_PASSWORD"], verify_ssl=verify)
 
 
 def _wait_task(node, upid: str, timeout: float) -> None:
