@@ -1,6 +1,9 @@
 """Proxmox settings, loaded only when explicitly requested."""
 
-from pydantic import AnyHttpUrl, Field
+from pathlib import Path
+from typing import Literal, Self
+
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,3 +24,45 @@ class ProxmoxInfrastructureSettings(BaseSettings):
     template_id: int = Field(gt=0)
     verify_tls: bool = True
     timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+
+
+class ProxmoxSettings(ProxmoxInfrastructureSettings):
+    """Infrastructure and credentials for the selected authentication method."""
+
+    auth_method: Literal["password", "token"]
+    username: str | None = None
+    password: SecretStr | None = Field(default=None, repr=False)
+    token_id: str | None = None
+    token_secret: SecretStr | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def validate_authentication(self) -> Self:
+        if self.auth_method == "password":
+            if not self.username or not self._valid_user(self.username):
+                raise ValueError("Password authentication requires USERNAME in user@realm format")
+            if self.password is None or not self.password.get_secret_value().strip():
+                raise ValueError("Password authentication requires PASSWORD")
+        else:
+            user, separator, token = (self.token_id or "").partition("!")
+            if not separator or not self._valid_user(user) or not token or any(
+                char.isspace() or char == "!" for char in token
+            ):
+                raise ValueError("Token authentication requires TOKEN_ID in user@realm!token format")
+            if self.token_secret is None or not self.token_secret.get_secret_value().strip():
+                raise ValueError("Token authentication requires TOKEN_SECRET")
+        return self
+
+    @staticmethod
+    def _valid_user(value: str) -> bool:
+        user, separator, realm = value.partition("@")
+        return bool(user and separator and realm) and not any(
+            char.isspace() or char in "!@" for char in user + realm
+        )
+
+
+def load_proxmox_settings(env_file: str | Path | None = None) -> ProxmoxSettings:
+    """Read environment variables and optionally an explicitly selected .env file.
+
+    Environment variables take precedence. Nothing is loaded at import time.
+    """
+    return ProxmoxSettings(_env_file=env_file, _env_file_encoding="utf-8")
