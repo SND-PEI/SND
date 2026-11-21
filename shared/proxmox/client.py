@@ -1,9 +1,13 @@
 """Async Proxmox JSON API transport; no VM mutation operations."""
 
+import asyncio
+from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic
 from typing import Any, Self
 
 import httpx
+from pydantic import SecretStr
 
 from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
 from shared.proxmox.errors import (
@@ -16,6 +20,13 @@ from shared.proxmox.errors import (
 )
 
 
+@dataclass(frozen=True)
+class _Session:
+    ticket: SecretStr
+    csrf: SecretStr
+    expires_at: float
+
+
 class ProxmoxClient:
     """Owns its HTTP connection pool; use as an async context manager."""
 
@@ -25,6 +36,8 @@ class ProxmoxClient:
                 or host.query or host.fragment or host.path not in (None, "", "/")):
             raise ValueError("Proxmox host must be an HTTPS server URL without credentials, path, query or fragment")
         self._settings = settings
+        self._session: _Session | None = None
+        self._login_lock = asyncio.Lock()
         self._http = httpx.AsyncClient(
             base_url=f"{str(host).rstrip('/')}/api2/json/",
             verify=settings.verify_tls,
@@ -47,6 +60,7 @@ class ProxmoxClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        self._session = None
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
@@ -55,6 +69,8 @@ class ProxmoxClient:
             raise ProxmoxTimeoutError("Proxmox request timed out") from None
         except httpx.RequestError:
             raise ProxmoxConnectionError("Cannot reach Proxmox; check network and TLS configuration") from None
+        except UnicodeEncodeError:
+            raise ProxmoxAuthenticationError("Proxmox authentication contains unsupported header characters") from None
         if response.status_code == 401:
             raise ProxmoxAuthenticationError("Proxmox rejected authentication")
         if response.status_code == 403:
@@ -69,10 +85,50 @@ class ProxmoxClient:
             raise ProxmoxResponseError("Proxmox response is missing the data envelope")
         return payload["data"]
 
+    async def _ensure_session(self) -> _Session:
+        # One login per client even when several queries arrive simultaneously.
+        async with self._login_lock:
+            if self._session is not None and monotonic() < self._session.expires_at:
+                return self._session
+            self._session = None
+            started_at = monotonic()
+            data = await self._send("POST", "access/ticket", data={
+                "username": self._settings.username,
+                "password": self._settings.password.get_secret_value(),
+            })
+            if not isinstance(data, dict):
+                raise ProxmoxResponseError("Proxmox returned an invalid login response")
+            ticket = data.get("ticket")
+            csrf = data.get("CSRFPreventionToken")
+            if data.get("NeedTFA") or (isinstance(ticket, str) and ticket.startswith("PVE:tfa")):
+                raise ProxmoxAuthenticationError("Interactive MFA is required; configure a supported non-interactive account or API token")
+            if not all(isinstance(value, str) and value and value.isascii()
+                       and not any(ord(char) < 33 or ord(char) == 127 or char == ";" for char in value)
+                       for value in (ticket, csrf)):
+                raise ProxmoxResponseError("Proxmox login response is missing valid ticket or CSRF credentials")
+            # Tickets last two hours; obtain a fresh session ten minutes early.
+            self._session = _Session(SecretStr(ticket), SecretStr(csrf), started_at + 110 * 60)
+            return self._session
+
+    async def _auth_headers(self) -> tuple[dict[str, str], _Session | None]:
+        if self._settings.auth_method == "token":
+            secret = self._settings.token_secret.get_secret_value()
+            return {"Authorization": f"PVEAPIToken={self._settings.token_id}={secret}"}, None
+        session = await self._ensure_session()
+        return {
+            "Cookie": f"PVEAuthCookie={session.ticket.get_secret_value()}",
+            "CSRFPreventionToken": session.csrf.get_secret_value(),
+        }, session
+
     async def _get(self, path: str) -> Any:
-        if self._settings.auth_method != "token":
-            raise ProxmoxAuthenticationError("Password authentication is not available yet")
-        secret = self._settings.token_secret.get_secret_value()
-        return await self._send("GET", path, headers={
-            "Authorization": f"PVEAPIToken={self._settings.token_id}={secret}",
-        })
+        headers, session = await self._auth_headers()
+        try:
+            return await self._send("GET", path, headers=headers)
+        except ProxmoxAuthenticationError:
+            if session is None:
+                raise
+            # Retry only read requests, once. Never replay login or mutations.
+            if self._session is session:
+                self._session = None
+        headers, _ = await self._auth_headers()
+        return await self._send("GET", path, headers=headers)
