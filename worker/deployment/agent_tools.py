@@ -5,6 +5,7 @@ The agent never sends its own commands.
 """
 
 import json
+import shlex
 import subprocess
 
 SSH_USER = "atnoguser"  # same user deploy() uses
@@ -29,3 +30,19 @@ def get_checks(host: str) -> dict:
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         return {"ok": False, "checks": [], "error_lines": [f"could not run snd-check on {host}: {e}"]}
+
+
+def read_logs(host: str, source: str, contains: str | None = None,
+              since: str = "deploy", limit: int = 50) -> list[dict] | dict:
+    """Read one log on the VM, like a safe grep. source: a core NF (amf, smf, ...), gnb or ue:<group>.
+
+    Returns [{source, time, line}], or {"error": ...} if the source is unknown or the VM can't be reached.
+    """
+    cmd = ["sudo", "snd-logs", source, "--since", str(since), "--limit", str(limit)]
+    if contains:
+        cmd += ["--contains", contains]
+    try:
+        _, out = _ssh(host, shlex.join(cmd))  # every value quoted: the agent can't add shell commands
+        return json.loads(out)
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        return {"error": f"could not read logs on {host}: {e}"}
