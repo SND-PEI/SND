@@ -22,3 +22,17 @@ def test_slice_per_imsi_from_amf_log():
         "001010000000004": (2, 0x1),
         "001010000000001": (1, snd_check.NO_SD),
     }
+
+
+def test_nat_subnets_from_nft():
+    # `nft list table ip snd_nat` on the VM for S3 (internet has NAT, ims does not)
+    ruleset = (
+        "table ip snd_nat {\n"
+        "\tchain postrouting {\n"
+        "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
+        '\t\tip saddr 192.168.100.0/24 oifname != "ogstun" masquerade\n'
+        "\t}\n"
+        "}\n"
+    )
+    assert snd_check.nat_subnets(ruleset) == {"192.168.100.0/24"}
+    assert snd_check.nat_subnets("") == set()

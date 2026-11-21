@@ -94,6 +94,16 @@ def parse_slices(amf_log: str) -> dict[str, tuple[int, int]]:
     return slices
 
 
+def nat_subnets(nft_ruleset: str) -> set[str]:
+    """Subnets that have a masquerade rule in `nft list table ip snd_nat` output."""
+    found = set()
+    for line in nft_ruleset.splitlines():
+        m = re.search(r"ip saddr (\S+) .*masquerade", line)
+        if m:
+            found.add(m.group(1))
+    return found
+
+
 def subscriber_imsis() -> set[str] | None:
     code, out = run("mongosh", "open5gs", "--quiet", "--eval",
                     'JSON.stringify(db.subscribers.distinct("imsi"))')
@@ -130,6 +140,22 @@ def check(expected: dict, timeout: float) -> list[dict]:
         if extra:
             detail += f"; unexpected {', '.join(extra)}"
         add("subscribers", None, not missing and not extra, detail)
+
+    # Host network: these failures leave no log line anywhere, only the ping fails.
+    nat_dnns = {d["name"]: d["subnet"] for ue in expected["ues"] for d in ue["dnns"] if d["nat"]}
+    if nat_dnns:
+        with open("/proc/sys/net/ipv4/ip_forward") as f:
+            on = f.read().strip() == "1"
+        add("forwarding", None, on, "IP forwarding on" if on else "IP forwarding is off")
+
+        _, ruleset = run("nft", "list", "table", "ip", "snd_nat")
+        have_nat = nat_subnets(ruleset)
+        for name, subnet in sorted(nat_dnns.items()):
+            ok = subnet in have_nat
+            add("nat", name, ok, f"masquerade for {subnet}" if ok else f"no NAT rule for {subnet}")
+
+        ok = run("ping", "-c", "2", "-W", "2", "8.8.8.8")[0] == 0
+        add("vm_internet", None, ok, "VM reaches 8.8.8.8" if ok else "the VM itself has no internet")
 
     # gNB connected to the AMF (one gNB for now: service snd-gnb)
     for gnb in expected["gnbs"]:
