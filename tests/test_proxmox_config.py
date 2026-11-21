@@ -119,3 +119,20 @@ def test_api_import_and_health_without_proxmox_credentials():
         "from app.main import app, health_check; "
         "assert health_check() == {'status': 'ok'}; assert app.openapi()",
     ], env=environment, check=True, capture_output=True, text=True, timeout=30)
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_optional_ca_file(configured_environment, monkeypatch, value):
+    if value is not None:
+        monkeypatch.setenv("PROXMOX_CA_FILE", value)
+    settings = load_proxmox_settings()
+    assert settings.ca_file is None
+    assert settings.verify_tls is True
+
+
+def test_ca_file_path(configured_environment, monkeypatch, tmp_path):
+    path = tmp_path / "cluster-ca.pem"
+    monkeypatch.setenv("PROXMOX_CA_FILE", str(path))
+    settings = load_proxmox_settings()
+    assert settings.ca_file == path
+    assert settings.verify_tls is True
