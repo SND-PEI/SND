@@ -40,3 +40,32 @@ def test_create_vm(monkeypatch):
     # only names we own
     with pytest.raises(ValueError):
         proxmox.create_vm("someone-elses-vm", px)
+
+
+def test_delete_vm(monkeypatch):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    ours = {"vmid": 136, "name": "snd-api-test", "pool": "pei-smart-networks", "node": "flux-node5",
+            "status": "running", "template": 0}
+
+    # ours and running: stop, then remove with its disks
+    px, node = fake_proxmox()
+    px.cluster.resources.get.return_value = [ours]
+    proxmox.delete_vm(136, px)
+    node.qemu.return_value.status.stop.post.assert_called_once()
+    node.qemu.return_value.delete.assert_called_once_with(purge=1, **{"destroy-unreferenced-disks": 1})
+
+    # never the template, another pool or a name without snd-
+    for other in ({**ours, "vmid": 123, "name": "snd-template", "template": 1},
+                  {**ours, "pool": "another-project"},
+                  {**ours, "name": "someone-elses-vm"}):
+        px, node = fake_proxmox()
+        px.cluster.resources.get.return_value = [other]
+        with pytest.raises(PermissionError):
+            proxmox.delete_vm(other["vmid"], px)
+        node.qemu.return_value.delete.assert_not_called()
+
+    # already gone: nothing to do
+    px, node = fake_proxmox()
+    px.cluster.resources.get.return_value = []
+    proxmox.delete_vm(136, px)
+    node.qemu.return_value.delete.assert_not_called()

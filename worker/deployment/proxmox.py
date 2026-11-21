@@ -66,3 +66,22 @@ def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
     _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
     _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
     return vmid, _wait_ip(node, vmid, timeout=300)
+
+
+def delete_vm(vmid: int, px: ProxmoxAPI | None = None) -> None:
+    """Stop and remove one SND VM. Refuses anything that isn't ours: the nodes are shared with other projects.
+
+    A VM that is already gone is fine (safe to call twice, e.g. when cleaning up after a failure).
+    """
+    px = px or connect()
+    vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
+    if vm is None:
+        return
+    if vmid == TEMPLATE_ID or vm.get("template") or vm.get("pool") != POOL \
+            or not str(vm.get("name", "")).startswith(NAME_PREFIX):
+        raise PermissionError(f"VM {vmid} ({vm.get('name')}, pool {vm.get('pool')}) is not an SND VM; not deleting")
+
+    node = px.nodes(vm["node"])
+    if vm.get("status") == "running":
+        _wait_task(node, node.qemu(vmid).status.stop.post(), timeout=120)
+    _wait_task(node, node.qemu(vmid).delete(**{"purge": 1, "destroy-unreferenced-disks": 1}), timeout=300)
