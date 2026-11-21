@@ -53,7 +53,7 @@ def test_token_configuration(configured_environment, monkeypatch):
 
 @pytest.mark.parametrize("field,value", [
     ("HOST", "not-a-url"), ("NODE", " "), ("POOL", ""),
-    ("STORAGE", ""), ("BRIDGE", ""), ("TEMPLATE_ID", "0"),
+    ("STORAGE", ""), ("TEMPLATE_ID", "0"),
     ("TEMPLATE_ID", "-1"), ("TEMPLATE_ID", "1.5"),
     ("TIMEOUT", "0"), ("TIMEOUT", "nan"),
     ("AUTH_METHOD", "unknown"), ("USERNAME", "user"),
@@ -65,7 +65,7 @@ def test_invalid_configuration(configured_environment, monkeypatch, field, value
         load_proxmox_settings()
 
 
-@pytest.mark.parametrize("field", ["HOST", "NODE", "POOL", "STORAGE", "BRIDGE", "TEMPLATE_ID", "AUTH_METHOD", "USERNAME", "PASSWORD"])
+@pytest.mark.parametrize("field", ["HOST", "NODE", "POOL", "STORAGE", "TEMPLATE_ID", "AUTH_METHOD", "USERNAME", "PASSWORD"])
 def test_missing_required_setting(configured_environment, monkeypatch, field):
     monkeypatch.delenv(f"PROXMOX_{field}")
     with pytest.raises(ValidationError):
@@ -136,3 +136,15 @@ def test_ca_file_path(configured_environment, monkeypatch, tmp_path):
     settings = load_proxmox_settings()
     assert settings.ca_file == path
     assert settings.verify_tls is True
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_bridge_can_inherit_template(configured_environment, monkeypatch, value):
+    monkeypatch.delenv("PROXMOX_BRIDGE")
+    if value is not None:
+        monkeypatch.setenv("PROXMOX_BRIDGE", value)
+    assert load_proxmox_settings().bridge is None
+
+
+def test_explicit_bridge_override(configured_environment):
+    assert load_proxmox_settings().bridge == "vmbr-test"
