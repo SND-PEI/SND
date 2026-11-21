@@ -38,6 +38,21 @@ count, CPU, memory, disk requirements and distribution of network services.
 
 ## Loading settings
 
+### ATNoG environment
+
+Follow the [ATNoG tutorial](http://atnog-links.av.it.pt/proxmox.html) for local
+infrastructure conventions. Its GUI login uses the IT username without the email
+suffix and the realm labelled **IT AD authentication**. Confirm that realm's
+technical identifier before setting `PROXMOX_USERNAME=user@realm`; do not assume
+the display label or email domain is the identifier.
+
+For later provisioning: use full clones, configure Cloud-Init public SSH keys
+before boot, retain DHCP, and obtain addresses through the guest agent. SSH uses
+a VM-local account, separate from IT credentials. Confirm the project bridge;
+`vmbr0` is only the tutorial's fallback when no project bridge exists.
+
+### Python usage
+
 Environment variables are read on each explicit call:
 
 ```python
