@@ -48,6 +48,31 @@ def test_create_vm(monkeypatch):
         proxmox.create_vm("someone-elses-vm", px)
 
 
+def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    ssh_calls = []
+    monkeypatch.setattr(proxmox.subprocess, "run",
+                        lambda cmd, **kw: ssh_calls.append(cmd) or MagicMock(returncode=0))
+    key = tmp_path / "snd_key"
+    (tmp_path / "snd_key.pub").write_text("ssh-ed25519 BBBB snd-worker\n")
+
+    px, node = fake_proxmox()
+    vm = node.qemu.return_value
+    vm.config.get.return_value = {"sshkeys": "ssh-ed25519%20AAAA%20mario%40laptop"}  # template's key, URL-encoded
+    order = []
+    vm.config.put.side_effect = lambda **kw: order.append("keys")
+    vm.status.start.post.side_effect = lambda: order.append("start") or "UPID:start"
+
+    proxmox.create_vm("snd-test-1", px, ssh_key=str(key))
+
+    # existing key kept, ours added, stored URL-encoded, before the first boot
+    sent = vm.config.put.call_args.kwargs["sshkeys"]
+    assert proxmox.unquote(sent) == "ssh-ed25519 AAAA mario@laptop\nssh-ed25519 BBBB snd-worker"
+    assert order == ["keys", "start"]
+    # the SSH wait logs in with the SND key
+    assert ["-i", str(key)] == ssh_calls[0][1:3]
+
+
 def test_delete_vm(monkeypatch):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
     ours = {"vmid": 136, "name": "snd-api-test", "pool": "pei-smart-networks", "node": "flux-node5",

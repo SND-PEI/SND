@@ -9,6 +9,7 @@ Login comes from environment variables, never from the repo:
 import os
 import subprocess
 import time
+from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
@@ -56,13 +57,25 @@ def _wait_ip(node, vmid: int, timeout: float) -> str:
     raise TimeoutError(f"VM {vmid} has no IPv4 after {timeout:.0f} s")
 
 
-def _wait_ssh(ip: str, timeout: float) -> None:
+def _add_ssh_key(node, vmid: int, pubkey: str) -> None:
+    """Add our public key to the clone's cloud-init keys, keeping the ones already there.
+
+    Proxmox stores the key list URL-encoded; cloud-init writes it into the VM on first boot.
+    """
+    keys = unquote(node.qemu(vmid).config.get().get("sshkeys", "")).splitlines()
+    if pubkey not in keys:
+        keys.append(pubkey)
+    node.qemu(vmid).config.put(sshkeys=quote("\n".join(keys), safe=""))
+
+
+def _wait_ssh(ip: str, timeout: float, key_file: str | None = None) -> None:
     """The IP comes before cloud-init has finished; wait until we can really log in over SSH."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         # "true" does nothing: a 0 exit code only proves we got in. Each clone has new host keys
         # and IPs get reused, so don't check or store them (Ansible does the same).
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+        key = ["-i", key_file] if key_file else []
+        r = subprocess.run(["ssh", *key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
                             "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
                             f"atnoguser@{ip}", "true"], capture_output=True)
         if r.returncode == 0:
@@ -71,8 +84,11 @@ def _wait_ssh(ip: str, timeout: float) -> None:
     raise TimeoutError(f"VM at {ip} has an IP but SSH never answered in {timeout:.0f} s")
 
 
-def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
-    """Clone the SND template, start it and wait for its IP. Returns (vmid, ip)."""
+def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = None) -> tuple[int, str]:
+    """Clone the SND template, start it and wait until SSH works. Returns (vmid, ip).
+
+    ssh_key: path to SND's private key; its .pub is added to the VM, and the SSH wait uses it.
+    """
     if not name.startswith(NAME_PREFIX):
         raise ValueError(f"VM name must start with {NAME_PREFIX!r}")
     px = px or connect()
@@ -80,9 +96,12 @@ def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
     vmid = int(px.cluster.nextid.get())
     upid = node.qemu(TEMPLATE_ID).clone.post(newid=vmid, name=name, pool=POOL, full=1, storage=STORAGE)
     _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
+    if ssh_key:  # before the first boot: cloud-init only reads the keys then
+        with open(f"{ssh_key}.pub") as f:
+            _add_ssh_key(node, vmid, f.read().strip())
     _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
     ip = _wait_ip(node, vmid, timeout=300)
-    _wait_ssh(ip, timeout=300)
+    _wait_ssh(ip, timeout=300, key_file=ssh_key)
     return vmid, ip
 
 
