@@ -1,0 +1,34 @@
+# Lista positiva: só estes caminhos entram no contexto/imagem.
+**
+!requirements.txt
+!alembic.ini
+!backend/
+!backend/**
+!shared/
+!shared/**
+!frontend/
+!frontend/**
+!infrastructure/
+!infrastructure/docker/
+!infrastructure/docker/nginx.conf
+
+# Excluir segredos e artefactos mesmo dentro dos caminhos permitidos.
+**/.env
+**/.env.*
+**/.venv
+**/venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/*.py[cod]
+**/dist
+**/.git
+**/.aws
+**/.ssh
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/secrets
+**/*credentials*
+backend/tests
