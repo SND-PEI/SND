@@ -25,6 +25,13 @@ def test_inventory_one_vm_in_every_group():
     assert "ansible_user=atnoguser" in inv
 
 
+def test_inventory_with_snd_key():
+    inv = _inventory(ONE_VM, ssh_key="/secrets/snd_key")
+
+    assert "ansible_ssh_private_key_file=/secrets/snd_key" in inv
+    assert "private_key" not in _inventory(ONE_VM)
+
+
 def test_inventory_needs_every_role():
     with pytest.raises(ValueError):
         _inventory({"core": "10.0.0.5"})
