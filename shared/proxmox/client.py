@@ -1,5 +1,3 @@
-"""Async Proxmox JSON API transport; no VM mutation operations."""
-
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,7 +43,7 @@ class ProxmoxClient:
             timeout=settings.timeout,
             follow_redirects=False,
             trust_env=False,
-            transport=transport,
+            transport=transport,  # Simular o servidor nos testes
         )
 
     @classmethod
@@ -63,6 +61,7 @@ class ProxmoxClient:
         await self._http.aclose()
         self._session = None
 
+    # Função que comunica com o Servidor
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
             response = await self._http.request(method, path, **kwargs)
@@ -140,32 +139,11 @@ class ProxmoxClient:
             raise ProxmoxResponseError("Proxmox returned an unexpected object response")
         return data
 
-    @staticmethod
-    def _objects(data: Any) -> list[dict[str, Any]]:
-        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
-            raise ProxmoxResponseError("Proxmox returned an unexpected list response")
-        return data
-
     def _node_path(self) -> str:
         node = self._settings.node
         if node in (".", "..") or any(char.isspace() or char in "/\\" for char in node):
             raise ValueError("Configured Proxmox node must be a single nonblank path segment")
         return f"nodes/{quote(node, safe='')}"
-
-    async def list_nodes(self) -> list[dict[str, Any]]:
-        """List accessible nodes; also serves as a read-only connectivity check."""
-        return self._objects(await self._get("nodes"))
-
-    async def get_node_resources(self) -> dict[str, Any]:
-        """Return the configured node's status, retaining Proxmox field names/units."""
-        return self._object(await self._get(f"{self._node_path()}/status"))
-
-    async def list_vms(self) -> list[dict[str, Any]]:
-        """List QEMU VMs/templates on the configured node, not LXC containers.
-
-        Proxmox permissions control visibility; results are not pool-filtered.
-        """
-        return self._objects(await self._get(f"{self._node_path()}/qemu"))
 
     async def get_vm_status(self, vm_id: int) -> dict[str, Any]:
         """Read a VM's current status on the configured node."""

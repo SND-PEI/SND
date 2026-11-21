@@ -1,6 +1,3 @@
-"""Safe client errors: never include credentials or raw server responses."""
-
-
 class ProxmoxError(Exception):
     """Base error for Proxmox integration failures."""
 

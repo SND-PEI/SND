@@ -30,10 +30,10 @@ def settings(monkeypatch):
     )
 
 
-def run_query(settings, handler, method="list_nodes", *args):
+def run_query(settings, handler, method="get_vm_status", *args):
     async def run():
         async with ProxmoxClient(settings, transport=httpx.MockTransport(handler)) as client:
-            return await getattr(client, method)(*args)
+            return await getattr(client, method)(*(args or (101,)))
     return asyncio.run(run())
 
 
@@ -44,11 +44,7 @@ def ticket(number=1):
 
 
 @pytest.mark.parametrize("method,args,path,data", [
-    ("list_nodes", (), "/nodes", [{"node": "flux-node5", "status": "online"}]),
-    ("get_node_resources", (), "/nodes/flux-node5/status", {"memory": {"free": 4096}}),
-    ("list_vms", (), "/nodes/flux-node5/qemu", [{"vmid": 101, "status": "running"}]),
     ("get_vm_status", (101,), "/nodes/flux-node5/qemu/101/status/current", {"status": "running"}),
-    ("list_vms", (), "/nodes/flux-node5/qemu", []),
 ])
 def test_token_queries(settings, method, args, path, data):
     def handler(request):
@@ -75,11 +71,11 @@ def test_password_login_reuses_session_and_closes(settings):
             return ticket()
         assert request.headers["cookie"] == "PVEAuthCookie=PVE:synthetic-ticket-1"
         assert request.headers["CSRFPreventionToken"] == "synthetic-csrf-1"
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": {"status": "running"}})
     async def run():
         async with ProxmoxClient(settings, transport=httpx.MockTransport(handler)) as client:
-            await client.list_nodes()
-            await client.list_vms()
+            await client.get_vm_status(101)
+            await client.get_vm_status(102)
             assert "synthetic-ticket" not in repr(client._session)
         assert client._http.is_closed
         assert client._session is None
@@ -96,10 +92,10 @@ def test_concurrent_queries_share_login(settings):
             logins += 1
             await asyncio.sleep(0)
             return ticket()
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": {"status": "running"}})
     async def run():
         async with ProxmoxClient(settings, transport=httpx.MockTransport(handler)) as client:
-            await asyncio.gather(*(client.list_nodes() for _ in range(5)))
+            await asyncio.gather(*(client.get_vm_status(101) for _ in range(5)))
     asyncio.run(run())
     assert logins == 1
 
@@ -115,12 +111,12 @@ def test_session_reauthenticates_before_expiry(settings, monkeypatch):
             logins += 1
             return ticket(logins)
         assert request.headers["cookie"].endswith(str(logins))
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": {"status": "running"}})
     async def run():
         async with ProxmoxClient(settings, transport=httpx.MockTransport(handler)) as client:
-            await client.list_nodes()
+            await client.get_vm_status(101)
             now[0] += 6600
-            await client.list_nodes()
+            await client.get_vm_status(101)
     asyncio.run(run())
     assert logins == 2
 
@@ -137,12 +133,12 @@ def test_password_401_retries_once(settings, always_reject):
         queries += 1
         if always_reject or queries == 1:
             return httpx.Response(401, text="private server details")
-        return httpx.Response(200, json={"data": []})
+        return httpx.Response(200, json={"data": {"status": "running"}})
     if always_reject:
         with pytest.raises(ProxmoxAuthenticationError):
             run_query(settings, handler)
     else:
-        assert run_query(settings, handler) == []
+        assert run_query(settings, handler) == {"status": "running"}
     assert (logins, queries) == (2, 2)
 
 
@@ -179,7 +175,7 @@ def test_transport_errors_are_safe(settings, http_error, client_error):
     assert caught.value.__suppress_context__
 
 
-@pytest.mark.parametrize("payload", [None, [], {}, {"data": None}, {"data": {}}, {"data": [1]}])
+@pytest.mark.parametrize("payload", [None, [], {}, {"data": None}, {"data": []}, {"data": [1]}])
 def test_malformed_query_response(settings, payload):
     with pytest.raises(ProxmoxResponseError):
         run_query(settings, lambda request: httpx.Response(200, json=payload))
@@ -188,11 +184,6 @@ def test_malformed_query_response(settings, payload):
 def test_invalid_json(settings):
     with pytest.raises(ProxmoxResponseError):
         run_query(settings, lambda request: httpx.Response(200, text="not JSON"))
-
-
-def test_object_shape_is_checked(settings):
-    with pytest.raises(ProxmoxResponseError):
-        run_query(settings, lambda request: httpx.Response(200, json={"data": []}), "get_node_resources")
 
 
 @pytest.mark.parametrize("payload,error", [
@@ -239,7 +230,7 @@ def test_invalid_node_never_sends_request(settings, node):
     def handler(request):
         pytest.fail("Invalid node must not trigger a request")
     with pytest.raises(ValueError):
-        run_query(settings, handler, "list_vms")
+        run_query(settings, handler, "get_vm_status", 101)
 
 
 @pytest.mark.parametrize("host", [
@@ -275,9 +266,9 @@ def test_from_env_loads_configuration(tmp_path, settings):
         "PROXMOX_TOKEN_ID=service@pve!test", "PROXMOX_TOKEN_SECRET=synthetic-token-secret",
     ]))
     def handler(request):
-        assert request.url.path == "/api2/json/nodes/node-from-file/status"
+        assert request.url.path == "/api2/json/nodes/node-from-file/qemu/101/status/current"
         return httpx.Response(200, json={"data": {"status": "online"}})
     async def run():
         async with ProxmoxClient.from_env(env, transport=httpx.MockTransport(handler)) as client:
-            assert await client.get_node_resources() == {"status": "online"}
+            assert await client.get_vm_status(101) == {"status": "online"}
     asyncio.run(run())
