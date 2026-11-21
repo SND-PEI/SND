@@ -7,6 +7,7 @@ Login comes from environment variables, never from the repo:
 """
 
 import os
+import subprocess
 import time
 
 from proxmoxer import ProxmoxAPI
@@ -55,6 +56,21 @@ def _wait_ip(node, vmid: int, timeout: float) -> str:
     raise TimeoutError(f"VM {vmid} has no IPv4 after {timeout:.0f} s")
 
 
+def _wait_ssh(ip: str, timeout: float) -> None:
+    """The IP comes before cloud-init has finished; wait until we can really log in over SSH."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        # "true" does nothing: a 0 exit code only proves we got in. Each clone has new host keys
+        # and IPs get reused, so don't check or store them (Ansible does the same).
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                            f"atnoguser@{ip}", "true"], capture_output=True)
+        if r.returncode == 0:
+            return
+        time.sleep(5)
+    raise TimeoutError(f"VM at {ip} has an IP but SSH never answered in {timeout:.0f} s")
+
+
 def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
     """Clone the SND template, start it and wait for its IP. Returns (vmid, ip)."""
     if not name.startswith(NAME_PREFIX):
@@ -65,7 +81,9 @@ def create_vm(name: str, px: ProxmoxAPI | None = None) -> tuple[int, str]:
     upid = node.qemu(TEMPLATE_ID).clone.post(newid=vmid, name=name, pool=POOL, full=1, storage=STORAGE)
     _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
     _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
-    return vmid, _wait_ip(node, vmid, timeout=300)
+    ip = _wait_ip(node, vmid, timeout=300)
+    _wait_ssh(ip, timeout=300)
+    return vmid, ip
 
 
 def delete_vm(vmid: int, px: ProxmoxAPI | None = None) -> None:

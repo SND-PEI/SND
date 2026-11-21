@@ -23,6 +23,11 @@ def fake_proxmox(clone_status="OK"):
 
 def test_create_vm(monkeypatch):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    # SSH refuses twice (cloud-init still running), then lets us in
+    ssh_codes = iter([255, 255, 0] + [0] * 10)
+    ssh_calls = []
+    monkeypatch.setattr(proxmox.subprocess, "run",
+                        lambda cmd, **kw: ssh_calls.append(cmd) or MagicMock(returncode=next(ssh_codes)))
 
     # full clone of the template into our pool, then the VM's real IP (not lo, not IPv6)
     px, node = fake_proxmox()
@@ -31,6 +36,7 @@ def test_create_vm(monkeypatch):
     node.qemu.assert_any_call(123)
     node.qemu.return_value.clone.post.assert_called_once_with(
         newid=130, name="snd-test-1", pool="pei-smart-networks", full=1, storage="performance")
+    assert len(ssh_calls) == 3 and ssh_calls[-1][-2:] == ["atnoguser@10.255.32.80", "true"]
 
     # a failed clone stops here
     px, _ = fake_proxmox(clone_status="permission denied")
