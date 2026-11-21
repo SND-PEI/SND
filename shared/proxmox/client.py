@@ -101,7 +101,7 @@ class ProxmoxClient:
             ticket = data.get("ticket")
             csrf = data.get("CSRFPreventionToken")
             if data.get("NeedTFA") or (isinstance(ticket, str) and ticket.startswith("PVE:tfa")):
-                raise ProxmoxAuthenticationError("Interactive MFA is required; configure a supported non-interactive account or API token")
+                raise ProxmoxAuthenticationError("Interactive MFA is required; configure a supported non-interactive account")
             if not all(isinstance(value, str) and value and value.isascii()
                        and not any(ord(char) < 33 or ord(char) == 127 or char == ";" for char in value)
                        for value in (ticket, csrf)):
@@ -110,10 +110,7 @@ class ProxmoxClient:
             self._session = _Session(SecretStr(ticket), SecretStr(csrf), started_at + 110 * 60)
             return self._session
 
-    async def _auth_headers(self) -> tuple[dict[str, str], _Session | None]:
-        if self._settings.auth_method == "token":
-            secret = self._settings.token_secret.get_secret_value()
-            return {"Authorization": f"PVEAPIToken={self._settings.token_id}={secret}"}, None
+    async def _auth_headers(self) -> tuple[dict[str, str], _Session]:
         session = await self._ensure_session()
         return {
             "Cookie": f"PVEAuthCookie={session.ticket.get_secret_value()}",
@@ -125,8 +122,6 @@ class ProxmoxClient:
         try:
             return await self._send("GET", path, headers=headers)
         except ProxmoxAuthenticationError:
-            if session is None:
-                raise
             # Retry only read requests, once. Never replay login or mutations.
             if self._session is session:
                 self._session = None

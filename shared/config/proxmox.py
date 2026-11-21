@@ -1,7 +1,7 @@
 """Proxmox settings, loaded only when explicitly requested."""
 
 from pathlib import Path
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,29 +27,17 @@ class ProxmoxInfrastructureSettings(BaseSettings):
 
 
 class ProxmoxSettings(ProxmoxInfrastructureSettings):
-    """Infrastructure and credentials for the selected authentication method."""
+    """Infrastructure and IT account credentials."""
 
-    auth_method: Literal["password", "token"]
-    username: str | None = None
-    password: SecretStr | None = Field(default=None, repr=False)
-    token_id: str | None = None
-    token_secret: SecretStr | None = Field(default=None, repr=False)
+    username: str
+    password: SecretStr = Field(repr=False)
 
     @model_validator(mode="after")
     def validate_authentication(self) -> Self:
-        if self.auth_method == "password":
-            if not self.username or not self._valid_user(self.username):
-                raise ValueError("Password authentication requires USERNAME in user@realm format")
-            if self.password is None or not self.password.get_secret_value().strip():
-                raise ValueError("Password authentication requires PASSWORD")
-        else:
-            user, separator, token = (self.token_id or "").partition("!")
-            if not separator or not self._valid_user(user) or not token or any(
-                char.isspace() or char == "!" for char in token
-            ):
-                raise ValueError("Token authentication requires TOKEN_ID in user@realm!token format")
-            if self.token_secret is None or not self.token_secret.get_secret_value().strip():
-                raise ValueError("Token authentication requires TOKEN_SECRET")
+        if not self._valid_user(self.username):
+            raise ValueError("USERNAME must use user@realm format")
+        if not self.password.get_secret_value().strip():
+            raise ValueError("PASSWORD must not be blank")
         return self
 
     @staticmethod

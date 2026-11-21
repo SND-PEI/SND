@@ -32,7 +32,6 @@ These infrastructure values are configurable. Keep credentials in your local
 Set:
 
 ```dotenv
-PROXMOX_AUTH_METHOD=password
 PROXMOX_USERNAME=your-user@your-realm
 PROXMOX_PASSWORD=your-password
 ```
@@ -45,9 +44,6 @@ See the [ATNoG tutorial](http://atnog-links.av.it.pt/proxmox.html).
 session ticket and a CSRF token. The client stores them in `_Session`, uses them
 for subsequent requests and logs in again when needed. No manual ticket setup is
 required. Interactive MFA is not supported.
-
-API token authentication is also available: set `PROXMOX_AUTH_METHOD=token`,
-`PROXMOX_TOKEN_ID=user@realm!token` and `PROXMOX_TOKEN_SECRET` instead.
 
 ## Use the client
 

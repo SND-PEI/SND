@@ -24,8 +24,8 @@ def settings(monkeypatch):
     return ProxmoxSettings(
         host="https://proxmox.example.test:8006", node="flux-node5",
         pool="pei-smart-networks", storage="performance", bridge="vmbr0",
-        template_id=9000, auth_method="token", token_id="service@pve!test",
-        token_secret="synthetic-token-secret", username="service@it",
+        template_id=9000,
+        username="service@it",
         password="synthetic-password&=+",
     )
 
@@ -43,22 +43,7 @@ def ticket(number=1):
     }})
 
 
-@pytest.mark.parametrize("method,args,path,data", [
-    ("get_vm_status", (101,), "/nodes/flux-node5/qemu/101/status/current", {"status": "running"}),
-])
-def test_token_queries(settings, method, args, path, data):
-    def handler(request):
-        assert request.method == "GET"
-        assert str(request.url) == "https://proxmox.example.test:8006/api2/json" + path
-        assert request.headers["Authorization"] == "PVEAPIToken=service@pve!test=synthetic-token-secret"
-        assert "CSRFPreventionToken" not in request.headers
-        assert "cookie" not in request.headers
-        return httpx.Response(200, json={"data": data})
-    assert run_query(settings, handler, method, *args) == data
-
-
 def test_password_login_reuses_session_and_closes(settings):
-    settings.auth_method = "password"
     requests = []
     def handler(request):
         requests.append(request)
@@ -84,7 +69,6 @@ def test_password_login_reuses_session_and_closes(settings):
 
 
 def test_concurrent_queries_share_login(settings):
-    settings.auth_method = "password"
     logins = 0
     async def handler(request):
         nonlocal logins
@@ -101,7 +85,6 @@ def test_concurrent_queries_share_login(settings):
 
 
 def test_session_reauthenticates_before_expiry(settings, monkeypatch):
-    settings.auth_method = "password"
     now = [100.0]
     monkeypatch.setattr(import_module("shared.proxmox.client"), "monotonic", lambda: now[0])
     logins = 0
@@ -123,7 +106,6 @@ def test_session_reauthenticates_before_expiry(settings, monkeypatch):
 
 @pytest.mark.parametrize("always_reject", [False, True])
 def test_password_401_retries_once(settings, always_reject):
-    settings.auth_method = "password"
     logins = queries = 0
     def handler(request):
         nonlocal logins, queries
@@ -151,10 +133,10 @@ def test_http_errors_are_safe_and_not_retried(settings, status, error):
     calls = []
     def handler(request):
         calls.append(request)
-        return httpx.Response(status, text="synthetic-token-secret", headers={"Location": "https://other.test/"})
+        return httpx.Response(status, text="private-server-detail", headers={"Location": "https://other.test/"})
     with pytest.raises(error) as caught:
         run_query(settings, handler)
-    assert "synthetic-token-secret" not in str(caught.value)
+    assert "private-server-detail" not in str(caught.value)
     assert len(calls) == 1
     if isinstance(caught.value, ProxmoxAPIError):
         assert caught.value.status_code == status
@@ -168,10 +150,10 @@ def test_http_errors_are_safe_and_not_retried(settings, status, error):
 ])
 def test_transport_errors_are_safe(settings, http_error, client_error):
     def handler(request):
-        raise http_error("synthetic-token-secret", request=request)
+        raise http_error("private-server-detail", request=request)
     with pytest.raises(client_error) as caught:
         run_query(settings, handler)
-    assert "synthetic-token-secret" not in str(caught.value)
+    assert "private-server-detail" not in str(caught.value)
     assert caught.value.__suppress_context__
 
 
@@ -194,7 +176,6 @@ def test_invalid_json(settings):
     ([], ProxmoxResponseError),
 ])
 def test_invalid_login_or_mfa_does_not_send_queries(settings, payload, error):
-    settings.auth_method = "password"
     calls = []
     def handler(request):
         calls.append(request)
@@ -206,7 +187,6 @@ def test_invalid_login_or_mfa_does_not_send_queries(settings, payload, error):
 
 @pytest.mark.parametrize("status", [401, 403])
 def test_login_failure_is_not_retried(settings, status):
-    settings.auth_method = "password"
     calls = []
     def handler(request):
         calls.append(request)
@@ -262,10 +242,12 @@ def test_from_env_loads_configuration(tmp_path, settings):
     env.write_text("\n".join([
         "PROXMOX_HOST=https://proxmox.example.test:8006",
         "PROXMOX_NODE=node-from-file", "PROXMOX_POOL=pool", "PROXMOX_STORAGE=storage",
-        "PROXMOX_BRIDGE=vmbr0", "PROXMOX_TEMPLATE_ID=9000", "PROXMOX_AUTH_METHOD=token",
-        "PROXMOX_TOKEN_ID=service@pve!test", "PROXMOX_TOKEN_SECRET=synthetic-token-secret",
+        "PROXMOX_BRIDGE=vmbr0", "PROXMOX_TEMPLATE_ID=9000",
+        "PROXMOX_USERNAME=service@it", "PROXMOX_PASSWORD=synthetic-password",
     ]))
     def handler(request):
+        if request.method == "POST":
+            return ticket()
         assert request.url.path == "/api2/json/nodes/node-from-file/qemu/101/status/current"
         return httpx.Response(200, json={"data": {"status": "online"}})
     async def run():

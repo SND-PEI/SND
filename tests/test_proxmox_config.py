@@ -23,7 +23,7 @@ def configured_environment(monkeypatch):
         "HOST": "https://proxmox.example.test:8006",
         "NODE": "test-node", "POOL": "test-pool", "STORAGE": "test-storage",
         "BRIDGE": "vmbr-test", "TEMPLATE_ID": "9000",
-        "AUTH_METHOD": "password", "USERNAME": "automation@pve",
+        "USERNAME": "automation@pve",
         "PASSWORD": "test-password-only",
     }
     for name, value in values.items():
@@ -40,23 +40,12 @@ def test_password_configuration(configured_environment):
     assert settings.password.get_secret_value() == "test-password-only"
 
 
-def test_token_configuration(configured_environment, monkeypatch):
-    monkeypatch.setenv("PROXMOX_AUTH_METHOD", "token")
-    monkeypatch.delenv("PROXMOX_USERNAME")
-    monkeypatch.delenv("PROXMOX_PASSWORD")
-    monkeypatch.setenv("PROXMOX_TOKEN_ID", "automation@pve!backend")
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", "test-token-only")
-    settings = load_proxmox_settings()
-    assert settings.token_id == "automation@pve!backend"
-    assert settings.token_secret.get_secret_value() == "test-token-only"
-
-
 @pytest.mark.parametrize("field,value", [
     ("HOST", "not-a-url"), ("NODE", " "), ("POOL", ""),
     ("STORAGE", ""), ("BRIDGE", ""), ("TEMPLATE_ID", "0"),
     ("TEMPLATE_ID", "-1"), ("TEMPLATE_ID", "1.5"),
     ("TIMEOUT", "0"), ("TIMEOUT", "nan"),
-    ("AUTH_METHOD", "unknown"), ("USERNAME", "user"),
+    ("USERNAME", "user"),
     ("USERNAME", "user@"), ("PASSWORD", " "),
 ])
 def test_invalid_configuration(configured_environment, monkeypatch, field, value):
@@ -65,36 +54,21 @@ def test_invalid_configuration(configured_environment, monkeypatch, field, value
         load_proxmox_settings()
 
 
-@pytest.mark.parametrize("field", ["HOST", "NODE", "POOL", "STORAGE", "BRIDGE", "TEMPLATE_ID", "AUTH_METHOD", "USERNAME", "PASSWORD"])
+@pytest.mark.parametrize("field", ["HOST", "NODE", "POOL", "STORAGE", "BRIDGE", "TEMPLATE_ID", "USERNAME", "PASSWORD"])
 def test_missing_required_setting(configured_environment, monkeypatch, field):
     monkeypatch.delenv(f"PROXMOX_{field}")
     with pytest.raises(ValidationError):
         load_proxmox_settings()
 
 
-@pytest.mark.parametrize("token_id,secret", [
-    ("", "secret"), ("user@pve", "secret"), ("user@pve!", "secret"),
-    ("user@pve!token", ""), ("user@pve!token", " "),
-])
-def test_invalid_token(configured_environment, monkeypatch, token_id, secret):
-    monkeypatch.setenv("PROXMOX_AUTH_METHOD", "token")
-    monkeypatch.setenv("PROXMOX_TOKEN_ID", token_id)
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", secret)
-    with pytest.raises(ValidationError):
-        load_proxmox_settings()
-
-
 def test_secrets_are_masked(configured_environment, monkeypatch):
-    monkeypatch.setenv("PROXMOX_TOKEN_SECRET", "test-token-only")
     settings = load_proxmox_settings()
     for output in (repr(settings), str(settings), settings.model_dump_json()):
         assert "test-password-only" not in output
-        assert "test-token-only" not in output
     monkeypatch.setenv("PROXMOX_USERNAME", "invalid")
     with pytest.raises(ValidationError) as error:
         load_proxmox_settings()
     assert "test-password-only" not in str(error.value)
-    assert "test-token-only" not in str(error.value)
 
 
 def test_explicit_env_file_and_environment_priority(tmp_path, monkeypatch, configured_environment):
