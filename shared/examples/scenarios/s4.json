@@ -1,0 +1,25 @@
+{
+  "schema_version": "2.0",
+  "name": "s4-slicing",
+  "plmn": { "mcc": "001", "mnc": "01" },
+  "tac": 1,
+  "virtual_machines": [
+    { "id": "vm-1", "name": "snd-vm", "vcpu_count": 2, "memory_mb": 4096, "disk_gb": 30 }
+  ],
+  "core": { "profile": "open5gs-5g-sa", "vm_id": "vm-1" },
+  "slices": [
+    { "id": "embb", "name": "eMBB", "sst": 1 },
+    { "id": "urllc", "name": "URLLC", "sst": 2, "sd": "000001" }
+  ],
+  "dnns": [
+    { "name": "internet", "subnet": "192.168.100.0/24", "nat": true, "slice_id": "embb" },
+    { "name": "urllc", "subnet": "192.168.101.0/24", "nat": true, "slice_id": "urllc" }
+  ],
+  "gnbs": [
+    { "id": "gnb-1", "implementation": "ueransim", "vm_id": "vm-1", "slice_ids": ["embb", "urllc"] }
+  ],
+  "ue_groups": [
+    { "id": "ues-embb", "implementation": "ueransim", "vm_id": "vm-1", "count": 2, "dnn_names": ["internet"] },
+    { "id": "ues-urllc", "implementation": "ueransim", "vm_id": "vm-1", "count": 2, "dnn_names": ["urllc"] }
+  ]
+}

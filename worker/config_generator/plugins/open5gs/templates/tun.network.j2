@@ -1,0 +1,22 @@
+[Match]
+Name={{ dnn.tun }}
+
+[Network]
+Address={{ dnn.gateway }}/{{ dnn.prefix_len }}
+{% if dnn.tun == "ogstun" %}
+Address=2001:db8:cafe::1/48
+{% endif %}
+
+[Route]
+Gateway=0.0.0.0
+Destination={{ dnn.subnet }}
+{% if dnn.tun == "ogstun" %}
+
+[Route]
+Gateway=::
+Destination=2001:db8:cafe::0/48
+{% endif %}
+
+[Link]
+MTUBytes=1400
+RequiredForOnline=false

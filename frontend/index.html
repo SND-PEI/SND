@@ -11,6 +11,13 @@
       rel="stylesheet"
     />
     <title>SND: Self Network Deployer</title>
+    <script>
+      // Set the saved theme before the first paint, so light mode doesn't flash dark on reload.
+      try {
+        const theme = localStorage.getItem('snd-theme')
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

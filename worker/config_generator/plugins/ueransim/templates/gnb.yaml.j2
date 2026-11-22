@@ -1,0 +1,26 @@
+mcc: '{{ plmn.mcc }}'
+mnc: '{{ plmn.mnc }}'
+
+nci: '0x000000010'
+idLength: 32
+tac: {{ tac }}
+
+linkIp: 127.0.0.1
+ngapIp: 127.0.0.1
+gtpIp: 127.0.0.1
+
+amfConfigs:
+  - address: 127.0.0.5
+    port: 38412
+
+slices:
+{% for s in gnb_slices %}
+  - sst: {{ s.sst }}
+{% if s.sd %}
+    sd: 0x{{ s.sd }}
+{% endif %}
+{% endfor %}
+
+ignoreStreamIds: true
+
+cellAccessType: nr
