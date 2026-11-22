@@ -45,6 +45,8 @@ def test_create_vm(monkeypatch):
     node.qemu.assert_any_call(123)
     node.qemu.return_value.clone.post.assert_called_once_with(
         newid=130, name="snd-test-1", pool="pei-smart-networks", full=1, storage="performance")
+    # no package upgrade on first boot (it restarts the network and the VM gets a new IP)
+    node.qemu.return_value.config.put.assert_called_once_with(ciupgrade=0)
     assert len(ssh_calls) == 3 and ssh_calls[-1][-2:] == ["atnoguser@10.255.32.80", "true"]
 
     # a failed clone stops here
@@ -73,7 +75,7 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
     vm = node.qemu.return_value
     vm.config.get.return_value = {"sshkeys": "ssh-ed25519%20AAAA%20mario%40laptop"}  # template's key, URL-encoded
     order = []
-    vm.config.put.side_effect = lambda **kw: order.append("keys")
+    vm.config.put.side_effect = lambda **kw: order.append(next(iter(kw)))
     vm.status.start.post.side_effect = lambda: order.append("start") or "UPID:start"
 
     proxmox.create_vm("snd-test-1", px, ssh_key=str(key), settings=settings())
@@ -81,7 +83,7 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
     # existing key kept, ours added, stored URL-encoded, before the first boot
     sent = vm.config.put.call_args.kwargs["sshkeys"]
     assert proxmox.unquote(sent) == "ssh-ed25519 AAAA mario@laptop\nssh-ed25519 BBBB snd-worker"
-    assert order == ["keys", "start"]
+    assert order == ["ciupgrade", "sshkeys", "start"]
     # the SSH wait logs in with the SND key
     assert ["-i", str(key)] == ssh_calls[0][1:3]
 
@@ -130,3 +132,16 @@ def test_connect(monkeypatch):
     proxmox.connect(settings(auth_method="password", username="mariosantos@av.it.pt", password="it-password"))
     host, kw = calls[-1]
     assert (kw["user"], kw["password"], kw["verify_ssl"]) == ("mariosantos@av.it.pt", "it-password", True)
+
+
+def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    px, _ = fake_proxmox()
+    monkeypatch.setattr(proxmox, "_wait_ip", lambda *a, **kw: (_ for _ in ()).throw(TimeoutError("no IPv4")))
+    deleted = []
+    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, *a: deleted.append(vmid))
+
+    with pytest.raises(TimeoutError):
+        proxmox.create_vm("snd-test-1", px, settings=settings())
+    assert deleted == [130]
+
