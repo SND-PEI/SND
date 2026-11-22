@@ -7,16 +7,15 @@ Node, template, pool, storage and login come from the shared PROXMOX_* settings
 
 import subprocess
 import time
-from pathlib import Path
 from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
 
 from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
+from worker.deployment.settings import ENV_FILE
 
 NAME_PREFIX = "snd-"  # every VM we create starts with this
-ENV_FILE = Path(__file__).parents[2] / ".env"  # git-ignored; environment variables still win
 
 
 def connect(settings: ProxmoxSettings) -> ProxmoxAPI:

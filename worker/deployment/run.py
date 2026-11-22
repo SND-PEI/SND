@@ -4,11 +4,10 @@ The VM is kept whatever the result: a working network belongs to the user, a bro
 is left for the agent to diagnose. Whoever ends that (user stop, agent gives up) calls delete_vm.
 """
 
-import os
-
 from worker.config_generator.render import render
 from worker.deployment.deploy import deploy
 from worker.deployment.proxmox import create_vm, vm_ip
+from worker.deployment.settings import ssh_key as snd_ssh_key
 
 CREATE_STEP = "Create VM"
 FIND_STEP = "Find VM"
@@ -21,7 +20,7 @@ def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | Non
     on_step(name, status) as in deploy(), plus a first "Create VM" / "Find VM" step.
     """
     render(spec)  # raises on specs we can't deploy, before a VM exists
-    ssh_key = os.environ.get("SND_SSH_KEY")  # same key as the agent tools
+    ssh_key = snd_ssh_key()
     step = on_step or (lambda *_: None)
     vm_step = FIND_STEP if vmid else CREATE_STEP
 
