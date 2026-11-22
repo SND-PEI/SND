@@ -15,3 +15,7 @@ alembic>=1.16,<2.0
 
 # Config generator
 jinja2>=3,<4
+
+# Proxmox client
+proxmoxer>=2.2,<3
+requests>=2.31,<3
