@@ -105,12 +105,18 @@ def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = Non
     upid = node.qemu(settings.template_id).clone.post(newid=vmid, name=name, pool=settings.pool, full=1,
                                                      storage=settings.storage)
     _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
-    if ssh_key:  # before the first boot: cloud-init only reads the keys then
-        with open(f"{ssh_key}.pub") as f:
-            _add_ssh_key(node, vmid, f.read().strip())
-    _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
-    ip = _wait_ip(node, vmid, timeout=300)
-    _wait_ssh(ip, timeout=300, key_file=ssh_key)
+    try:
+        # No package upgrade on first boot: it restarts the network mid-deploy (new IP) and changes versions.
+        node.qemu(vmid).config.put(ciupgrade=0)
+        if ssh_key:  # before the first boot: cloud-init only reads the keys then
+            with open(f"{ssh_key}.pub") as f:
+                _add_ssh_key(node, vmid, f.read().strip())
+        _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
+        ip = _wait_ip(node, vmid, timeout=300)
+        _wait_ssh(ip, timeout=300, key_file=ssh_key)
+    except Exception:
+        delete_vm(vmid, px, settings)  # a VM we can't reach is useless, and the caller never gets its vmid
+        raise
     return vmid, ip
 
 
