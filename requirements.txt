@@ -15,6 +15,7 @@ alembic>=1.16,<2.0
 
 # Config generator
 jinja2>=3,<4
+ansible-runner>=2.4,<3
 
 # Proxmox client
 proxmoxer>=2.2,<3

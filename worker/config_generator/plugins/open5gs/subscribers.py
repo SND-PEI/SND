@@ -1,0 +1,69 @@
+"""Subscriber documents for MongoDB, in the format open5gs-dbctl (v2.8.0) writes.
+
+Written as MongoDB Extended JSON so mongoimport keeps the number types.
+Every session uses the values dbctl's `add` writes (noticed some descrepancies between styles), 
+extra DNNs included.
+"""
+
+import json
+
+
+def _int(n: int) -> dict:
+    return {"$numberInt": str(n)}
+
+
+def _ambr() -> dict:
+    # 1 Gbps each way
+    return {
+        "downlink": {"value": _int(1_000_000_000), "unit": _int(0)},
+        "uplink": {"value": _int(1_000_000_000), "unit": _int(0)},
+    }
+
+
+def _session(dnn: str) -> dict:
+    return {
+        "name": dnn,
+        "type": _int(3),  # IPv4v6
+        "qos": {
+            "index": _int(9),
+            "arp": {
+                "priority_level": _int(8),
+                "pre_emption_capability": _int(1),
+                "pre_emption_vulnerability": _int(2),
+            },
+        },
+        "ambr": _ambr(),
+        "pcc_rule": [],
+    }
+
+
+def subscriber(ue) -> dict:
+    slice_ = {"sst": _int(ue.sst), "default_indicator": True}
+    if ue.sd:
+        slice_["sd"] = ue.sd
+    slice_["session"] = [_session(d) for d in ue.dnns]
+
+    # imeisv and security.sqn are left out: the core fills them on first registration.
+    return {
+        "schema_version": _int(1),
+        "imsi": ue.imsi,
+        "msisdn": [],
+        "imeisv": [],
+        "mme_host": [],
+        "mm_realm": [],
+        "purge_flag": [],
+        "slice": [slice_],
+        "security": {"k": ue.key, "op": None, "opc": ue.opc, "amf": "8000"},
+        "ambr": _ambr(),
+        "access_restriction_data": _int(32),
+        "network_access_mode": _int(0),
+        "subscriber_status": _int(0),
+        "operator_determined_barring": _int(0),
+        "subscribed_rau_tau_timer": _int(12),
+        "__v": _int(0),
+    }
+
+
+def subscribers_json(ues) -> str:
+    """All subscribers as one JSON array (mongoimport --jsonArray)."""
+    return json.dumps([subscriber(ue) for ue in ues], indent=2) + "\n"
