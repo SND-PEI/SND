@@ -125,7 +125,7 @@ smf:
 ```
 
 ## Data Network Names (`dnn`), UPF Subnets (`upf.yaml`), `ogstun`, and NAT (`MASQUERADE`)
-Each Data Network (`dnn`, e.g., `"internet"`, `"iot"`, `"ims"`) maps to an IPv4 CIDR `subnet` (default `10.45.0.0/16` with gateway `10.45.0.1`) and DNS servers (`8.8.8.8`, `1.1.1.1`). The `session` subnets and gateways configured in `/etc/open5gs/upf.yaml` MUST match `/etc/open5gs/smf.yaml` and must not overlap across different DNNs:
+Each Data Network (`dnn`, e.g., `"internet"`, `"iot"`, `"ims"`) maps to a private RFC 1918 IPv4 CIDR `subnet` (such as `192.168.100.0/24` with gateway `192.168.100.1`, `192.168.101.0/24` with gateway `192.168.101.1`, or `10.45.0.0/16` with gateway `10.45.0.1`), a dedicated TUN interface (`ogstun` for the first DNN, `ogstun2` for the second DNN, `ogstun3` for the third), and DNS servers (`8.8.8.8`, `1.1.1.1`). The `session` subnets and gateways configured in `/etc/open5gs/upf.yaml` MUST match `/etc/open5gs/smf.yaml` and must not overlap across different DNNs:
 ```yaml
 # /etc/open5gs/upf.yaml
 upf:

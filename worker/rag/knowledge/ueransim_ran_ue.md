@@ -24,12 +24,12 @@ Inspect live gNB and UE state using `nr-cli`:
 ```
 
 ## gNodeB (`gnbs` / `gnb.yaml`) Official Configuration and Template
-To create a 5G SA network with 1 gNB (`gnbs`), each simulated base station (`GnbSpec` in `NetworkSpec` v2.0, rendered to `gnb.yaml`) connects to the Open5GS AMF over NGAP (`127.0.0.5:38412` on single-VM or the Core VM IP on multi-VM) and requires the following official UERANSIM parameters:
+To create a 5G SA network with 1 gNB (`gnbs`), the simulated base station (`GnbSpec` in `NetworkSpec` v2.0, rendered to `/etc/ueransim/gnb.yaml`) runs on the single VM (`vm-1`) alongside the Open5GS Core, connects to the AMF over local NGAP (`127.0.0.5:38412`), and requires the following official UERANSIM parameters:
 - **`mcc` / `mnc`**: Mobile Country Code (`'999'` or `'001'`) and Mobile Network Code (`'70'` or `'01'`). Must match `/etc/open5gs/amf.yaml`.
 - **`nci`**: 36-bit NR Cell Identity in hexadecimal (e.g., `'0x000000010'` for `gnb-1`). **`idLength`** specifies the gNB ID bit length (`22` to `32`, default `32`).
 - **`tac`**: Tracking Area Code integer (default `1`). Must match `amf.tai.tac` in `/etc/open5gs/amf.yaml`.
-- **`linkIp` / `ngapIp` / `gtpIp`**: Local IP addresses for Radio Link Simulation (`4997`), N2 NGAP (`38412`), and N3 GTP-U (`2152`). Use `127.0.0.1` on a single VM, or the RAN VM IP on multi-VM deployments.
-- **`amfConfigs`**: List of AMF `{ address, port }` endpoints (port `38412`).
+- **`linkIp` / `ngapIp` / `gtpIp`**: Local loopback IP address (`127.0.0.1`) for Radio Link Simulation (`4997`), N2 NGAP (`38412`), and N3 GTP-U (`2152`) on the single VM.
+- **`amfConfigs`**: List of AMF `{ address, port }` endpoints (`127.0.0.5`, port `38412`).
 - **`slices`**: List of supported `S-NSSAI` entries (`sst: 1` for eMBB slice, optional `sd`). Must match `amf.plmn_support.s_nssai`.
 
 Official `open5gs-gnb.yaml` template:
@@ -51,7 +51,7 @@ ignoreStreamIds: true
 ```
 
 ## UE Groups (`ue_groups` / `ue.yaml`) Official Configuration and Template
-Instead of listing individual subscribers, `NetworkSpec` v2.0 groups UEs (`1 UE` or `N` UEs) that share a slice and DNN under `ue_groups` (`UeGroupSpec` with `id`, `count`, `vm_id`, and `dnn_names`). Each UE configuration file (`open5gs-ue.yaml`) contains:
+Instead of listing individual subscribers, `NetworkSpec` v2.0 groups UEs (`1 UE` or `N` UEs) that share the same slice under `ue_groups` (`UeGroupSpec` with `id`, `count`, `vm_id`, and `dnn_names`). All `dnn_names` in one `ue_group` must belong to the same slice; for multi-slice networks, define one `ue_group` per slice. Each UE configuration file (`open5gs-ue.yaml`) contains:
 - **`supi`**: Subscriber Permanent Identifier in the format `'imsi-<15 digits>'` (e.g., `'imsi-999700000000001'`). Must start with `<mcc><mnc>` and exist in Open5GS MongoDB.
 - **`mcc` / `mnc`**: Home PLMN (`'999'` / `'70'`), consistent with `supi`.
 - **`key` / `op` / `opType` / `amf`**: Permanent key `key` (`'465B5CE8B199B49FAA5F0A2EE238A6BC'`), operator code `op` (`'E8ED289DEBA952E4283B54E88E6183CA'`), `opType: 'OPC'`, and `amf: '8000'`. Must match the subscriber record in MongoDB.
@@ -89,7 +89,6 @@ default-nssai:
 
 ## Network Namespaces (`useNamespace: true`) and Data Plane (`uesimtun0` / `nr-binder`)
 When `nr-ue` runs on the same Linux host/VM as the Open5GS UPF (`ogstun`), sharing the root network namespace causes a local routing conflict (the kernel sees uplink packets on `ogstun` with a source IP belonging to local interface `uesimtun0` and drops them as martian packets, causing `ping -I uesimtun0 8.8.8.8` to fail).
-In UERANSIM v3.3.0, setting `useNamespace: true` in `ue.yaml` (`use_namespace: true` in `UeGroupSpec`) isolates each UE's `uesimtun0` inside a dedicated Linux network namespace (`nsNamePrefix: 'ueransim'`), resolving the single-VM routing conflict cleanly.
-To test data-plane connectivity:
-- With `useNamespace: false` (separate RAN VM): `ping -I uesimtun0 -c 4 8.8.8.8` or `./nr-binder 10.45.0.2 curl https://example.com`
-- With `useNamespace: true` (single VM): `sudo ip netns exec <ue-namespace> ping -I uesimtun0 -c 4 8.8.8.8`
+In UERANSIM v3.3.0, setting `useNamespace: true` in `ue.yaml` (which the SND Config Generator automatically enables in `/etc/ueransim/ue-<group>.yaml`; `UeGroupSpec` in `NetworkSpec` v2.0 only has `id`, `implementation`, `count`, `vm_id`, and `dnn_names`) isolates each UE's `uesimtun0` inside a dedicated Linux network namespace (`nsNamePrefix: 'ueransim'`), allowing the Core, the single gNB, and all UE groups to run together on a single VM (`vm-1`).
+To test data-plane connectivity on the single VM:
+- Execute ping inside each UE's isolated namespace: `sudo ip netns exec <ue-namespace> ping -I uesimtun0 -c 3 8.8.8.8`
