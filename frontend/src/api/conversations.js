@@ -11,7 +11,7 @@ export function getConversations() {
 }
 
 export function getConversation(conversationId) {
-    return apiRequest(`/conversations/${conversationId}/`)
+    return apiRequest(`/conversations/${conversationId}`)
 }
 
 export function sendMessage(conversationId, text) {
