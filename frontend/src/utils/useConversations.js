@@ -107,7 +107,7 @@ export function useConversations() {
 
       return {
         conversationId: id,
-        jobId: result.jobId,
+        jobId: result.job_id,
       }
     } catch (error) {
       error.conversationId = id

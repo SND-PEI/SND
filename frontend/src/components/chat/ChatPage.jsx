@@ -14,6 +14,7 @@ import {
   proposalFields,
 } from '../../data/mock.js'
 import './chat.css'
+import { useJobStatus } from '../../hooks/useJobStatus.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
@@ -43,6 +44,15 @@ function ChatPage() {
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+  const [activeJob, setActiveJob] = useState(null)
+
+  const activeJobId = activeJob && activeJob.conversationId === id ? activeJob.jobId : null
+
+  const {
+    status: jobStatus,
+    loading: jobLoading,
+    error: jobError,
+  } = useJobStatus(activeJobId)
 
   useEffect(() => {
     pendingBackendId.current = null
@@ -89,12 +99,18 @@ function ChatPage() {
 
     setSending(true)
     setSendError('')
+    setActiveJob(null)
 
     try {
       const conversationId = id ?? pendingBackendId.current
       const result = await sendToBackend(conversationId, text)
 
       pendingBackendId.current = result.conversationId
+
+      setActiveJob({
+        conversationId: result.conversationId,
+        jobId: result.jobId,
+      })
 
       if (!id) navigate(`/chat/${result.conversationId}`)
 
@@ -191,6 +207,23 @@ function ChatPage() {
           <div className="chat-dock">
             <Composer onSend={handleSend} disabled={replying || sending} />
             {sendError && <p role="alert">{sendError}</p>}
+            {USE_BACKEND && activeJobId && (
+              <p role="status">
+                {jobError
+                  ? `Job error: ${jobError.message}`
+                  : jobLoading
+                    ? 'Checking job status...'
+                    : jobStatus === 'pending'
+                      ? 'Request queued...'
+                      : jobStatus === 'running'
+                        ? 'Agent processing request...'
+                        : jobStatus === 'succeeded'
+                          ? 'Processing completed. Response retrieval not yet implemented.'
+                          : jobStatus === 'failed'
+                            ? 'Processing failed.'
+                            : 'Unknown job status.'}
+              </p>
+            )}
             <Footnote />
           </div>
         </>
