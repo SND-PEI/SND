@@ -6,6 +6,13 @@
     dest: /usr/local/bin/snd-check
     mode: "0755"
 
+# Read-only log reader for the diagnosis agent (read_logs tool)
+- name: Install snd-logs
+  ansible.builtin.copy:
+    src: snd_logs.py
+    dest: /usr/local/bin/snd-logs
+    mode: "0755"
+
 - name: Copy expected network
   ansible.builtin.copy:
     src: "{{ files_dir }}/var/lib/snd/expected.json"
