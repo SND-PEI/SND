@@ -36,5 +36,9 @@ def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | Non
                 "error_lines": [str(e)], "vmid": vmid, "ip": None}
     step(vm_step, "succeeded")
 
-    result = deploy(spec, hosts={"core": ip, "gnb": ip, "ue": ip}, on_step=on_step, ssh_key=ssh_key)
-    return {**vars(result), "vmid": vmid, "ip": ip}
+    # From here a VM exists: always return its vmid, or nobody can delete it.
+    try:
+        result = vars(deploy(spec, hosts={"core": ip, "gnb": ip, "ue": ip}, on_step=on_step, ssh_key=ssh_key))
+    except Exception as e:
+        result = {"status": "deploy_failed", "failed_step": "Deploy", "checks": [], "error_lines": [str(e)]}
+    return {**result, "vmid": vmid, "ip": ip}

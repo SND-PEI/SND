@@ -38,6 +38,20 @@ def test_run_deployment_vm_not_created(monkeypatch):
     assert result["error_lines"] == ["VM 130 has no IPv4 after 300 s"] and result["vmid"] is None
 
 
+def test_run_deployment_deploy_crashes(monkeypatch):
+    monkeypatch.setattr(run, "create_vm", lambda name, ssh_key: (130, "10.255.32.80"))
+
+    def crash(spec, hosts, on_step, ssh_key):
+        raise RuntimeError("ansible-playbook not found")
+    monkeypatch.setattr(run, "deploy", crash)
+
+    result = run.run_deployment(S1)
+
+    # the VM exists, so its vmid must come back
+    assert (result["status"], result["vmid"], result["ip"]) == ("deploy_failed", 130, "10.255.32.80")
+    assert result["error_lines"] == ["ansible-playbook not found"]
+
+
 def test_run_deployment_on_existing_vm(monkeypatch):
     monkeypatch.setattr(run, "create_vm", lambda *a, **kw: pytest.fail("must not create a VM"))
     monkeypatch.setattr(run, "vm_ip", lambda vmid: "10.255.32.80")
