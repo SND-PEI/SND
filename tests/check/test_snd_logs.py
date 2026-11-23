@@ -43,3 +43,19 @@ def test_snd_logs():
     # limit keeps the last lines
     last = snd_logs.pick(AMF_JOURNAL, "amf", None, 1)
     assert len(last) == 1 and last[0]["line"].endswith("Registration complete")
+
+
+def test_snd_logs_errors(monkeypatch, capsys):
+    def fake_run(stdout="", returncode=0, stderr=""):
+        return lambda *a, **kw: snd_logs.subprocess.CompletedProcess(a, returncode, stdout, stderr)
+
+    # unit never started: error, not the whole unit history
+    monkeypatch.setattr(snd_logs.subprocess, "run", fake_run(stdout="\n"))
+    with pytest.raises(ValueError):
+        snd_logs.journal_cmd("snd-gnb", "deploy")
+
+    # journalctl fails: error and exit 2, not an empty list
+    monkeypatch.setattr(snd_logs.subprocess, "run", fake_run(returncode=1, stderr="No journal files were found."))
+    monkeypatch.setattr(snd_logs.sys, "argv", ["snd-logs", "amf", "--since", "5"])
+    assert snd_logs.main() == 2
+    assert json.loads(capsys.readouterr().out) == {"error": "journalctl failed: No journal files were found."}

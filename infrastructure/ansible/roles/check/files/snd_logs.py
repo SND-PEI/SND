@@ -38,7 +38,9 @@ def journal_cmd(unit: str, since: str) -> list[str]:
         # only the unit's current run (every deploy restarts it)
         inv = subprocess.run(["systemctl", "show", unit, "-p", "InvocationID", "--value"],
                              capture_output=True, text=True).stdout.strip()
-        return ["journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "json", "--no-pager"] if inv else cmd
+        if not inv:  # never started: don't show old runs' lines as current
+            raise ValueError(f"{unit} has no current run; use --since MINUTES")
+        return ["journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "json", "--no-pager"]
     return cmd + ["--since", f"-{int(since)} min"]
 
 
@@ -73,12 +75,16 @@ def main() -> int:
         unit = unit_for(a.source)
         if a.since != "deploy" and not a.since.isdigit():
             raise ValueError("--since must be 'deploy' or a number of minutes")
+        cmd = journal_cmd(unit, a.since)
     except ValueError as e:
         print(json.dumps({"error": str(e)}))
         return 2
     limit = max(1, min(a.limit, MAX_LIMIT))
 
-    r = subprocess.run(journal_cmd(unit, a.since), capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:  # a failed read is not "no lines"
+        print(json.dumps({"error": f"journalctl failed: {r.stderr.strip()}"}))
+        return 2
     print(json.dumps(pick(r.stdout, a.source, a.contains, limit), indent=1))
     return 0
 
