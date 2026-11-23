@@ -94,7 +94,7 @@ function ChatPage() {
       const conversationId = id ?? pendingBackendId.current
       const result = await sendToBackend(conversationId, text)
 
-      pendingBackendId.current = conversationId
+      pendingBackendId.current = result.conversationId
 
       if (!id) navigate(`/chat/${result.conversationId}`)
 
