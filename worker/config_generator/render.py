@@ -1,14 +1,24 @@
 """Turns a spec into config files: {path on the VM: contents}."""
 
+import json
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from worker.config_generator.derive import derive
+from worker.config_generator.plugins.open5gs.subscribers import subscribers_json
 
 PLUGINS = Path(__file__).parent / "plugins"
 OPEN5GS = "open5gs/templates"
 UERANSIM = "ueransim/templates"
+
+# Loaded into MongoDB by the deploy, not read by Open5GS itself.
+SUBSCRIBERS = "/var/lib/snd/subscribers.json"
+# What snd-check compares the running network against.
+EXPECTED = "/var/lib/snd/expected.json"
+
+# 5G core programs that must be running (open5gs-<name>d).
+CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
 
 CORE_FILES = {
     "/etc/open5gs/amf.yaml": f"{OPEN5GS}/amf.yaml.j2",
@@ -17,6 +27,7 @@ CORE_FILES = {
     "/etc/open5gs/smf.yaml": f"{OPEN5GS}/smf.yaml.j2",
     "/etc/open5gs/upf.yaml": f"{OPEN5GS}/upf.yaml.j2",
     "/etc/ueransim/gnb.yaml": f"{UERANSIM}/gnb.yaml.j2",
+    "/etc/nftables.d/snd-nat.nft": f"{OPEN5GS}/nat.nft.j2",
 }
 
 _env = Environment(
@@ -53,6 +64,30 @@ def _tun_path(tun: str, ext: str) -> str:
     return f"/etc/systemd/network/{name}.{ext}"
 
 
+def _expected(spec, derived) -> str:
+    dnns = {d.name: d for d in derived.dnns}
+    ues = [
+        {
+            "imsi": ue.imsi,
+            "group": ue.group_id,
+            "sst": ue.sst,
+            "sd": ue.sd,
+            "dnns": [
+                {
+                    "name": n,
+                    "subnet": dnns[n].subnet,
+                    "gateway": dnns[n].gateway,
+                    "nat": dnns[n].nat,
+                }
+                for n in ue.dnns
+            ],
+        }
+        for ue in derived.ues
+    ]
+    data = {"nfs": CORE_NFS, "gnbs": [g.id for g in spec.gnbs], "ues": ues}
+    return json.dumps(data, indent=2) + "\n"
+
+
 def render(spec) -> dict[str, str]:
     # MVP: one gNB.
     if len(spec.gnbs) > 1:
@@ -77,4 +112,8 @@ def render(spec) -> dict[str, str]:
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
     for group in _ue_groups(derived):
         files[f"/etc/ueransim/ue-{group['id']}.yaml"] = r(f"{UERANSIM}/ue.yaml.j2", group=group)
+        # Read by the snd-ue@<group> service: nr-ue -n $UE_COUNT
+        files[f"/etc/ueransim/ue-{group['id']}.env"] = f"UE_COUNT={group['count']}\n"
+    files[SUBSCRIBERS] = subscribers_json(derived.ues)
+    files[EXPECTED] = _expected(spec, derived)
     return files

@@ -1,0 +1,10 @@
+# One instance per UE group: snd-ue@ues-embb reads ue-ues-embb.yaml and .env
+[Unit]
+Description=SND UEs %i (UERANSIM)
+After=snd-gnb.service
+
+[Service]
+EnvironmentFile=/etc/ueransim/ue-%i.env
+ExecStart=/usr/local/bin/nr-ue -c /etc/ueransim/ue-%i.yaml -n ${UE_COUNT}
+# SIGINT lets nr-ue remove its network namespaces on exit.
+KillSignal=SIGINT

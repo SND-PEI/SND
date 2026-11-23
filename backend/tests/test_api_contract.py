@@ -211,7 +211,7 @@ def test_frontend_and_worker_response_fields(openapi):
     assert 'id' in schemas['MessageResponse']['required']
     for model in ('ConversationResponse', 'MessageResponse'):
         assert {'spec_id', 'spec_version'} <= set(schemas[model]['properties'])
-    assert set(schemas['DeploymentCheckResponse']['properties']) == {'name', 'passed', 'detail'}
+    assert set(schemas['DeploymentCheckResponse']['properties']) == {'name', 'passed', 'detail', 'target'}
     for model in ('DeploymentResponse', 'JobStepResponse'):
         errors = schemas[model]['properties']['error_lines']
         assert errors['type'] == 'array' and errors['items']['type'] == 'string'
