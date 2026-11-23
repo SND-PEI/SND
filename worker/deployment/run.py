@@ -22,11 +22,11 @@ def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | Non
     render(spec)  # raises on specs we can't deploy, before a VM exists
     ssh_key = snd_ssh_key()
     step = on_step or (lambda *_: None)
-    vm_step = FIND_STEP if vmid else CREATE_STEP
+    vm_step = FIND_STEP if vmid is not None else CREATE_STEP
 
     step(vm_step, "running")
     try:
-        if vmid:
+        if vmid is not None:
             ip = vm_ip(vmid)
         else:
             vmid, ip = create_vm(name, ssh_key=ssh_key)
@@ -34,10 +34,10 @@ def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | Non
         step(vm_step, "failed")
         return {"status": "deploy_failed", "failed_step": vm_step, "checks": [],
                 "error_lines": [str(e)], "vmid": vmid, "ip": None}
-    step(vm_step, "succeeded")
 
     # From here a VM exists: always return its vmid, or nobody can delete it.
     try:
+        step(vm_step, "succeeded")
         result = vars(deploy(spec, hosts={"core": ip, "gnb": ip, "ue": ip}, on_step=on_step, ssh_key=ssh_key))
     except Exception as e:
         result = {"status": "deploy_failed", "failed_step": "Deploy", "checks": [], "error_lines": [str(e)]}

@@ -54,6 +54,17 @@ def test_run_deployment_deploy_crashes(monkeypatch):
     assert result["error_lines"] == ["ansible-playbook not found"]
 
 
+def test_run_deployment_on_step_crashes(monkeypatch):
+    monkeypatch.setattr(run, "create_vm", lambda name, ssh_key: (130, "10.255.32.80"))
+
+    def broken_step(name, status):
+        if status == "succeeded":
+            raise RuntimeError("database down")
+
+    result = run.run_deployment(S1, on_step=broken_step)
+    assert (result["status"], result["vmid"], result["ip"]) == ("deploy_failed", 130, "10.255.32.80")
+
+
 def test_run_deployment_bad_spec_creates_no_vm(monkeypatch):
     monkeypatch.setattr(run, "create_vm", lambda *a, **kw: pytest.fail("must not create a VM"))
     spec = S1.model_copy(deep=True)
