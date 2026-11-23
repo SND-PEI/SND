@@ -15,17 +15,21 @@ def settings(**changes):
 
 
 def fake_proxmox(clone_status="OK"):
-    """A fake Proxmox: next free id 130, tasks end with clone_status, guest agent reports lo + eth0."""
+    """A fake Proxmox: next free id 130, tasks end with clone_status, guest agent reports lo, ogstun, eth0 (net0)."""
     px = MagicMock()
     px.cluster.nextid.get.return_value = "130"
     node = px.nodes.return_value
     node.qemu.return_value.clone.post.return_value = "UPID:clone"
     node.qemu.return_value.status.start.post.return_value = "UPID:start"
     node.tasks.return_value.status.get.return_value = {"status": "stopped", "exitstatus": clone_status}
+    node.qemu.return_value.config.get.return_value = {"net0": "virtio=BC:24:11:00:00:01,bridge=vmbr9"}
     node.qemu.return_value.agent.return_value.get.return_value = {"result": [
-        {"name": "lo", "ip-addresses": [{"ip-address-type": "ipv4", "ip-address": "127.0.0.1"}]},
-        {"name": "eth0", "ip-addresses": [{"ip-address-type": "ipv6", "ip-address": "fe80::1"},
-                                          {"ip-address-type": "ipv4", "ip-address": "10.255.32.80"}]},
+        {"name": "lo", "hardware-address": "00:00:00:00:00:00",
+         "ip-addresses": [{"ip-address-type": "ipv4", "ip-address": "127.0.0.1"}]},
+        {"name": "ogstun", "ip-addresses": [{"ip-address-type": "ipv4", "ip-address": "192.168.100.1"}]},
+        {"name": "eth0", "hardware-address": "bc:24:11:00:00:01",
+         "ip-addresses": [{"ip-address-type": "ipv6", "ip-address": "fe80::1"},
+                          {"ip-address-type": "ipv4", "ip-address": "10.255.32.80"}]},
     ]}
     return px, node
 
@@ -38,7 +42,7 @@ def test_create_vm(monkeypatch):
     monkeypatch.setattr(proxmox.subprocess, "run",
                         lambda cmd, **kw: ssh_calls.append(cmd) or MagicMock(returncode=next(ssh_codes)))
 
-    # full clone of the template into our pool, then the VM's real IP (not lo, not IPv6)
+    # full clone of the template into our pool, then the IP of net0's card (not lo, not ogstun, not IPv6)
     px, node = fake_proxmox()
     assert proxmox.create_vm("snd-test-1", px, settings=settings()) == (130, "10.255.32.80")
     px.nodes.assert_called_with("flux-node5")
@@ -73,7 +77,8 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
 
     px, node = fake_proxmox()
     vm = node.qemu.return_value
-    vm.config.get.return_value = {"sshkeys": "ssh-ed25519%20AAAA%20mario%40laptop"}  # template's key, URL-encoded
+    vm.config.get.return_value = {"net0": "virtio=BC:24:11:00:00:01,bridge=vmbr9",
+                                  "sshkeys": "ssh-ed25519%20AAAA%20mario%40laptop"}  # template's key, URL-encoded
     order = []
     vm.config.put.side_effect = lambda **kw: order.append(next(iter(kw)))
     vm.status.start.post.side_effect = lambda: order.append("start") or "UPID:start"
@@ -165,3 +170,25 @@ def test_vm_ip():
     px.cluster.resources.get.return_value = []
     with pytest.raises(LookupError):
         proxmox.vm_ip(130, px, settings=settings())
+
+
+def test_create_vm_missing_key_fails_before_clone(tmp_path):
+    px, node = fake_proxmox()
+    with pytest.raises(FileNotFoundError):
+        proxmox.create_vm("snd-test-1", px, ssh_key=str(tmp_path / "no_key"), settings=settings())
+    node.qemu.return_value.clone.post.assert_not_called()
+
+
+def test_wait_ssh_survives_a_hanging_ssh(monkeypatch):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(kw["timeout"])
+        if len(calls) == 1:
+            raise proxmox.subprocess.TimeoutExpired(cmd, kw["timeout"])
+        return MagicMock(returncode=0)
+    monkeypatch.setattr(proxmox.subprocess, "run", run)
+
+    proxmox._wait_ssh("10.255.32.80", timeout=60)
+    assert len(calls) == 2 and calls[0] > 0

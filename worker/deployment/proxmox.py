@@ -45,19 +45,25 @@ def _wait_task(node, upid: str, timeout: float) -> None:
 
 
 def _wait_ip(node, vmid: int, timeout: float) -> str:
-    """Ask the guest agent inside the VM for its IPv4 (it answers once the VM has booted)."""
+    """Ask the guest agent inside the VM for the IPv4 of its main network card (net0).
+
+    The card is matched by MAC: the VM also has Open5GS's ogstun interfaces, which must never be picked.
+    """
+    # net0 looks like "virtio=BC:24:11:2A:3B:4C,bridge=vmbr9"
+    mac = node.qemu(vmid).config.get()["net0"].split(",")[0].split("=")[1].lower()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             for iface in node.qemu(vmid).agent("network-get-interfaces").get()["result"]:
+                if iface.get("hardware-address", "").lower() != mac:
+                    continue
                 for addr in iface.get("ip-addresses", []):
-                    ip = addr["ip-address"]
-                    if addr["ip-address-type"] == "ipv4" and not ip.startswith("127."):
-                        return ip
+                    if addr["ip-address-type"] == "ipv4":
+                        return addr["ip-address"]
         except ResourceException:
             pass  # agent not running yet
         time.sleep(3)
-    raise TimeoutError(f"VM {vmid} has no IPv4 after {timeout:.0f} s")
+    raise TimeoutError(f"VM {vmid} has no IPv4 on its main network card after {timeout:.0f} s")
 
 
 def _add_ssh_key(node, vmid: int, pubkey: str) -> None:
@@ -78,11 +84,15 @@ def _wait_ssh(ip: str, timeout: float, key_file: str | None = None) -> None:
         # "true" does nothing: a 0 exit code only proves we got in. Each clone has new host keys
         # and IPs get reused, so don't check or store them (Ansible does the same).
         key = ["-i", key_file] if key_file else []
-        r = subprocess.run(["ssh", *key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-                            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-                            f"atnoguser@{ip}", "true"], capture_output=True)
-        if r.returncode == 0:
-            return
+        try:
+            # ConnectTimeout only covers connecting; timeout= also stops an ssh that hangs after that
+            r = subprocess.run(["ssh", *key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                                "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+                                f"atnoguser@{ip}", "true"], capture_output=True, timeout=20)
+            if r.returncode == 0:
+                return
+        except subprocess.TimeoutExpired:
+            pass
         time.sleep(5)
     raise TimeoutError(f"VM at {ip} has an IP but SSH never answered in {timeout:.0f} s")
 
@@ -98,23 +108,26 @@ def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = Non
     settings = settings or load_proxmox_settings(ENV_FILE)
     if settings.bridge:  # clones keep the template's bridge; changing it isn't needed yet
         raise ValueError("PROXMOX_BRIDGE is set, but create_vm only keeps the template's bridge")
+    pubkey = None
+    if ssh_key:  # read it now: a missing key must fail before a VM exists
+        with open(f"{ssh_key}.pub") as f:
+            pubkey = f.read().strip()
     px = px or connect(settings)
     node = px.nodes(settings.node)
     vmid = int(px.cluster.nextid.get())
     upid = node.qemu(settings.template_id).clone.post(newid=vmid, name=name, pool=settings.pool, full=1,
                                                      storage=settings.storage)
-    _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
     try:
+        _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
         # No package upgrade on first boot: it restarts the network mid-deploy (new IP) and changes versions.
         node.qemu(vmid).config.put(ciupgrade=0)
-        if ssh_key:  # before the first boot: cloud-init only reads the keys then
-            with open(f"{ssh_key}.pub") as f:
-                _add_ssh_key(node, vmid, f.read().strip())
+        if pubkey:  # before the first boot: cloud-init only reads the keys then
+            _add_ssh_key(node, vmid, pubkey)
         _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
         ip = _wait_ip(node, vmid, timeout=300)
         _wait_ssh(ip, timeout=300, key_file=ssh_key)
     except Exception:
-        delete_vm(vmid, px, settings)  # a VM we can't reach is useless, and the caller never gets its vmid
+        delete_vm(vmid, px, settings)  # a half-made VM is useless, and the caller never gets its vmid
         raise
     return vmid, ip
 
