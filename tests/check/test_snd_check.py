@@ -36,3 +36,48 @@ def test_nat_subnets_from_nft():
     )
     assert snd_check.nat_subnets(ruleset) == {"192.168.100.0/24"}
     assert snd_check.nat_subnets("") == set()
+
+
+def test_pings_run_at_the_same_time(monkeypatch):
+    # Two UEs (one internet session, one ims session without NAT), everything else up.
+    ues = [
+        {"imsi": "001010000000001", "group": "phones", "sst": 1, "sd": None,
+         "dnns": [{"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}]},
+        {"imsi": "001010000000002", "group": "voice", "sst": 1, "sd": None,
+         "dnns": [{"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}]},
+    ]
+    expected = {"nfs": [], "gnbs": ["gnb1"], "ues": ues}
+    events = []
+
+    class FakePing:
+        def __init__(self, ns, host):
+            self.ns, self.host = ns, host
+            events.append("start")
+
+        def wait(self):
+            events.append("wait")
+            reachable = self.host != "8.8.8.8" or "internet" in self.ns  # only the NAT DNN reaches the internet
+            return 0 if reachable else 1
+
+    def run(*cmd):
+        if cmd[:3] == ("ip", "netns", "list"):
+            return 0, "ueransim-001010000000001-internet-psi1\nueransim-001010000000002-ims-psi1\n"
+        if "addr" in cmd:
+            ip = "192.168.100.2" if "internet" in cmd[3] else "192.168.101.2"
+            return 0, f"5: uesimtun0    inet {ip}/24 scope global uesimtun0"
+        if cmd[0] == "mongosh":
+            return 0, '["001010000000001", "001010000000002"]'
+        return 0, ""
+
+    monkeypatch.setattr(snd_check, "start_ping", FakePing)
+    monkeypatch.setattr(snd_check, "run", run)
+    monkeypatch.setattr(snd_check, "journal", lambda unit, since=None:
+                        "NG Setup procedure is successful\n[nas] Initial Registration is successful")
+    monkeypatch.setattr(snd_check, "started_at", lambda unit: None)
+
+    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check(expected, timeout=1)}
+
+    # every ping started before the first one is waited for
+    assert events == ["start"] * 3 + ["wait"] * 3
+    assert results[("ping", "001010000000001/internet")] is True
+    assert results[("isolated", "001010000000002/ims")] is True  # gateway answers, internet does not

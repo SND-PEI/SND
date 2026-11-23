@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 
 EXPECTED = "/var/lib/snd/expected.json"
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -81,9 +82,10 @@ def namespace_for(imsi: str, dnn: str) -> str | None:
     return None
 
 
-def ping(namespace: str, host: str) -> bool:
-    code, _ = run("ip", "netns", "exec", namespace, "ping", "-c", "3", "-W", "2", host)
-    return code == 0
+def start_ping(namespace: str, host: str) -> subprocess.Popen:
+    """Start a ping without waiting for it; .wait() == 0 means it got replies."""
+    return subprocess.Popen(["ip", "netns", "exec", namespace, "ping", "-c", "3", "-W", "2", host],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def parse_slices(amf_log: str) -> dict[str, tuple[int, int]]:
@@ -177,7 +179,8 @@ def check(expected: dict, timeout: float) -> list[dict]:
         ok = wait.until(lambda: registered(ue))
         add("ue_registered", ue["imsi"], ok, "" if ok else "no successful registration in UE log")
 
-    # Data connection and traffic per UE and DNN
+    # Data connection per UE and DNN
+    sessions = []  # (target, dnn, namespace) of every session, pinged below
     for ue in expected["ues"]:
         for dnn in ue["dnns"]:
             target = f"{ue['imsi']}/{dnn['name']}"
@@ -197,17 +200,23 @@ def check(expected: dict, timeout: float) -> list[dict]:
             in_pool = ipaddress.ip_address(ip) in subnet
             add("pdu_session", target, in_pool,
                 ip if in_pool else f"{ip} is outside {dnn['subnet']}")
+            sessions.append((target, dnn, ns))
 
-            if dnn["nat"]:
-                ok = ping(ns, "8.8.8.8")
-                add("ping", target, ok, "8.8.8.8 reachable" if ok else "8.8.8.8 unreachable")
-            else:
-                # No NAT: the gateway answers but the internet must not.
-                gw, net = ping(ns, dnn["gateway"]), ping(ns, "8.8.8.8")
-                ok = gw and not net
-                detail = ("gateway reachable, internet blocked" if ok else
-                          "gateway unreachable" if not gw else "internet reachable without NAT")
-                add("isolated", target, ok, detail)
+    # Traffic: all pings at once. A failing ping takes ~4 s; one by one, a broken
+    # network with many UEs would take minutes (and get_checks would time out).
+    pings = [(target, dnn, start_ping(ns, "8.8.8.8"), None if dnn["nat"] else start_ping(ns, dnn["gateway"]))
+             for target, dnn, ns in sessions]
+    for target, dnn, net, gw in pings:
+        net_ok = net.wait() == 0
+        if dnn["nat"]:
+            add("ping", target, net_ok, "8.8.8.8 reachable" if net_ok else "8.8.8.8 unreachable")
+        else:
+            # No NAT: the gateway answers but the internet must not.
+            gw_ok = gw.wait() == 0
+            ok = gw_ok and not net_ok
+            detail = ("gateway reachable, internet blocked" if ok else
+                      "gateway unreachable" if not gw_ok else "internet reachable without NAT")
+            add("isolated", target, ok, detail)
 
     # Slice per UE, from the AMF log. The AMF may run longer than the UEs, so only
     # lines written after the UE's service started count.
@@ -248,4 +257,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        # A crash must not look like "a check failed" (exit 1): exit 2 fails the deploy step.
+        traceback.print_exc()
+        sys.exit(2)
