@@ -7,16 +7,15 @@ Node, template, pool, storage and login come from the shared PROXMOX_* settings
 
 import subprocess
 import time
-from pathlib import Path
 from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
 
 from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
+from worker.deployment.settings import ENV_FILE
 
 NAME_PREFIX = "snd-"  # every VM we create starts with this
-ENV_FILE = Path(__file__).parents[2] / ".env"  # git-ignored; environment variables still win
 
 
 def connect(settings: ProxmoxSettings) -> ProxmoxAPI:
@@ -133,20 +132,42 @@ def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = Non
     return vmid, ip
 
 
+def _snd_vm(px: ProxmoxAPI, settings: ProxmoxSettings, vmid: int) -> dict | None:
+    """The VM's Proxmox entry if it is one of ours (our pool, snd- name, not the template); None if it doesn't exist.
+
+    The nodes are shared with other projects: anything else is refused.
+    """
+    vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
+    if vm is None:
+        return None
+    if vmid == settings.template_id or vm.get("template") or vm.get("pool") != settings.pool \
+            or not str(vm.get("name", "")).startswith(NAME_PREFIX):
+        raise PermissionError(f"VM {vmid} ({vm.get('name')}, pool {vm.get('pool')}) is not an SND VM")
+    return vm
+
+
+def vm_ip(vmid: int, px: ProxmoxAPI | None = None, settings: ProxmoxSettings | None = None) -> str:
+    """IP of an existing, running SND VM (e.g. to deploy again on it)."""
+    settings = settings or load_proxmox_settings(ENV_FILE)
+    px = px or connect(settings)
+    vm = _snd_vm(px, settings, vmid)
+    if vm is None:
+        raise LookupError(f"VM {vmid} does not exist")
+    if vm.get("status") != "running":
+        raise RuntimeError(f"VM {vmid} is not running")
+    return _wait_ip(px.nodes(vm["node"]), vmid, timeout=30)
+
+
 def delete_vm(vmid: int, px: ProxmoxAPI | None = None, settings: ProxmoxSettings | None = None) -> None:
-    """Stop and remove one SND VM. Refuses anything that isn't ours: the nodes are shared with other projects.
+    """Stop and remove one SND VM. Refuses anything that isn't ours (see _snd_vm).
 
     A VM that is already gone is fine (safe to call twice, e.g. when cleaning up after a failure).
     """
     settings = settings or load_proxmox_settings(ENV_FILE)
     px = px or connect(settings)
-    vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
+    vm = _snd_vm(px, settings, vmid)
     if vm is None:
         return
-    if vmid == settings.template_id or vm.get("template") or vm.get("pool") != settings.pool \
-            or not str(vm.get("name", "")).startswith(NAME_PREFIX):
-        raise PermissionError(f"VM {vmid} ({vm.get('name')}, pool {vm.get('pool')}) is not an SND VM; not deleting")
-
     node = px.nodes(vm["node"])
     if vm.get("status") == "running":
         _wait_task(node, node.qemu(vmid).status.stop.post(), timeout=120)

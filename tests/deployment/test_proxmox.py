@@ -151,6 +151,26 @@ def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
     assert deleted == [130]
 
 
+def test_vm_ip():
+    ours = {"vmid": 130, "name": "snd-deploy", "pool": "pei-smart-networks", "node": "flux-node5",
+            "status": "running", "template": 0}
+    px, _ = fake_proxmox()
+
+    px.cluster.resources.get.return_value = [ours]
+    assert proxmox.vm_ip(130, px, settings=settings()) == "10.255.32.80"
+
+    px.cluster.resources.get.return_value = [{**ours, "pool": "another-project"}]
+    with pytest.raises(PermissionError):
+        proxmox.vm_ip(130, px, settings=settings())
+
+    px.cluster.resources.get.return_value = [{**ours, "status": "stopped"}]
+    with pytest.raises(RuntimeError, match="not running"):
+        proxmox.vm_ip(130, px, settings=settings())
+
+    px.cluster.resources.get.return_value = []
+    with pytest.raises(LookupError):
+        proxmox.vm_ip(130, px, settings=settings())
+
 
 def test_create_vm_missing_key_fails_before_clone(tmp_path):
     px, node = fake_proxmox()
