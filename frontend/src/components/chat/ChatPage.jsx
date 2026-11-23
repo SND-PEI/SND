@@ -46,7 +46,6 @@ function ChatPage() {
 
   useEffect(() => {
     pendingBackendId.current = null
-    setSendError('')
   }, [id])
 
   const conversation = conversations.find((c) => c.id === id)
