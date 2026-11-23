@@ -1,5 +1,13 @@
 # files_dir = render() output, laid out like the VM (files_dir/etc/open5gs/amf.yaml, ...).
 
+# Ubuntu's daily automatic updates could restart the network (new IP) on a running VM.
+- name: Turn off automatic package updates
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+
 - name: Copy Open5GS configs
   ansible.builtin.copy:
     src: "{{ files_dir }}/etc/open5gs/"
