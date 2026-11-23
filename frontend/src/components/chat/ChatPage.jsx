@@ -4,12 +4,19 @@ import Icon from '../Icon.jsx'
 import NetworkModal from '../NetworkModal.jsx'
 import ProposalView, { KeyValueTable } from '../ProposalView.jsx'
 import logo from '../../assets/logo.png'
-import { currentUser, deploymentSteps, mockNetwork, mockProposal } from '../../data/mock.js'
+import { useForm } from '../../utils/useForm.js'
+import { validateProposal } from '../../utils/validation.js'
+import {
+  currentUser,
+  deploymentSteps,
+  mockNetwork,
+  mockProposal,
+  proposalFields,
+} from '../../data/mock.js'
 import './chat.css'
 
-const steps = ['Describe', 'Review & confirm', 'Save your plan']
+const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
-
 const actions = [
   { decision: 'deploy', label: 'Deploy', variant: 'deploy' },
   { decision: 'configs', label: 'Configs only', variant: 'soft' },
@@ -21,12 +28,14 @@ const decisionMessages = {
   deploy: 'You chose to deploy this configuration.',
   configs: 'Configuration files requested. In the full system, SND would generate them without deploying.',
   refine: "Sure. Tell me below what you'd like to change.",
+  refined: 'Changes applied.',
   cancel: 'Proposal cancelled.',
 }
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, pending, send, decide, deploy, markSaved, networks } = useOutletContext()
+  const { conversations, pending, send, decide, refine, deploy, markSaved, networks } =
+    useOutletContext()
   const navigate = useNavigate()
   const bottomRef = useRef(null)
 
@@ -94,7 +103,8 @@ function ChatPage() {
       ) : (
         <>
           <div className="chat-scroll">
-            <div className="messages">
+            <h1 className="sr-only">{conversation.title}</h1>
+            <div className="messages" role="log" aria-label="Conversation">
               {messages.map((m) =>
                 m.role === 'user' ? (
                   <div key={m.id} className="message message--user">
@@ -119,6 +129,7 @@ function ChatPage() {
                         onDecide={(decision) =>
                           decision === 'deploy' ? deploy(id, m.id) : decide(id, m.id, decision)
                         }
+                        onRefine={(values) => refine(id, m.id, values)}
                       />
                     )}
                   </AssistantMessage>
@@ -126,11 +137,12 @@ function ChatPage() {
               )}
               {replying && (
                 <AssistantMessage>
-                  <span className="typing" aria-label="Assistant is typing">
+                  <span className="typing" aria-hidden="true">
                     <span />
                     <span />
                     <span />
                   </span>
+                  <span className="sr-only">Assistant is typing…</span>
                 </AssistantMessage>
               )}
               <div ref={bottomRef} />
@@ -159,14 +171,22 @@ function AssistantMessage({ children }) {
   )
 }
 
-function Proposal({ proposal, current, decision, onDecide }) {
+function Proposal({ proposal, current, decision, onDecide, onRefine }) {
   return (
     <article className="proposal">
-      <span className="tag tag--pill">{current ? 'Current proposal' : 'Previous proposal'}</span>
-      <ProposalView proposal={proposal} />
+      <span className="tag tag--pill" aria-hidden="true">
+        {current ? 'Current proposal' : 'Previous proposal'}
+      </span>
+      <ProposalView
+        proposal={proposal}
+        level={2}
+        status={current ? 'Current proposal' : 'Previous proposal'}
+      />
       <hr />
 
-      {decision ? (
+      {decision === 'refine' && current ? (
+        <RefineForm initialValues={proposal.values ?? mockProposal.values} onSubmit={onRefine} />
+      ) : decision ? (
         <p className="decision">{decisionMessages[decision]}</p>
       ) : (
         current && (
@@ -192,11 +212,90 @@ function Proposal({ proposal, current, decision, onDecide }) {
   )
 }
 
+function RefineForm({ initialValues, onSubmit }) {
+  const { values, fieldProps, handleSubmit, setValue } = useForm(initialValues, validateProposal)
+
+  function step(key, delta) {
+    setValue(key, Math.max(1, (Number(values[key]) || 0) + delta))
+  }
+
+  return (
+    <form className="refine" onSubmit={handleSubmit(onSubmit)} noValidate>
+      <p className="refine-question">
+        What would you like to change in this network configuration?
+      </p>
+      <p className="muted-small">
+        Edit the fields directly, or send an instruction using the chat below. Changes are for
+        demonstration only.
+      </p>
+      <div className="refine-grid">
+        {proposalFields.map((f) => {
+          const { error, ...inputProps } = fieldProps(f.key)
+          const describedBy = `${f.key}-help${error ? ` ${f.key}-error` : ''}`
+          const input = (
+            <input
+              {...inputProps}
+              className="refine-input"
+              type={f.type === 'number' ? 'number' : 'text'}
+              min={f.type === 'number' ? 1 : undefined}
+              aria-required="true"
+              aria-invalid={Boolean(error)}
+              aria-describedby={describedBy}
+            />
+          )
+
+          return (
+            <div key={f.key} className="refine-field">
+              <label htmlFor={f.key}>{f.label}</label>
+              {f.type === 'number' ? (
+                <span className="refine-number">
+                  {input}
+                  <span className="refine-stepper">
+                    <button
+                      type="button"
+                      aria-label={`Increase ${f.label}`}
+                      onClick={() => step(f.key, 1)}
+                    >
+                      <Icon name="chevronUp" size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${f.label}`}
+                      onClick={() => step(f.key, -1)}
+                    >
+                      <Icon name="chevronDown" size={12} />
+                    </button>
+                  </span>
+                </span>
+              ) : (
+                input
+              )}
+              <p id={`${f.key}-help`} className="refine-help">
+                {f.help}
+              </p>
+              {error && (
+                <p id={`${f.key}-error`} className="refine-error">
+                  {error}
+                </p>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <button type="submit" className="refine-submit">
+        Apply Changes
+      </button>
+    </form>
+  )
+}
+
 function Deployment({ deployment, savedNetwork, onSave }) {
   const [now, setNow] = useState(() => Date.now())
   const [saving, setSaving] = useState(false)
+  const [justSaved, setJustSaved] = useState(false)
   const network = deployment.network ?? mockNetwork
   const ref = useRef(null)
+  const savedLinkRef = useRef(null)
   const totalMs = deploymentSteps.length * DEPLOY_STEP_MS
   const done = now - deployment.startedAt >= totalMs
   const activeStep = Math.floor((now - deployment.startedAt) / DEPLOY_STEP_MS)
@@ -210,57 +309,75 @@ function Deployment({ deployment, savedNetwork, onSave }) {
     return () => clearInterval(interval)
   }, [done])
 
-  if (!done) {
-    return (
-      <ol className="deploy-steps" aria-live="polite">
-        {deploymentSteps.map((step, i) => {
-          const state = i < activeStep ? 'done' : i === activeStep ? 'active' : 'pending'
-          return (
-            <li key={step} className={`deploy-step deploy-step--${state}`}>
-              <span className="deploy-step-icon">
-                {state === 'done' && <Icon name="check" size={14} />}
-              </span>
-              {step}
-            </li>
-          )
-        })}
-      </ol>
-    )
-  }
+  useEffect(() => {
+    if (justSaved && savedNetwork) savedLinkRef.current?.focus()
+  }, [justSaved, savedNetwork])
+
+  const status = !done
+    ? deploymentSteps[activeStep]
+    : justSaved && savedNetwork
+      ? `Saved as “${savedNetwork.name}”.`
+      : 'Network deployed successfully.'
+
 
   return (
-    <div className="deployment" ref={ref}>
-      <p className="deploy-success">
-        <Icon name="check" size={20} />
-        Network deployed successfully!
+    <>
+      <p className="sr-only" role="status">
+        {status}
       </p>
-      <KeyValueTable rows={deployment.result} />
-      {savedNetwork ? (
-        <p className="saved-note">
-          <Icon name="check" size={16} />
-          Saved as “{savedNetwork.name}”.
-          <Link to="/implementations">View in Implementations</Link>
-        </p>
-      ) : (
-        <button type="button" className="btn-save" onClick={() => setSaving(true)}>
-          <Icon name="layers" size={20} />
-          Save Network
-        </button>
-      )}
-      {saving && (
-        <NetworkModal
-          title="Save Network Configuration"
-          submitLabel="Save Network"
-          initialValues={{ name: '', description: network.description }}
-          summary={network.summary}
-          onSubmit={(values) => {
-            onSave(values)
-            setSaving(false)
-          }}
-          onClose={() => setSaving(false)}
-        />
-      )}
-    </div>
+      <div aria-live="off">
+        {done ? (
+          <div className="deployment" ref={ref}>
+            <p className="deploy-success">
+              <Icon name="check" size={20} />
+              Network deployed successfully!
+            </p>
+            <KeyValueTable rows={deployment.result} />
+            {savedNetwork ? (
+              <p className="saved-note">
+                <Icon name="check" size={16} />
+                Saved as “{savedNetwork.name}”.
+                <Link to="/implementations" ref={savedLinkRef}>
+                  View in Implementations
+                </Link>
+              </p>
+            ) : (
+              <button type="button" className="btn-save" onClick={() => setSaving(true)}>
+                <Icon name="layers" size={20} />
+                Save Network
+              </button>
+            )}
+            {saving && (
+              <NetworkModal
+                title="Save Network"
+                submitLabel="Save Network"
+                initialValues={{ name: '', description: network.description }}
+                summary={network.summary}
+                onSubmit={(values) => {
+                  onSave(values)
+                  setSaving(false)
+                  setJustSaved(true)
+                }}
+                onClose={() => setSaving(false)}
+              />
+            )}
+          </div>
+        ) : (
+          <ol className="deploy-steps" aria-hidden="true">
+            {deploymentSteps.map((step, i) => {
+              const state = i < activeStep ? 'done' : i === activeStep ? 'active' : 'pending'
+              return (
+                <li key={step} className={`deploy-step deploy-step--${state}`}>
+                  <span className="deploy-step-icon">
+                    {state === 'done' && <Icon name="check" size={14} />}
+                  </span>
+                  {step}                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
+    </>
   )
 }
 

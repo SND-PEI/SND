@@ -33,5 +33,9 @@ export function useForm(initialValues, validate) {
     }
   }
 
-  return { values, fieldProps, handleSubmit }
+  function setValue(name, value) {
+    setValues((v) => ({ ...v, [name]: value }))
+  }
+
+  return { values, fieldProps, handleSubmit, setValue }
 }

@@ -37,7 +37,8 @@ function SignupPage() {
         <FormField
           label="Password"
           type="password"
-          placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
+          hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+          placeholder="Create a password"
           autoComplete="new-password"
           {...fieldProps('password')}
         />

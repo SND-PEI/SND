@@ -185,6 +185,7 @@
 }
 
 .pill-btn--deploy {
+  font-weight: 700;
   color: #0f2a1a;
   background: var(--success-bg);
 }
@@ -260,7 +261,7 @@
   padding: 16px 18px 12px;
   text-align: left;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: 14px;
   transition: border-color 0.15s;
 }
@@ -469,4 +470,140 @@
 
 .saved-note a {
   color: var(--text-accent);
+}
+
+.refine {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.refine-question {
+  margin: 0;
+}
+
+.refine .muted-small {
+  margin: 0;
+}
+
+.refine-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 12px;
+}
+
+.refine-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.refine-help {
+  margin: -2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.refine-error {
+  margin: -4px 0 0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.refine-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.refine-input {
+  width: 100%;
+  padding: 12px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.refine-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25);
+}
+
+.refine-submit {
+  align-self: flex-start;
+  padding: 10px 18px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.refine-number {
+  position: relative;
+  display: block;
+}
+
+.refine-number .refine-input {
+  padding-right: 40px;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.refine-number .refine-input::-webkit-inner-spin-button,
+.refine-number .refine-input::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.refine-stepper {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  transform: translateY(-50%);
+}
+
+.refine-stepper button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 14px;
+  padding: 0;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.refine-stepper button + button {
+  border-top: 1px solid var(--border);
+}
+
+.refine-stepper button:hover {
+  color: var(--text);
+  background: var(--accent);
+}
+
+@media (max-width: 560px) {
+  .refine-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.refine-submit:hover {
+  background: var(--accent-hover);
 }

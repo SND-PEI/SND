@@ -1,7 +1,11 @@
 import Icon from './Icon.jsx'
 import Modal from './Modal.jsx'
 import { useForm } from '../utils/useForm.js'
-import { validateNetwork } from '../utils/validation.js'
+import {
+  NETWORK_DESCRIPTION_MAX_LENGTH,
+  NETWORK_NAME_MAX_LENGTH,
+  validateNetwork,
+} from '../utils/validation.js'
 
 function NetworkModal({ title, submitLabel, initialValues, summary, onSubmit, onClose }) {
   const { fieldProps, handleSubmit } = useForm(initialValues, validateNetwork)
@@ -25,8 +29,11 @@ function NetworkModal({ title, submitLabel, initialValues, summary, onSubmit, on
             autoFocus
             aria-required="true"
             aria-invalid={Boolean(nameError)}
-            aria-describedby={nameError ? 'name-error' : undefined}
+            aria-describedby={nameError ? 'name-count name-error' : 'name-count'}
           />
+          <p id="name-count" className="modal-count">
+            {nameProps.value.trim().length}/{NETWORK_NAME_MAX_LENGTH} characters
+          </p>
           {nameError && (
             <p id="name-error" className="modal-error">
               {nameError}
@@ -44,8 +51,13 @@ function NetworkModal({ title, submitLabel, initialValues, summary, onSubmit, on
             className="modal-input"
             rows={3}
             aria-invalid={Boolean(descriptionError)}
-            aria-describedby={descriptionError ? 'description-error' : undefined}
+            aria-describedby={
+              descriptionError ? 'description-count description-error' : 'description-count'
+            }
           />
+          <p id="description-count" className="modal-count">
+            {descriptionProps.value.length}/{NETWORK_DESCRIPTION_MAX_LENGTH} characters
+          </p>
           {descriptionError && (
             <p id="description-error" className="modal-error">
               {descriptionError}
@@ -58,14 +70,14 @@ function NetworkModal({ title, submitLabel, initialValues, summary, onSubmit, on
           {summary.join(' · ')}
         </p>
 
-        <footer className="modal-footer">
+        <div className="modal-footer">
           <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="modal-submit">
             {submitLabel}
           </button>
-        </footer>
+        </div>
       </form>
     </Modal>
   )

@@ -37,20 +37,6 @@ export function useNetworks() {
     setNetworks((ns) => ns.filter((n) => n.id !== id))
   }
 
-  function duplicate(id) {
-    setNetworks((ns) => {
-      const index = ns.findIndex((n) => n.id === id)
-      const copy = {
-        ...ns[index],
-        id: createId(),
-        name: `${ns[index].name} (copy)`,
-        status: 'saved',
-        createdAt: Date.now(),
-      }
-      return [...ns.slice(0, index + 1), copy, ...ns.slice(index + 1)]
-    })
-  }
-
   function deploy(id) {
     update(id, { status: 'deploying' })
     const timer = setTimeout(() => {
@@ -60,5 +46,5 @@ export function useNetworks() {
     timers.current.add(timer)
   }
 
-  return { networks, add, update, remove, duplicate, deploy }
+  return { networks, add, update, remove, deploy }
 }
