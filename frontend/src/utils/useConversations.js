@@ -115,6 +115,46 @@ export function useConversations() {
     }
   }
 
+  function addBackendMessages(conversationId, backendMessages) {
+    if (!Array.isArray(backendMessages)) return
+
+    setConversations((conversations) =>
+      conversations.map((conversation) => {
+        if (conversation.id !== conversationId) {
+          return conversation
+        }
+
+        const existingIds = new Set(
+          conversation.messages.map((message) => message.id)
+        )
+
+        const newMessages = backendMessages.filter((message) => {
+          if (message.role !== 'assistant' || typeof message.text !== 'string' || !message.id) return false
+
+          if (existingIds.has(message.id)) return false
+
+          existingIds.add(message.id)
+          return true
+        })
+        .map((message) => ({
+          id: message.id,
+          role: 'assistant',
+          text: message.text,
+        }))
+
+      if (newMessages.length === 0) {
+        return conversation
+      }
+
+      return {
+        ...conversation,
+        messages: [...conversation.messages, ...newMessages],
+        updatedAt: Date.now(),
+      }
+      })
+    )
+  }
+
   function decide(conversationId, messageId, decision) {
     updateConversation(conversationId, (c) => ({
       messages: c.messages.map((m) => (m.id === messageId ? { ...m, decision } : m)),
@@ -158,5 +198,5 @@ export function useConversations() {
 
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
-  return { conversations: sorted, pending, send, sendToBackend, decide, refine, deploy, markSaved }
+  return { conversations: sorted, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved }
 }

@@ -15,6 +15,7 @@ import {
 } from '../../data/mock.js'
 import './chat.css'
 import { useJobStatus } from '../../hooks/useJobStatus.js'
+import { getMessages } from '../../api/conversations.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
@@ -36,11 +37,13 @@ const decisionMessages = {
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, pending, send, sendToBackend, decide, refine, deploy, markSaved, networks } =
+  const { conversations, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved, networks } =
     useOutletContext()
   const navigate = useNavigate()
+
   const bottomRef = useRef(null)
   const pendingBackendId = useRef(null)
+  const fetchedMessagesForJobRef = useRef(null)
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
@@ -53,6 +56,26 @@ function ChatPage() {
     loading: jobLoading,
     error: jobError,
   } = useJobStatus(activeJobId)
+
+  useEffect(() => {
+    if (!USE_BACKEND || !activeJobId || !id || jobStatus !== 'succeeded') return
+
+    if (fetchedMessagesForJobRef.current === activeJobId) return
+
+    fetchedMessagesForJobRef.current = activeJobId
+
+    async function fetchMessages() {
+      try {
+        const result = await getMessages(id)
+
+        addBackendMessages(id, result)
+      } catch (error) {
+        console.error('Failed to fetch messages:', error)
+      }
+    }
+
+    fetchMessages()
+  }, [activeJobId, jobStatus, id, addBackendMessages])
 
   useEffect(() => {
     pendingBackendId.current = null
@@ -154,7 +177,7 @@ function ChatPage() {
           </ol>
           <Composer onSend={handleSend} disabled={sending} />
           {sendError && <p role="alert">{sendError}</p>}
-          <Footnote />
+          {!USE_BACKEND && <Footnote />}
         </section>
       ) : (
         <>
@@ -168,8 +191,10 @@ function ChatPage() {
                     <span className="avatar avatar--sm">{currentUser.initials}</span>
                   </div>
                 ) : (
-                  <AssistantMessage key={m.id}>
-                    {m.deployment ? (
+                  <AssistantMessage key={m.id} simulated={conversation?.source !== 'backend'}>
+                    {m.role === 'assistant' && typeof m.text === 'string' ? (
+                      <p>{m.text}</p>
+                    ) : m.deployment ? (
                       <Deployment
                         deployment={m.deployment}
                         savedNetwork={networks.networks.find(
@@ -218,13 +243,13 @@ function ChatPage() {
                       : jobStatus === 'running'
                         ? 'Agent processing request...'
                         : jobStatus === 'succeeded'
-                          ? 'Processing completed. Response retrieval not yet implemented.'
+                          ? 'Processing completed.'
                           : jobStatus === 'failed'
                             ? 'Processing failed.'
                             : 'Unknown job status.'}
               </p>
             )}
-            <Footnote />
+            {!USE_BACKEND && <Footnote />}
           </div>
         </>
       )}
@@ -232,13 +257,13 @@ function ChatPage() {
   )
 }
 
-function AssistantMessage({ children }) {
+function AssistantMessage({ children, simulated = true }) {
   return (
     <div className="message message--assistant">
       <div className="assistant-header">
         <img className="logo-badge" src={logo} alt="" width="22" height="22" />
         <strong>SND: Self Network Deployer</strong>
-        <span className="muted-small">Simulated response</span>
+        {simulated && <span className="muted-small">Simulated response</span>}
       </div>
       <div className="assistant-body">{children}</div>
     </div>
