@@ -28,6 +28,7 @@ function AuthLayout({ heading, subheading, children }) {
           </NavLink>
         </nav>
 
+        <p className="auth-required-note">All fields are required.</p>
         {children}
 
         <p className="auth-footnote">
@@ -39,21 +40,29 @@ function AuthLayout({ heading, subheading, children }) {
   )
 }
 
-export function FormField({ label, error, type = 'text', showToggle = true, ...inputProps }) {
+export function FormField({ label, hint, error, type = 'text', showToggle = true, ...inputProps }) {
   const [visible, setVisible] = useState(false)
   const hasToggle = type === 'password' && showToggle
+  const hintId = `${inputProps.id}-hint`
   const errorId = `${inputProps.id}-error`
+  const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(' ')
 
   return (
     <div className="field">
       <label htmlFor={inputProps.id}>{label}</label>
+      {hint && (
+        <p id={hintId} className="field-hint">
+          {hint}
+        </p>
+      )}
       <div className="input-wrap">
         <input
           {...inputProps}
           type={hasToggle && visible ? 'text' : type}
           className={`input${hasToggle ? ' input--with-toggle' : ''}`}
+          aria-required="true"
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? errorId : undefined}
+          aria-describedby={describedBy || undefined}
         />
         {hasToggle && (
           <button

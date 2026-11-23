@@ -42,6 +42,7 @@
   flex-shrink: 0;
   width: 280px;
   padding: 16px 12px;
+  overflow-y: auto;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
   transition: width 0.2s;
@@ -119,7 +120,7 @@
 
 .sidebar-history {
   flex: 1;
-  min-height: 0;
+  min-height: 8rem;
   margin-top: 28px;
   overflow-y: auto;
 }
@@ -269,6 +270,31 @@
   background: var(--surface-raised);
 }
 
+.user-dropdown button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 30;
+  padding: 10px 16px;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  background: var(--accent);
+  border-radius: var(--radius);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 @media (min-width: 769px) {
   .app--collapsed .sidebar {
     width: 72px;
@@ -341,6 +367,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.content:focus {
+  outline: none;
 }
 
 .sidebar-backdrop {

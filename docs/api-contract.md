@@ -119,7 +119,7 @@ Created:
 
 Messages now include `id`, optional `spec_id` and `spec_version` for the exact plan produced by a reply. Conversations expose the current plan reference with the same optional fields. Async message acceptance still returns a job ID, since no spec exists yet at acceptance.
 
-Generic jobs no longer require planning-only `intent` or `missing_fields`. Job steps retain an optional error summary and add `error_lines: list[str]`; deployment responses also expose error lines for failure feedback. Runtime checks use `{name, passed, detail}` to match the deployment contract. Generated configuration responses include `content` for file previews, and generation results identify the source `spec_id` and `version`.
+Generic jobs no longer require planning-only `intent` or `missing_fields`. Job steps retain an optional error summary and add `error_lines: list[str]`; deployment responses also expose error lines for failure feedback. Runtime checks use `{name, passed, detail, target}` to match the deployment contract; `target` is what a check is about: an NF, the gNB, an IMSI or `imsi/dnn` (null when it applies to the whole network). Generated configuration responses include `content` for file previews, and generation results identify the source `spec_id` and `version`.
 
 ## Unresolved decisions before service integration
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import ThemeToggle from '../ThemeToggle.jsx'
@@ -12,6 +12,7 @@ function AppLayout() {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuButtonRef = useRef(null)
   const chat = useConversations()
   const networks = useNetworks()
   const navigate = useNavigate()
@@ -25,6 +26,9 @@ function AppLayout() {
 
   return (
     <div className={`app${collapsed ? ' app--collapsed' : ''}`}>
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
       <aside className={`sidebar${mobileOpen ? ' sidebar--open' : ''}`}>
         <div className="sidebar-header">
           <img className="logo-badge" src={logo} alt="" width="32" height="32" />
@@ -91,21 +95,22 @@ function AppLayout() {
             <span className="muted">Simulation only</span>
           </div>
 
-          <div className="user-menu">
-            {menuOpen && (
-              <div className="user-dropdown" role="menu">
-                <button type="button" role="menuitem" onClick={() => navigate('/login')}>
-                  <Icon name="logout" size={16} />
-                  Log out
-                </button>
-              </div>
-            )}
+          <div
+            className="user-menu"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && menuOpen) {
+                setMenuOpen(false)
+                menuButtonRef.current.focus()
+              }
+            }}
+          >
             <button
+              ref={menuButtonRef}
               type="button"
               className="user-card"
               onClick={() => setMenuOpen((o) => !o)}
               aria-expanded={menuOpen}
-              aria-haspopup="menu"
+              aria-controls="user-dropdown"
             >
               <span className="avatar">{currentUser.initials}</span>
               <span className="user-info label">
@@ -116,6 +121,14 @@ function AppLayout() {
                 <Icon name="chevronDown" size={16} />
               </span>
             </button>
+            {menuOpen && (
+              <div className="user-dropdown" id="user-dropdown">
+                <button type="button" onClick={() => navigate('/login')}>
+                  <Icon name="logout" size={16} />
+                  Log out
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </aside>
@@ -144,9 +157,9 @@ function AppLayout() {
           <ThemeToggle />
         </header>
 
-        <div className="content">
+        <main className="content" id="main-content" tabIndex={-1}>
           <Outlet context={{ ...chat, networks }} />
-        </div>
+        </main>
       </div>
     </div>
   )

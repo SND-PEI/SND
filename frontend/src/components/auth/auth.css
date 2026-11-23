@@ -99,7 +99,7 @@
   padding: 12px 14px;
   color: var(--text);
   background: var(--input-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -147,6 +147,18 @@
 
 .password-toggle:hover {
   color: var(--text);
+}
+
+.auth-required-note {
+  margin: 0 0 14px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.field-hint {
+  margin: -2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 .field-error {

@@ -1,4 +1,4 @@
-.proposal-view h3 {
+.proposal-title {
   margin: 18px 0 0;
   font-size: 1.15rem;
   font-weight: 600;
@@ -10,7 +10,7 @@
   color: var(--text-muted);
 }
 
-.proposal-view h4 {
+.proposal-section-title {
   margin: 26px 0 10px;
   font-size: 0.85rem;
   font-weight: 600;
@@ -24,9 +24,9 @@
 }
 
 .kv-table div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
   padding: 9px 12px;
 }
 
@@ -35,7 +35,8 @@
 }
 
 .kv-table dt {
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .kv-table dd {
@@ -44,13 +45,21 @@
   text-align: right;
 }
 
+.kv-table .kv-help {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--text-muted);
+}
 
-.proposal-view--accent h3,
-.proposal-view--accent h4 {
+.proposal-view--accent .proposal-title,
+.proposal-view--accent .proposal-section-title {
   color: var(--text-accent);
 }
 
-.proposal-view--accent h3 {
+.proposal-view--accent .proposal-title {
   margin-top: 26px;
   font-size: 1.25rem;
 }
