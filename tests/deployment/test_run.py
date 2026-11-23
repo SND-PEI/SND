@@ -7,7 +7,8 @@ from shared.models.network_spec import NetworkSpec
 from worker.deployment import run
 from worker.deployment.deploy import DeployResult
 
-S1 = NetworkSpec.model_validate(json.loads(Path("shared/examples/scenarios/s1.json").read_text()))
+SCENARIOS = Path(__file__).parents[2] / "shared/examples/scenarios"
+S1 = NetworkSpec.model_validate(json.loads((SCENARIOS / "s1.json").read_text()))
 
 
 def test_run_deployment(monkeypatch):
@@ -48,8 +49,18 @@ def test_run_deployment_deploy_crashes(monkeypatch):
     result = run.run_deployment(S1)
 
     # the VM exists, so its vmid must come back
-    assert (result["status"], result["vmid"], result["ip"]) == ("deploy_failed", 130, "10.255.32.80")
+    assert (result["status"], result["failed_step"], result["vmid"], result["ip"]) == \
+        ("deploy_failed", "Deploy", 130, "10.255.32.80")
     assert result["error_lines"] == ["ansible-playbook not found"]
+
+
+def test_run_deployment_bad_spec_creates_no_vm(monkeypatch):
+    monkeypatch.setattr(run, "create_vm", lambda *a, **kw: pytest.fail("must not create a VM"))
+    spec = S1.model_copy(deep=True)
+    spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))  # we deploy one gNB only
+
+    with pytest.raises(ValueError):
+        run.run_deployment(spec)
 
 
 def test_run_deployment_on_existing_vm(monkeypatch):
