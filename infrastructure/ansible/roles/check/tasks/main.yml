@@ -1,0 +1,32 @@
+# After the network is up: is it working? snd-check compares it with expected.json.
+
+- name: Install snd-check
+  ansible.builtin.copy:
+    src: snd_check.py
+    dest: /usr/local/bin/snd-check
+    mode: "0755"
+
+- name: Copy expected network
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/var/lib/snd/expected.json"
+    dest: /var/lib/snd/expected.json
+    mode: "0644"
+
+# Exit 0 = all passed, 1 = some check failed, anything else = the script itself broke.
+# A failed check is a result, not a deploy error: the playbook only fails if snd-check breaks.
+- name: Check the network
+  ansible.builtin.command: snd-check
+  register: snd_check
+  changed_when: false
+  failed_when: snd_check.rc not in [0, 1]
+
+- name: Check results
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'NETWORK OK' if r.ok else 'NETWORK NOT WORKING' }}:
+      {{ (r.checks | selectattr('passed') | list | length) }}/{{ r.checks | length }} checks passed.
+      {% for c in r.checks | rejectattr('passed') %}
+      FAIL {{ c.name }} {{ c.target or '' }}: {{ c.detail }}
+      {% endfor %}
+  vars:
+    r: "{{ snd_check.stdout | from_json }}"

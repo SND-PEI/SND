@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import Icon from '../Icon.jsx'
+import ThemeToggle from '../ThemeToggle.jsx'
 import logo from '../../assets/logo.png'
 import './auth.css'
 
@@ -8,6 +9,9 @@ function AuthLayout({ heading, subheading, children }) {
   return (
     <main className="auth-page">
       <section className="auth-card">
+        <div className="auth-theme-toggle">
+          <ThemeToggle />
+        </div>
         <header className="auth-header">
           <img className="logo-badge" src={logo} alt="SND logo" width="72" height="72" />
           <h1 className="auth-brand">SND: Self Network Deployer</h1>

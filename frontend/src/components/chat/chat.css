@@ -187,7 +187,7 @@
 .pill-btn--deploy {
   font-weight: 700;
   color: #0f2a1a;
-  background: var(--success);
+  background: var(--success-bg);
 }
 
 .pill-btn--soft {
@@ -469,7 +469,7 @@
 }
 
 .saved-note a {
-  color: #c4b5fd;
+  color: var(--text-accent);
 }
 
 .refine {

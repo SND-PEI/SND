@@ -56,7 +56,7 @@
 
 .proposal-view--accent .proposal-title,
 .proposal-view--accent .proposal-section-title {
-  color: #c4b5fd;
+  color: var(--text-accent);
 }
 
 .proposal-view--accent .proposal-title {

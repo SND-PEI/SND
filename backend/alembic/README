@@ -1,0 +1,48 @@
+SND PostgreSQL migrations
+=========================
+
+Run commands from the repository root after installing requirements.txt.
+Alembic adds both the repository root and backend to sys.path; no PYTHONPATH
+configuration is required. Alembic >= 1.16 is needed for path_separator.
+
+Set DATABASE_URL to the target PostgreSQL database using the
+postgresql+psycopg:// scheme. Keep credentials outside source control.
+
+    alembic upgrade head
+    alembic current
+    alembic check
+
+The initial migration creates the persistence schema. The cyclic foreign key
+from messages to network_spec_versions is created after all tables and removed
+before downgrade. Review generated migrations before applying them.
+
+Offline import/SQL validation (does not connect to PostgreSQL):
+
+    alembic upgrade head --sql
+
+Tests without a database:
+
+    python -m pytest -q
+
+PostgreSQL tests require a disposable database with migrations already applied.
+Set TEST_DATABASE_URL to that database's postgresql+psycopg:// URL, then run:
+
+    python -m pytest -q
+
+The PostgreSQL tests roll back their data. They cover NetworkSpec revision
+validation and plugin repository queries, JSONB persistence and rollback.
+Without TEST_DATABASE_URL, these tests are skipped.
+
+Use alembic downgrade base only on a disposable database: it removes all
+application tables. Migration validation should include upgrade head,
+downgrade base, upgrade head, and alembic check.
+
+Integration status
+------------------
+The Docker environment is implemented separately on feature/docker (#36),
+with merge pending at the time of this change. The database layer was validated
+with Python 3.12 and an isolated postgres:17-alpine container. This is not a
+validation of the complete Docker Compose stack. Endpoint persistence (#37)
+and full Docker/backend integration coverage (#38) remain separate work.
+Database dependencies belong to this database PR; coordinate requirements.txt
+with the Docker PR when merging.

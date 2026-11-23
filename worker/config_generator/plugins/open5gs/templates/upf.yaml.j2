@@ -1,0 +1,31 @@
+logger:
+  file:
+    path: /var/log/open5gs/upf.log
+
+global:
+  max:
+    ue: 1024
+
+upf:
+  pfcp:
+    server:
+      - address: 127.0.0.7
+    client:
+  gtpu:
+    server:
+      - address: 127.0.0.7
+  session:
+{% for d in derived.dnns %}
+    - subnet: {{ d.subnet }}
+      gateway: {{ d.gateway }}
+      dnn: {{ d.name }}
+{% if d.tun != "ogstun" %}
+      dev: {{ d.tun }}
+{% endif %}
+{% endfor %}
+    - subnet: 2001:db8:cafe::/48
+      gateway: 2001:db8:cafe::1
+  metrics:
+    server:
+      - address: 127.0.0.7
+        port: 9090

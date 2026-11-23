@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
+import ThemeToggle from '../ThemeToggle.jsx'
 import logo from '../../assets/logo.png'
 import { currentUser } from '../../data/mock.js'
 import { useConversations } from '../../utils/useConversations.js'
@@ -153,6 +154,7 @@ function AppLayout() {
             <span className="status-dot" />
             Prototype environment
           </span>
+          <ThemeToggle />
         </header>
 
         <main className="content" id="main-content" tabIndex={-1}>

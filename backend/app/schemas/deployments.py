@@ -1,0 +1,36 @@
+from datetime import datetime
+from pydantic import BaseModel, Field
+from shared.models.statuses import DeploymentStatus
+
+
+class CreateDeploymentRequest(BaseModel):
+    spec_id: str
+    version: int
+
+
+class NodeResponse(BaseModel):
+    name: str
+    type: str
+    address: str
+    state: str
+    created_by: str
+
+
+class DeploymentResponse(BaseModel):
+    id: str
+    spec_id: str
+    version: int
+    user_id: str
+    status: DeploymentStatus
+    startedAt: datetime | None
+    stoppedAt: datetime | None
+    nodes: list[NodeResponse]
+    error_lines: list[str] = Field(default_factory=list)
+    # TODO: Specify reservation/resource units and UE connectivity status representation.
+
+
+class DeploymentCheckResponse(BaseModel):
+    name: str
+    passed: bool
+    detail: str
+    target: str | None = None

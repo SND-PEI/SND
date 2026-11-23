@@ -89,7 +89,7 @@
   flex-shrink: 0;
   width: 42px;
   height: 42px;
-  color: #c4b5fd;
+  color: var(--text-accent);
   background: var(--surface-raised);
   border-radius: 10px;
 }
@@ -165,7 +165,7 @@
 }
 
 .impl-status--deploying {
-  color: #c4b5fd;
+  color: var(--text-accent);
 }
 
 .impl-delete {
@@ -248,13 +248,13 @@
   padding: 12px 24px;
   font-weight: 700;
   color: #0f2a1a;
-  background: var(--success);
+  background: var(--success-bg);
   border-color: transparent;
   border-radius: 999px;
 }
 
 .impl-btn--deploy:hover {
-  background: var(--success);
+  background: var(--success-bg);
   filter: brightness(1.08);
 }
 
@@ -279,7 +279,7 @@
   align-items: center;
   gap: 6px;
   font-weight: 500;
-  color: #c4b5fd;
+  color: var(--text-accent);
   text-decoration: none;
 }
 
