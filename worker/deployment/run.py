@@ -13,10 +13,11 @@ CREATE_STEP = "Create VM"
 FIND_STEP = "Find VM"
 
 
-def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | None = None) -> dict:
+def run_deployment(spec, deployment_id, on_step=None, vmid: int | None = None) -> dict:
     """Returns {status, failed_step, checks, error_lines, vmid, ip}; vmid/ip are None if no VM was found or made.
 
-    vmid: deploy again on this existing SND VM (e.g. after a fix) instead of creating one.
+    deployment_id: the Backend's id for this deployment; the VM is named snd-<deployment_id>.
+    vmid: deploy again on this deployment's existing VM (e.g. after a fix) instead of creating one.
     on_step(name, status) as in deploy(), plus a first "Create VM" / "Find VM" step.
     """
     render(spec)  # raises on specs we can't deploy, before a VM exists
@@ -27,9 +28,9 @@ def run_deployment(spec, on_step=None, name: str = "snd-deploy", vmid: int | Non
     step(vm_step, "running")
     try:
         if vmid is not None:
-            ip = vm_ip(vmid)
+            ip = vm_ip(vmid, deployment_id)
         else:
-            vmid, ip = create_vm(name, ssh_key=ssh_key)
+            vmid, ip = create_vm(deployment_id, ssh_key=ssh_key)
     except Exception as e:
         step(vm_step, "failed")
         return {"status": "deploy_failed", "failed_step": vm_step, "checks": [],

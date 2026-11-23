@@ -44,7 +44,7 @@ def test_create_vm(monkeypatch):
 
     # full clone of the template into our pool, then the IP of net0's card (not lo, not ogstun, not IPv6)
     px, node = fake_proxmox()
-    assert proxmox.create_vm("snd-test-1", px, settings=settings()) == (130, "10.255.32.80")
+    assert proxmox.create_vm("test-1", px, settings=settings()) == (130, "10.255.32.80")
     px.nodes.assert_called_with("flux-node5")
     node.qemu.assert_any_call(123)
     node.qemu.return_value.clone.post.assert_called_once_with(
@@ -56,15 +56,15 @@ def test_create_vm(monkeypatch):
     # a failed clone stops here
     px, _ = fake_proxmox(clone_status="permission denied")
     with pytest.raises(RuntimeError, match="permission denied"):
-        proxmox.create_vm("snd-test-1", px, settings=settings())
+        proxmox.create_vm("test-1", px, settings=settings())
 
-    # only names we own
+    # the deployment id must be safe in a VM name
     with pytest.raises(ValueError):
-        proxmox.create_vm("someone-elses-vm", px, settings=settings())
+        proxmox.create_vm("../x", px, settings=settings())
 
     # a bridge override is refused, not silently ignored
     with pytest.raises(ValueError, match="BRIDGE"):
-        proxmox.create_vm("snd-test-1", px, settings=settings(bridge="vmbr0"))
+        proxmox.create_vm("test-1", px, settings=settings(bridge="vmbr0"))
 
 
 def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
@@ -83,7 +83,7 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
     vm.config.put.side_effect = lambda **kw: order.append(next(iter(kw)))
     vm.status.start.post.side_effect = lambda: order.append("start") or "UPID:start"
 
-    proxmox.create_vm("snd-test-1", px, ssh_key=str(key), settings=settings())
+    proxmox.create_vm("test-1", px, ssh_key=str(key), settings=settings())
 
     # existing key kept, ours added, stored URL-encoded, before the first boot
     sent = vm.config.put.call_args.kwargs["sshkeys"]
@@ -95,31 +95,30 @@ def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
 
 def test_delete_vm(monkeypatch):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    ours = {"vmid": 136, "name": "snd-api-test", "pool": "pei-smart-networks", "node": "flux-node5",
+    ours = {"vmid": 136, "name": "snd-d1", "pool": "pei-smart-networks", "node": "flux-node5",
             "status": "running", "template": 0}
 
     # ours and running: stop, then remove with its disks
     px, node = fake_proxmox()
     px.cluster.resources.get.return_value = [ours]
-    proxmox.delete_vm(136, px, settings=settings())
+    proxmox.delete_vm(136, "d1", px, settings=settings())
     node.qemu.return_value.status.stop.post.assert_called_once()
     node.qemu.return_value.delete.assert_called_once_with(purge=1, **{"destroy-unreferenced-disks": 1})
 
-    # never the template, another pool or a name without snd-
-    for other in ({**ours, "vmid": 123, "name": "snd-template", "template": 1},
-                  {**ours, "pool": "another-project"},
-                  {**ours, "name": "someone-elses-vm"}):
+    # our name but the template or another pool: refused
+    for other in ({**ours, "vmid": 123, "template": 1}, {**ours, "pool": "another-project"}):
         px, node = fake_proxmox()
         px.cluster.resources.get.return_value = [other]
         with pytest.raises(PermissionError):
-            proxmox.delete_vm(other["vmid"], px, settings=settings())
+            proxmox.delete_vm(other["vmid"], "d1", px, settings=settings())
         node.qemu.return_value.delete.assert_not_called()
 
-    # already gone: nothing to do
-    px, node = fake_proxmox()
-    px.cluster.resources.get.return_value = []
-    proxmox.delete_vm(136, px, settings=settings())
-    node.qemu.return_value.delete.assert_not_called()
+    # already gone, or the id now belongs to another deployment / project: left alone
+    for now in ([], [{**ours, "name": "snd-d2"}], [{**ours, "name": "someone-elses-vm"}]):
+        px, node = fake_proxmox()
+        px.cluster.resources.get.return_value = now
+        proxmox.delete_vm(136, "d1", px, settings=settings())
+        node.qemu.return_value.delete.assert_not_called()
 
 
 def test_connect(monkeypatch):
@@ -144,38 +143,40 @@ def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
     px, _ = fake_proxmox()
     monkeypatch.setattr(proxmox, "_wait_ip", lambda *a, **kw: (_ for _ in ()).throw(TimeoutError("no IPv4")))
     deleted = []
-    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, *a: deleted.append(vmid))
+    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, dep, *a: deleted.append((vmid, dep)))
 
     with pytest.raises(TimeoutError):
-        proxmox.create_vm("snd-test-1", px, settings=settings())
-    assert deleted == [130]
+        proxmox.create_vm("test-1", px, settings=settings())
+    assert deleted == [(130, "test-1")]
 
 
 def test_vm_ip():
-    ours = {"vmid": 130, "name": "snd-deploy", "pool": "pei-smart-networks", "node": "flux-node5",
+    ours = {"vmid": 130, "name": "snd-d1", "pool": "pei-smart-networks", "node": "flux-node5",
             "status": "running", "template": 0}
     px, _ = fake_proxmox()
 
     px.cluster.resources.get.return_value = [ours]
-    assert proxmox.vm_ip(130, px, settings=settings()) == "10.255.32.80"
+    assert proxmox.vm_ip(130, "d1", px, settings=settings()) == "10.255.32.80"
 
     px.cluster.resources.get.return_value = [{**ours, "pool": "another-project"}]
     with pytest.raises(PermissionError):
-        proxmox.vm_ip(130, px, settings=settings())
+        proxmox.vm_ip(130, "d1", px, settings=settings())
 
     px.cluster.resources.get.return_value = [{**ours, "status": "stopped"}]
     with pytest.raises(RuntimeError, match="not running"):
-        proxmox.vm_ip(130, px, settings=settings())
+        proxmox.vm_ip(130, "d1", px, settings=settings())
 
-    px.cluster.resources.get.return_value = []
-    with pytest.raises(LookupError):
-        proxmox.vm_ip(130, px, settings=settings())
+    # gone, or the id reused by another deployment
+    for now in ([], [{**ours, "name": "snd-d2"}]):
+        px.cluster.resources.get.return_value = now
+        with pytest.raises(LookupError):
+            proxmox.vm_ip(130, "d1", px, settings=settings())
 
 
 def test_create_vm_missing_key_fails_before_clone(tmp_path):
     px, node = fake_proxmox()
     with pytest.raises(FileNotFoundError):
-        proxmox.create_vm("snd-test-1", px, ssh_key=str(tmp_path / "no_key"), settings=settings())
+        proxmox.create_vm("test-1", px, ssh_key=str(tmp_path / "no_key"), settings=settings())
     node.qemu.return_value.clone.post.assert_not_called()
 
 
