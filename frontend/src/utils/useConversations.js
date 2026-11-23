@@ -84,13 +84,34 @@ export function useConversations() {
     if (!id) {
       const conversation = await createConversation()
       id = conversation.id
+
+      setConversations((cs) => [
+        { id,
+          source: 'backend',
+          title: conversation.title || makeTitle(text),
+          messages: [],
+          updatedAt: Date.now(), 
+        },
+        ...cs,
+      ])
     }
 
-    const result = await sendMessage(id, text)
+    try {
+      const result = await sendMessage(id, text)
 
-    return {
-      conversationId: id,
-      jobId: result.job_id,
+      addMessage(id, {
+        id: createId(),
+        role: 'user',
+        text,
+      })
+
+      return {
+        conversationId: id,
+        jobId: result.jobId,
+      }
+    } catch (error) {
+      error.conversationId = id
+      throw error
     }
   }
 

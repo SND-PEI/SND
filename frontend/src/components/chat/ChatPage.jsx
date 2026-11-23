@@ -39,9 +39,15 @@ function ChatPage() {
     useOutletContext()
   const navigate = useNavigate()
   const bottomRef = useRef(null)
+  const pendingBackendId = useRef(null)
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
+
+  useEffect(() => {
+    pendingBackendId.current = null
+    setSendError('')
+  }, [id])
 
   const conversation = conversations.find((c) => c.id === id)
   const messages = conversation?.messages ?? []
@@ -77,13 +83,27 @@ function ChatPage() {
       return true
     }
 
+    if (id && conversation?.source !== 'backend') {
+      setSendError('This is a simulated conversation. Start a New Chat to use the backend.')
+      return false
+    }
+
     setSending(true)
     setSendError('')
 
     try {
-      await sendToBackend(null, text)
+      const conversationId = id ?? pendingBackendId.current
+      const result = await sendToBackend(conversationId, text)
+
+      pendingBackendId.current = conversationId
+
+      if (!id) navigate(`/chat/${result.conversationId}`)
+
       return true
     } catch (error) {
+      if (error.conversationId) {
+        pendingBackendId.current = error.conversationId
+      }
       setSendError(error.status == 501 ? 'The conversations API is not implemented yet (HTTP 501).' : 'Failed to send message. Please try again.')
       return false
     } finally {
