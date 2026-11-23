@@ -1,6 +1,8 @@
 """Turns a spec into config files: {path on the VM: contents}."""
 
 import json
+import re
+from ipaddress import IPv4Network
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -16,6 +18,13 @@ UERANSIM = "ueransim/templates"
 SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 # What snd-check compares the running network against.
 EXPECTED = "/var/lib/snd/expected.json"
+
+# UE group ids and DNN names end up in file names, unit names (snd-ue@<id>), namespaces and YAML:
+# no spaces, slashes or dots, and no leading dash (`dnn: -` is a YAML list, not a name).
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+# Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
+MAX_UES = 1024
 
 # 5G core programs that must be running (open5gs-<name>d).
 CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
@@ -88,11 +97,27 @@ def _expected(spec, derived) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
-def render(spec) -> dict[str, str]:
+def _check(spec) -> None:
+    """Raises ValueError for specs we can't deploy, before any file (or VM) exists."""
     # MVP: one gNB.
     if len(spec.gnbs) > 1:
         raise ValueError("Only one gNB is supported for now")
+    for kind, name in [("UE group id", g.id) for g in spec.ue_groups] + [("DNN name", d.name) for d in spec.dnns]:
+        if not NAME.fullmatch(name):
+            raise ValueError(f"{kind} {name!r}: use lowercase letters, digits and dashes, starting with a letter or digit")
+    # Before derive(): a huge count would build that many subscribers in memory.
+    total = sum(g.count for g in spec.ue_groups)
+    if total > MAX_UES:
+        raise ValueError(f"{total} UEs: at most {MAX_UES} are supported")
+    for d in spec.dnns:
+        ues = sum(g.count for g in spec.ue_groups if d.name in g.dnn_names)
+        room = IPv4Network(d.subnet).num_addresses - 3  # minus network, gateway (.1) and broadcast
+        if ues > room:
+            raise ValueError(f"DNN {d.name}: {ues} UEs but {d.subnet} has room for {room}")
 
+
+def render(spec) -> dict[str, str]:
+    _check(spec)
     derived = derive(spec)
     slices = {s.id: s for s in spec.slices}
     context = {
