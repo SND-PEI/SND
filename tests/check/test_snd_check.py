@@ -1,3 +1,4 @@
+import json
 import importlib.util
 from pathlib import Path
 
@@ -38,46 +39,54 @@ def test_nat_subnets_from_nft():
     assert snd_check.nat_subnets("") == set()
 
 
-def test_pings_run_at_the_same_time(monkeypatch):
-    # Two UEs (one internet session, one ims session without NAT), everything else up.
-    ues = [
-        {"imsi": "001010000000001", "group": "phones", "sst": 1, "sd": None,
-         "dnns": [{"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}]},
-        {"imsi": "001010000000002", "group": "voice", "sst": 1, "sd": None,
-         "dnns": [{"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}]},
-    ]
-    expected = {"nfs": [], "gnbs": ["gnb1"], "ues": ues}
+def test_check(monkeypatch):
+    # phones: 2 UEs (log lines tagged with the IMSI), the second got an IP outside its pool.
+    # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
+    # MongoDB has one subscriber too many.
+    internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
+    ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}
+    ues = [{"imsi": imsi, "group": group, "sst": 1, "sd": None, "dnns": [dnn]} for imsi, group, dnn in [
+        ("001010000000001", "phones", internet), ("001010000000002", "phones", internet),
+        ("001010000000003", "voice", ims)]]
+    ips = {"001010000000001": "192.168.100.2", "001010000000002": "10.45.0.2", "001010000000003": "192.168.101.2"}
+    logs = {
+        "snd-gnb": "NG Setup procedure is successful",
+        "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
+                         "[001010000000002|nas] Initial Registration is successful",
+        "snd-ue@voice": "[nas] Initial Registration is successful",
+    }
     events = []
 
-    class FakePing:
+    class FakePing:  # every ping gets replies
         def __init__(self, ns, host):
-            self.ns, self.host = ns, host
             events.append("start")
 
         def wait(self):
             events.append("wait")
-            reachable = self.host != "8.8.8.8" or "internet" in self.ns  # only the NAT DNN reaches the internet
-            return 0 if reachable else 1
+            return 0
 
     def run(*cmd):
         if cmd[:3] == ("ip", "netns", "list"):
-            return 0, "ueransim-001010000000001-internet-psi1\nueransim-001010000000002-ims-psi1\n"
+            return 0, "\n".join(f"ueransim-{ue['imsi']}-{ue['dnns'][0]['name']}-psi1" for ue in ues)
         if "addr" in cmd:
-            ip = "192.168.100.2" if "internet" in cmd[3] else "192.168.101.2"
-            return 0, f"5: uesimtun0    inet {ip}/24 scope global uesimtun0"
+            return 0, f"5: uesimtun0    inet {ips[cmd[3].split('-')[1]]}/24 scope global uesimtun0"
         if cmd[0] == "mongosh":
-            return 0, '["001010000000001", "001010000000002"]'
+            return 0, json.dumps([*ips, "001010000000099"])
         return 0, ""
 
     monkeypatch.setattr(snd_check, "start_ping", FakePing)
     monkeypatch.setattr(snd_check, "run", run)
-    monkeypatch.setattr(snd_check, "journal", lambda unit, since=None:
-                        "NG Setup procedure is successful\n[nas] Initial Registration is successful")
+    monkeypatch.setattr(snd_check, "journal", lambda unit, since=None: logs.get(unit, ""))
     monkeypatch.setattr(snd_check, "started_at", lambda unit: None)
 
-    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check(expected, timeout=1)}
+    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, timeout=1)}
 
-    # every ping started before the first one is waited for
-    assert events == ["start"] * 3 + ["wait"] * 3
+    assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
+    assert results[("gnb_connected", "gnb1")] is True
+    assert all(results[("ue_registered", imsi)] for imsi in ips)  # tagged and untagged lines
+    assert results[("pdu_session", "001010000000001/internet")] is True
+    assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
-    assert results[("isolated", "001010000000002/ims")] is True  # gateway answers, internet does not
+    assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
+    # all pings start before the first one is waited for (one by one would time out get_checks)
+    assert events == ["start"] * 4 + ["wait"] * 4

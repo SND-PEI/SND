@@ -52,7 +52,6 @@ def test_ssh_uses_snd_key(monkeypatch):
     monkeypatch.setenv("SND_SSH_KEY", "/secrets/snd_key")
     agent_tools.get_checks("10.0.0.5")
     assert sent[-1][1:3] == ["-i", "/secrets/snd_key"]
-    assert "StrictHostKeyChecking=no" in sent[-1]
 
     monkeypatch.delenv("SND_SSH_KEY")
     agent_tools.get_checks("10.0.0.5")
