@@ -1,4 +1,4 @@
-const API_BASE_URL = ''
+const API_BASE_URL = '/api'
 
 export async function apiRequest(path, options = {}) {
     const { method = 'GET', body, headers = {}, ...rest } = options
