@@ -1,7 +1,9 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from worker.deployment import deploy as deploy_module
 from worker.deployment.deploy import CHECK_TASK, _inventory, _result, _step
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
@@ -100,3 +102,13 @@ def test_ignored_error_is_not_a_failed_step():
 
 def test_other_events_are_not_steps():
     assert _step({"event": "playbook_on_stats", "event_data": {}}) is None
+
+
+def test_timeout_is_deploy_failed(monkeypatch):
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module.ansible_runner, "run",
+                        lambda **kw: SimpleNamespace(status="timeout", events=[]))
+
+    result = deploy_module.deploy(None, ONE_VM)
+
+    assert (result.status, result.error_lines) == ("deploy_failed", ["deploy timed out after 900 s"])

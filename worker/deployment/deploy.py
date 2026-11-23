@@ -19,6 +19,7 @@ CHECK_TASK = "Check the network"
 # Same user and Python as the VM template.
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
+DEPLOY_TIMEOUT = 900  # seconds; S1-S4 take ~1 min
 # Same values as the Backend's job step statuses.
 STEP_STATUS = {
     "playbook_on_task_start": "running",
@@ -120,5 +121,8 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
             extravars={"files_dir": str(tmp / "files")},
             quiet=True,
             event_handler=handler,
+            timeout=DEPLOY_TIMEOUT,
         )
+        if run.status == "timeout":
+            return DeployResult("deploy_failed", error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
         return _result(run.events)
