@@ -17,6 +17,7 @@ import './chat.css'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
+const USE_BACKEND = import.meta.env.VITE_CHAT_BACKEND === 'true'
 const actions = [
   { decision: 'deploy', label: 'Deploy', variant: 'deploy' },
   { decision: 'configs', label: 'Configs only', variant: 'soft' },
@@ -34,10 +35,13 @@ const decisionMessages = {
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, pending, send, decide, refine, deploy, markSaved, networks } =
+  const { conversations, pending, send, sendToBackend, decide, refine, deploy, markSaved, networks } =
     useOutletContext()
   const navigate = useNavigate()
   const bottomRef = useRef(null)
+
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
 
   const conversation = conversations.find((c) => c.id === id)
   const messages = conversation?.messages ?? []
@@ -66,9 +70,25 @@ function ChatPage() {
     markSaved(id, message.id, networkId)
   }
 
-  function handleSend(text) {
-    const conversationId = send(id ?? null, text)
-    if (!id) navigate(`/chat/${conversationId}`)
+  async function handleSend(text) {
+    if (!USE_BACKEND) {
+      const conversationId = send(id ?? null, text)
+      if (!id) navigate(`/chat/${conversationId}`)
+      return true
+    }
+
+    setSending(true)
+    setSendError('')
+
+    try {
+      await sendToBackend(null, text)
+      return true
+    } catch (error) {
+      setSendError(error.status == 501 ? 'The conversations API is not implemented yet (HTTP 501).' : 'Failed to send message. Please try again.')
+      return false
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -97,7 +117,8 @@ function ChatPage() {
               <li key={s}>{s}</li>
             ))}
           </ol>
-          <Composer onSend={handleSend} disabled={false} />
+          <Composer onSend={handleSend} disabled={sending} />
+          {sendError && <p role="alert">{sendError}</p>}
           <Footnote />
         </section>
       ) : (
@@ -149,7 +170,8 @@ function ChatPage() {
             </div>
           </div>
           <div className="chat-dock">
-            <Composer onSend={handleSend} disabled={replying} />
+            <Composer onSend={handleSend} disabled={replying || sending} />
+            {sendError && <p role="alert">{sendError}</p>}
             <Footnote />
           </div>
         </>
@@ -386,12 +408,15 @@ function Composer({ onSend, disabled }) {
   const textareaRef = useRef(null)
   const canSend = text.trim() && !disabled
 
-  function submit(e) {
+  async function submit(e) {
     e.preventDefault()
     if (!canSend) return
-    onSend(text.trim())
+    const success = await onSend(text.trim())
+    if (success == false) return
     setText('')
-    textareaRef.current.style.height = ''
+    if (textareaRef.current) {
+      textareaRef.current.style.height = ''
+    }
   }
 
   function handleChange(e) {

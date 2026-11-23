@@ -7,6 +7,7 @@ import {
   mockRefinedProposals,
 } from '../data/mock.js'
 import { createId, loadJSON, saveJSON } from './storage.js'
+import { createConversation, sendMessage } from '../api/conversations.js'
 
 const STORAGE_KEY = 'snd.conversations'
 const REPLY_DELAY_MS = 1200
@@ -78,6 +79,21 @@ export function useConversations() {
     return id
   }
 
+  async function sendToBackend(conversationId, text) {
+    let id = conversationId
+    if (!id) {
+      const conversation = await createConversation()
+      id = conversation.id
+    }
+
+    const result = await sendMessage(id, text)
+
+    return {
+      conversationId: id,
+      jobId: result.job_id,
+    }
+  }
+
   function decide(conversationId, messageId, decision) {
     updateConversation(conversationId, (c) => ({
       messages: c.messages.map((m) => (m.id === messageId ? { ...m, decision } : m)),
@@ -121,5 +137,5 @@ export function useConversations() {
 
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
-  return { conversations: sorted, pending, send, decide, refine, deploy, markSaved }
+  return { conversations: sorted, pending, send, sendToBackend, decide, refine, deploy, markSaved }
 }
