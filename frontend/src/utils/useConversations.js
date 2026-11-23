@@ -140,6 +140,8 @@ export function useConversations() {
           id: message.id,
           role: 'assistant',
           text: message.text,
+          specId: message.spec_id ?? null,
+          specVersion: message.spec_version ?? null,
         }))
 
       if (newMessages.length === 0) {

@@ -16,6 +16,7 @@ import {
 import './chat.css'
 import { useJobStatus } from '../../hooks/useJobStatus.js'
 import { getMessages } from '../../api/conversations.js'
+import { getNetworkSpecVersion } from '../../api/networkSpecs.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
@@ -35,6 +36,52 @@ const decisionMessages = {
   cancel: 'Proposal cancelled.',
 }
 
+function networkSpecToProposal(response) {
+  const spec = response.spec
+
+  const totalUEs = spec.ue_groups.reduce((total, group) => total + group.count, 0)
+
+  return {
+    title: spec.name,
+    summary: `Proposed 5G network configuration (revision ${spec.revision}).`,
+    sections: [
+      {
+        title: 'Network overview',
+        rows: [
+          ['Core Network', spec.core.profile],
+          ['RAN Simulator', [...new Set(spec.gnbs.map((g) => g.implementation))].join(', ')],
+          ['gNBs', String(spec.gnbs.length)],
+          ['User equipment (UEs)', String(totalUEs)],
+          ['Virtual machines', String(spec.virtual_machines.length)],
+        ],
+      },
+      {
+        title: 'Proposed network parameters',
+        rows: [
+          ['MCC', spec.plmn.mcc],
+          ['MNC', spec.plmn.mnc],
+          ['TAC', String(spec.tac)],
+          ...spec.slices.map((slice) => [
+            `Slice: ${slice.name}`,
+            `SST ${slice.sst}${slice.sd ? `, SD ${slice.sd}` : ''}`
+          ]),
+          ...spec.dnns.map((dnn) => [
+            `DNN: ${dnn.name}`,
+            `${dnn.subnet} (NAT ${dnn.nat ? 'enabled' : 'disabled'})`,
+          ]),
+        ],
+      },
+      {
+        title: 'Virtual machine resources',
+        rows: spec.virtual_machines.map((vm) => [
+          vm.name,
+          `${vm.vcpu_count} vCPU, ${vm.memory_mb} MB RAM, ${vm.disk_gb} GB disk`
+        ])
+      }
+    ]
+  }
+}
+
 function ChatPage() {
   const { id } = useParams()
   const { conversations, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved, networks } =
@@ -48,6 +95,7 @@ function ChatPage() {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [activeJob, setActiveJob] = useState(null)
+  const [networkSpecs, setNetworkSpecs] = useState({})
 
   const activeJobId = activeJob && activeJob.conversationId === id ? activeJob.jobId : null
 
@@ -69,6 +117,22 @@ function ChatPage() {
         const result = await getMessages(id)
 
         addBackendMessages(id, result)
+
+        for (const message of result) {
+          if (
+            message.role === 'assistant' && message.spec_id && message.spec_version != null
+          ) {
+            const networkSpec = await getNetworkSpecVersion(
+              message.spec_id,
+              message.spec_version,
+            )
+
+            setNetworkSpecs((current) => ({
+              ...current,
+              [message.id]: networkSpec
+            }))
+          }
+        }
       } catch (error) {
         console.error('Failed to fetch messages:', error)
       }
@@ -193,7 +257,16 @@ function ChatPage() {
                 ) : (
                   <AssistantMessage key={m.id} simulated={conversation?.source !== 'backend'}>
                     {m.role === 'assistant' && typeof m.text === 'string' ? (
-                      <p>{m.text}</p>
+                      networkSpecs[m.id] ? (
+                        <article className="proposal">
+                          <ProposalView
+                            proposal={networkSpecToProposal(networkSpecs[m.id])}
+                            level={2}
+                          />
+                        </article>
+                      ) : (
+                        <p>{m.text}</p>
+                      )
                     ) : m.deployment ? (
                       <Deployment
                         deployment={m.deployment}
