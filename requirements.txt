@@ -18,3 +18,7 @@ jinja2>=3,<4
 ansible-runner>=2.4,<3
 # ansible-runner runs ansible-playbook but does not install it. <2.25: install.yml uses apt_repository (removed there).
 ansible-core>=2.21,<2.25
+
+# Proxmox client
+proxmoxer>=2.2,<3
+requests>=2.31,<3
