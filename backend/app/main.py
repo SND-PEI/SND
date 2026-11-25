@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.api import (
     auth, conversations, network_specs, configurations, deployments,
@@ -24,3 +26,13 @@ app.include_router(saved_networks.router)
 app.include_router(diagnoses.router)
 app.include_router(admin.router)
 app.include_router(users.router)
+
+
+@app.exception_handler(IntegrityError)
+async def integrity_error(request, exc):
+    return JSONResponse(status_code=409, content={"detail": "Operation conflicts with existing data"})
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request, exc):
+    return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
