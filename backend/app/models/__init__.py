@@ -9,3 +9,4 @@ from app.models.resource import Host, Reservation
 from app.models.plugin import Plugin
 from app.models.diagnosis import Diagnosis, DiagnosisEvidence, FixProposal
 from app.models.knowledge import KnowledgeDocument
+from app.models.auth_session import AuthSession
