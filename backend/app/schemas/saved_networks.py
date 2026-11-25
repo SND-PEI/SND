@@ -1,27 +1,25 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.schemas.configurations import GeneratedConfigResponse
 
 
 class SaveNetworkRequest(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=255, pattern=r"\S")
     spec_id: str
-    version: int
-    # TODO: Resolve original request and associated configs from the spec (FR29).
+    version: int = Field(gt=0)
 
 
 class UpdateSavedNetworkRequest(BaseModel):
     """Editable metadata only; NetworkSpec refinement uses conversations."""
 
-    name: str | None = None
-    # TODO: Define explicit-null semantics before integrating partial updates.
+    name: str | None = Field(default=None, min_length=1, max_length=255, pattern=r"\S")
 
 
 class SavedNetworkResponse(BaseModel):
     id: str
-    name: str
+    name: str = Field(min_length=1, max_length=255, pattern=r"\S")
     savedAt: datetime
     spec_id: str
-    version: int
+    version: int = Field(gt=0)
     user_request: str
     configurations: list[GeneratedConfigResponse]
