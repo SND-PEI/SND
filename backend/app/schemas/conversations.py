@@ -1,10 +1,10 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.schemas.jobs import JobAcceptedResponse
 
 
 class CreateMessageRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, pattern=r"\S")
 
 
 class ConversationResponse(BaseModel):
@@ -22,7 +22,7 @@ class MessageResponse(BaseModel):
     spec_id: str | None = None
     spec_version: int | None = None
     sender: str
-    text: str
+    text: str = Field(min_length=1, pattern=r"\S")
     sentAt: datetime
 
 
