@@ -25,7 +25,7 @@ def test_run_deployment(monkeypatch):
     assert calls == [({"core": "10.255.32.80", "gnb": "10.255.32.80", "ue": "10.255.32.80"}, "/secrets/snd_key")]
     assert result == {"status": "not_working", "failed_step": None, "checks": [{"name": "ping"}],
                       "error_lines": [], "vmid": 130, "ip": "10.255.32.80"}
-    assert steps == [("Create VM", "running"), ("Create VM", "succeeded")]
+    assert steps == [("validate", "running"), ("validate", "succeeded"), ("vms", "running"), ("vms", "succeeded")]
 
 
 def test_run_deployment_vm_not_created(monkeypatch):
@@ -58,7 +58,7 @@ def test_run_deployment_on_step_crashes(monkeypatch):
     monkeypatch.setattr(run, "create_vm", lambda name, ssh_key: (130, "10.255.32.80"))
 
     def broken_step(name, status):
-        if status == "succeeded":
+        if (name, status) == ("vms", "succeeded"):  # the VM exists by then
             raise RuntimeError("database down")
 
     result = run.run_deployment(S1, on_step=broken_step)
@@ -70,8 +70,10 @@ def test_run_deployment_bad_spec_creates_no_vm(monkeypatch):
     spec = S1.model_copy(deep=True)
     spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))  # we deploy one gNB only
 
+    steps = []
     with pytest.raises(ValueError):
-        run.run_deployment(spec)
+        run.run_deployment(spec, on_step=lambda *s: steps.append(s))
+    assert steps == [("validate", "running"), ("validate", "failed")]
 
 
 def test_run_deployment_on_existing_vm(monkeypatch):

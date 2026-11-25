@@ -19,14 +19,9 @@ CHECK_TASK = "Check the network"
 # Same user and Python as the VM template.
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
-# Same values as the Backend's job step statuses.
-STEP_STATUS = {
-    "playbook_on_task_start": "running",
-    "runner_on_ok": "succeeded",
-    "runner_on_skipped": "succeeded",
-    "runner_on_failed": "failed",
-    "runner_on_unreachable": "failed",
-}
+# Each play of site.yml is one phase the app shows (the app picks the text).
+PHASES = {"Core": "core", "gNB": "gnb", "UEs": "ues", "Checks": "checks"}
+FAILED_EVENTS = ("runner_on_failed", "runner_on_unreachable")
 
 
 @dataclass
@@ -69,7 +64,7 @@ def _result(events) -> DeployResult:
         data = e.get("event_data", {})
         task = data.get("task")
         res = data.get("res", {})
-        if e["event"] in ("runner_on_failed", "runner_on_unreachable") and not data.get("ignore_errors"):
+        if e["event"] in FAILED_EVENTS and not data.get("ignore_errors"):
             return DeployResult("deploy_failed", failed_step=task, error_lines=_error_lines(res))
         if e["event"] == "runner_on_ok" and task == CHECK_TASK:
             report = json.loads(res["stdout"])
@@ -82,27 +77,42 @@ def _result(events) -> DeployResult:
     )
 
 
-def _step(event) -> tuple[str, str] | None:
-    """One playbook event -> (task name, status), or None if it is not a step change."""
-    status = STEP_STATUS.get(event.get("event"))
-    data = event.get("event_data", {})
-    if status is None or not data.get("task"):
-        return None
-    # An ignored error does not stop the deploy.
-    if status == "failed" and data.get("ignore_errors"):
-        status = "succeeded"
-    return data["task"], status
+class _Phases:
+    """Groups the playbook's tasks into phases: on_step(phase, status) only when a phase
+    starts (running), ends (succeeded) or breaks (failed)."""
+
+    def __init__(self, on_step):
+        self.on_step = on_step
+        self.current = None
+        self.failed = False
+
+    def event(self, e):
+        if self.failed:  # nothing runs after a broken step
+            return
+        data = e.get("event_data", {})
+        if e.get("event") == "playbook_on_play_start":
+            self.end("succeeded")
+            self.current = PHASES.get(data.get("play"))
+            if self.current:
+                self.on_step(self.current, "running")
+        elif e.get("event") in FAILED_EVENTS and not data.get("ignore_errors"):
+            self.end("failed")
+
+    def end(self, status):
+        if self.current:
+            self.on_step(self.current, status)
+        self.current = None
+        self.failed = status == "failed"
 
 
 def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None) -> DeployResult:
     """hosts = VM address per role, e.g. the same IP three times on one VM.
-    on_step(name, status) is called as each Ansible task starts and ends.
+    on_step(phase, status) as each phase (core, gnb, ues, checks) starts, ends or fails.
     ssh_key = path to SND's private key (the worker's); without it ssh uses its default key."""
+    phases = _Phases(on_step or (lambda *_: None))
 
     def handler(event):
-        step = _step(event)
-        if on_step and step:
-            on_step(*step)
+        phases.event(event)
         return True  # keep the event for _result
 
     inventory = _inventory(hosts, ssh_key)
@@ -121,4 +131,7 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
             quiet=True,
             event_handler=handler,
         )
-        return _result(run.events)
+        result = _result(run.events)
+        # Closes the last phase; also when the run stopped early (timeout).
+        phases.end("failed" if result.status == "deploy_failed" else "succeeded")
+        return result

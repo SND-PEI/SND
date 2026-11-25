@@ -2,7 +2,9 @@ import json
 
 import pytest
 
-from worker.deployment.deploy import CHECK_TASK, _inventory, _result, _step
+import yaml
+
+from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _inventory, _Phases, _result
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
 
@@ -83,20 +85,40 @@ def test_unreachable_vm_is_deploy_failed():
     assert result.failed_step == "Gathering Facts"
 
 
-def test_steps_from_events():
-    start = {"event": "playbook_on_task_start", "event_data": {"task": "Copy configs"}}
-    failed = {"event": "runner_on_failed", "event_data": {"task": "Restart gNB and wait for NG Setup"}}
-
-    assert _step(start) == ("Copy configs", "running")
-    assert _step(ok_event("Copy configs")) == ("Copy configs", "succeeded")
-    assert _step(failed) == ("Restart gNB and wait for NG Setup", "failed")
+def play(name):
+    return {"event": "playbook_on_play_start", "event_data": {"play": name}}
 
 
-def test_ignored_error_is_not_a_failed_step():
-    ignored = {"event": "runner_on_failed", "event_data": {"task": "Stop old UEs", "ignore_errors": True}}
-
-    assert _step(ignored) == ("Stop old UEs", "succeeded")
+def failed(task, ignored=False):
+    return {"event": "runner_on_failed", "event_data": {"task": task, "ignore_errors": ignored}}
 
 
-def test_other_events_are_not_steps():
-    assert _step({"event": "playbook_on_stats", "event_data": {}}) is None
+def phases_from(events, end="succeeded"):
+    steps = []
+    phases = _Phases(lambda *s: steps.append(s))
+    for e in events:
+        phases.event(e)
+    phases.end(end)
+    return steps
+
+
+def test_tasks_grouped_into_phases():
+    events = [play("Core"), ok_event("Copy configs"), failed("Stop old UEs", ignored=True), ok_event("Restart NFs"),
+              play("gNB"), ok_event("Copy gNB config")]
+
+    assert phases_from(events) == [("core", "running"), ("core", "succeeded"),
+                                   ("gnb", "running"), ("gnb", "succeeded")]
+
+
+def test_broken_task_fails_its_phase_and_stops():
+    events = [play("Core"), ok_event("Copy configs"), play("gNB"), failed("Restart gNB and wait for NG Setup"),
+              play("UEs")]
+
+    assert phases_from(events, end="failed") == [("core", "running"), ("core", "succeeded"),
+                                                 ("gnb", "running"), ("gnb", "failed")]
+
+
+def test_every_play_has_a_phase():
+    plays = yaml.safe_load((ANSIBLE_DIR / "site.yml").read_text())
+
+    assert [p["name"] for p in plays] == list(PHASES)
