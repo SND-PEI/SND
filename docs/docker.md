@@ -49,7 +49,7 @@ Não foi alterada a lógica do frontend nem os endpoints.
 
 - Backend: `python:3.12-slim-bookworm`, utilizador sem privilégios, `/app` como
   WORKDIR e `PYTHONPATH=/app/backend:/app`, para imports `app.*` e `shared.*`.
-- O build parte da raiz e inclui backend, shared, requirements.txt e alembic.ini
+- O build parte da raiz e inclui backend, shared, worker/config_generator (código e templates), requirements.txt e alembic.ini
   quando existir. `.dockerignore` usa uma lista positiva e exclui ambientes,
   caches, `.env`, chaves e outros segredos. Não são passados segredos como build args.
 - PostgreSQL: `postgres:17-alpine`; volume nomeado `snd-local_postgres_data`.
