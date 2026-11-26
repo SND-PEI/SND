@@ -31,8 +31,17 @@ class VirtualMachineSpec(ContractModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1)]
     vcpu_count: PositiveInteger
-    memory_mb: PositiveInteger
-    disk_gb: PositiveInteger
+    memory_mb: PositiveInteger = Field(description="Planned RAM in decimal MB (1 MB = 1,000,000 bytes), not MiB.")
+    disk_gb: PositiveInteger = Field(description="Planned disk in decimal GB (1 GB = 1,000,000,000 bytes), not GiB.")
+
+    @property
+    def memory_bytes(self) -> int:
+        """Normalização para comparar com observações da infraestrutura."""
+        return self.memory_mb * 1_000_000
+
+    @property
+    def disk_bytes(self) -> int:
+        return self.disk_gb * 1_000_000_000
 
 
 class CoreSpec(ContractModel):

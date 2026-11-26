@@ -214,11 +214,13 @@
           "type": "integer"
         },
         "memory_mb": {
+          "description": "Planned RAM in decimal MB (1 MB = 1,000,000 bytes), not MiB.",
           "exclusiveMinimum": 0,
           "title": "Memory Mb",
           "type": "integer"
         },
         "disk_gb": {
+          "description": "Planned disk in decimal GB (1 GB = 1,000,000,000 bytes), not GiB.",
           "exclusiveMinimum": 0,
           "title": "Disk Gb",
           "type": "integer"

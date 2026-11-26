@@ -141,3 +141,13 @@ exclusão do TAC/SD reservado e os limites privados/prefixo das subnets não
 são exportados automaticamente. Um consumidor
 deve respeitar também as limitações descritas em
 [shared/schemas/README.md](../schemas/README.md).
+
+### Unidades dos tamanhos de VM
+
+`memory_mb` significa MB decimais (1 MB = 1 000 000 bytes) e `disk_gb` significa GB
+ decimais (1 GB = 1 000 000 000 bytes). Os nomes e valores existentes mantêm-se.
+As propriedades Python `memory_bytes` e `disk_bytes` normalizam estes valores sem
+acrescentar campos ao JSON. Para comparar com Proxmox, converta MiB por `2**20`
+e GiB por `2**30` para bytes. Exemplo: 4096 MB = 3906.25 MiB, não 4096 MiB.
+Um futuro adaptador de deployment deve converter para a unidade exigida pelo seu
+endpoint e definir arredondamento para cima quando só aceitar valores inteiros.
