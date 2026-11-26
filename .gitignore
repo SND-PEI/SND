@@ -8,3 +8,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Índice RAG gerado localmente.
+worker/rag/.rag_index.json
+worker/rag/.rag-*.tmp
+
+# Respostas inválidas do Planner: diagnóstico local opt-in.
+.planner-debug/
