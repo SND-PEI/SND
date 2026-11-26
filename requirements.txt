@@ -25,3 +25,6 @@ requests>=2.31,<3
 
 # Password hashing
 argon2-cffi>=23.1,<26
+
+# Shared with the Planner/Proxmox environment setup (PR #86).
+python-dotenv>=1,<2
