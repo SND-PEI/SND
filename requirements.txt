@@ -10,3 +10,6 @@ httpx>=0.27,<1
 sqlalchemy[asyncio]>=2.0,<3.0
 psycopg[binary]>=3.2,<4.0
 alembic>=1.16,<2.0
+
+# Load local environment for the manual Proxmox query.
+python-dotenv>=1,<2
