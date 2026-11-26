@@ -37,12 +37,21 @@ Normal tests:
 pytest -q
 ```
 
-PostgreSQL tests require a **disposable, migrated database**. The endpoint test fixture truncates its user data; never point this variable at a shared or production database.
+PostgreSQL tests require a **disposable, migrated database**. The endpoint fixture only resets databases named `test_*` or `*_test`, requires explicit reset opt-in and checks the connected database name before truncating user data. Never use a shared database.
 
 ```sh
-export TEST_DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DISPOSABLE_DATABASE'
+export SND_ALLOW_TEST_DATABASE_RESET=1
+export TEST_DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/snd_test'
 DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head
 pytest -q
 ```
 
 These tests cover API round trips, authentication/revocation, ownership, rollback, revision immutability, exact-version approval, generation failures and stored ZIP downloads. Unit and OpenAPI tests run without PostgreSQL.
+
+## Planner integration handoff
+
+The message endpoint already stores the user message and its planning job. PR #86's `PlannerConversation.run()` currently calls `append_turn()` for both request and response: do not call it unchanged from this endpoint, or the request will be duplicated.
+
+The future job handler must load history before the triggering message, pass that message once to the Planner, store only the new assistant reply, and insert each generated plan using `add_version(..., produced_by_job_id=job.id)`. Keep the reply's `spec_id`/`spec_version` association and commit the result with the job status. Actual Planner execution remains separate from this PR.
+
+Requirements retain the API, database, renderer, deployment and Argon2 dependencies and explicitly include PR #86's `python-dotenv` addition.
