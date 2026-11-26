@@ -1,6 +1,6 @@
 """API workflows against a migrated disposable PostgreSQL database.
 
-TEST_DATABASE_URL must point to a disposable database: each test truncates its data.
+TEST_DATABASE_URL must name a disposable test database; explicit reset opt-in is required.
 """
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -13,10 +13,11 @@ import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
+from backend.tests.database_safety import reset_test_database
 from app.main import app
 from app.models.auth_session import AuthSession
 from app.models.user import User
@@ -32,11 +33,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 
 @pytest.fixture
 def api(monkeypatch):
-    engine = create_engine(URL)
-    with engine.begin() as conn:
-        # Only the explicitly supplied test database is ever touched.
-        conn.execute(text("TRUNCATE users CASCADE"))
-    engine.dispose()
+    reset_test_database(URL)
     async_engine = create_async_engine(URL, poolclass=NullPool)
     factory = async_sessionmaker(async_engine, expire_on_commit=False)
     monkeypatch.setattr("app.db.session.session_factory", lambda: factory)
