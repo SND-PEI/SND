@@ -11,20 +11,30 @@ Instalar as dependências da raiz: `python -m pip install -r requirements.txt`.
 Acrescentar ao `.env` local, sem apagar outras variáveis:
 
 ```dotenv
-PVE_URL=https://flux-node1.av.it.pt:8006
-PVE_NODE=flux-node5
-PVE_STORAGE=performance
-PVE_USER=utilizador@realm
-PVE_PASSWORD='preencher-localmente'
-PVE_VERIFY_TLS=false
-PVE_TIMEOUT_SECONDS=10
+PROXMOX_HOST=https://flux-node1.av.it.pt:8006
+PROXMOX_NODE=flux-node5
+PROXMOX_POOL=pei-smart-networks
+PROXMOX_STORAGE=performance
+PROXMOX_TEMPLATE_ID=136
+PROXMOX_AUTH_METHOD=token
+PROXMOX_TOKEN_NAME=utilizador@realm!planner
+PROXMOX_TOKEN_VALUE='preencher-localmente'
+PROXMOX_VERIFY_TLS=true
+PROXMOX_TIMEOUT=30
 ```
 
-O exemplo desativa explicitamente a verificação do certificado para o ambiente
-local acordado. O código usa `true` por defeito. Usar `true` em produção; a VPN
-não substitui a verificação de identidade TLS. A ligação continua a usar HTTPS.
+O template MVP confirmado é 136 (`snd-template-v2`).
+Configuração partilhada com o Deployer em `shared/config/proxmox.py` e
+[docs/proxmox.md](../../docs/proxmox.md). Não existe configuração `PVE_*` separada.
+Para password, usar `PROXMOX_AUTH_METHOD=password`, `PROXMOX_USERNAME` e
+`PROXMOX_PASSWORD`. Para certificados privados, configurar `PROXMOX_CA_FILE`.
+Autenticação por token envia `PVEAPIToken` e faz apenas os dois GETs; password
+obtém um ticket e usa `PVEAuthCookie`. Nenhum segredo é devolvido.
+
+
+A verificação TLS fica ativa por defeito; usar a CA da infraestrutura quando necessário.
 O realm deve corresponder à conta da universidade. A conta precisa de permissão
-de consulta do nó e do storage. `PVE_STORAGE` usa `performance` por defeito. Não partilhar credenciais, tickets ou ativar logs HTTP debug.
+de consulta do nó e do storage. `PROXMOX_STORAGE` é obrigatório. Não partilhar credenciais, tickets ou ativar logs HTTP debug.
 
 Com a VPN ligada, executar na raiz:
 
@@ -33,25 +43,23 @@ python -m infrastructure.proxmox
 ```
 
 Este comando lê `.env` com python-dotenv, sem substituir variáveis exportadas,
-e faz um pedido real de autenticação seguido de duas consultas. O serviço Python
-não lê ficheiros implicitamente: `ProxmoxSettings.from_env()` usa o ambiente.
+e faz duas consultas reais; no modo password obtém primeiro um ticket. O serviço Python
+não lê ficheiros implicitamente: `configured_settings()` usa o ambiente.
 
 ```python
+from infrastructure.proxmox.client import configured_settings
 from infrastructure.proxmox import ProxmoxSettings, get_node_resources
 
 # Dentro de uma função async, com variáveis já carregadas pela aplicação:
-resources = await get_node_resources(ProxmoxSettings.from_env())
+resources = await get_node_resources(configured_settings())
 ```
 
 ## Funcionamento
 
-1. POST `/api2/json/access/ticket` com username/password codificados como formulário.
-2. Ler `data.ticket` e enviar como cookie `PVEAuthCookie` no GET
-   `/api2/json/nodes/{node}/status`.
-3. Reutilizar o mesmo ticket no GET `/api2/json/nodes/{node}/storage`, com
-   parâmetro `storage=performance` (ou o valor de PVE_STORAGE).
-4. Validar os valores e devolver NodeResources. O ticket só existe na sessão
-   temporária; cada chamada autentica novamente. Não há retries automáticos.
+1. Token: enviar `Authorization: PVEAPIToken=<token_name>=<token_value>`.
+   Password: POST `/api2/json/access/ticket` e usar `data.ticket` como `PVEAuthCookie`.
+2. GET `/api2/json/nodes/{node}/status`.
+3. GET `/api2/json/nodes/{node}/storage`, filtrando por `PROXMOX_STORAGE`.
 
 O POST serve exclusivamente para autenticação; só há GET para infraestrutura.
 CSRFPreventionToken não é usado, pois não existem operações de escrita. Respostas
@@ -86,7 +94,7 @@ para novos deployments. Essa avaliação pertence ao Resource Manager.
 ## Testes sem infraestrutura
 
 ```bash
-python -m pytest tests/test_proxmox.py -q
+python -m pytest tests/test_proxmox_resources.py -q
 ```
 
 Usam httpx.MockTransport e credenciais fictícias; não leem o .env nem fazem rede.

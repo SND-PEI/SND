@@ -1,5 +1,6 @@
 """Cliente assíncrono do Skynet, sem dependência do SDK OpenAI."""
 import os
+import asyncio
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -17,6 +18,9 @@ class SkynetSettings(BaseModel):
     api_key: SecretStr
     model: str = Field(default="qwen3.8-27b", min_length=1)
     timeout_seconds: float = Field(default=180, gt=0, le=600)
+
+    http_attempts: int = Field(default=3, ge=1, le=5)
+    retry_delay_seconds: float = Field(default=0.5, ge=0, le=10)
 
     @field_validator("api_url")
     @classmethod
@@ -41,6 +45,7 @@ class SkynetSettings(BaseModel):
                 api_url=os.getenv("SKYNET_API_URL", cls.model_fields["api_url"].default),
                 api_key=os.environ["SKYNET_API_KEY"],
                 model=os.getenv("PLANNER_MODEL", "qwen3.8-27b"),
+                http_attempts=os.getenv("SKYNET_HTTP_ATTEMPTS", "3"),
                 timeout_seconds=os.getenv("SKYNET_TIMEOUT_SECONDS", "180"),
             )
         except (KeyError, ValueError):
@@ -82,18 +87,23 @@ class SkynetClient:
         payload = {"model": self._settings.model, "messages": messages, "stream": False}
         if tools:
             payload.update(tools=tools, tool_choice="auto")
-        try:
-            async with httpx.AsyncClient(
-                verify=True, follow_redirects=False, transport=self._transport,
-                timeout=httpx.Timeout(self._settings.timeout_seconds, connect=15),
-            ) as client:
-                response = await client.post(self._settings.api_url, json=payload, headers={
-                    "Authorization": f"Bearer {self._settings.api_key.get_secret_value()}",
-                })
-        except httpx.TimeoutException:
-            raise PlannerError("Skynet request timed out.") from None
-        except httpx.RequestError:
-            raise PlannerError("Could not connect to Skynet.") from None
+        async with httpx.AsyncClient(
+            verify=True, follow_redirects=False, transport=self._transport,
+            timeout=httpx.Timeout(self._settings.timeout_seconds, connect=15),
+        ) as client:
+            for attempt in range(self._settings.http_attempts):
+                try:
+                    response = await client.post(self._settings.api_url, json=payload, headers={
+                        "Authorization": f"Bearer {self._settings.api_key.get_secret_value()}",
+                    })
+                except httpx.RequestError as error:
+                    if attempt + 1 == self._settings.http_attempts:
+                        message = "Skynet request timed out." if isinstance(error, httpx.TimeoutException) else "Could not connect to Skynet."
+                        raise PlannerError(message) from None
+                else:
+                    if response.status_code not in (429, 500, 502, 503, 504) or attempt + 1 == self._settings.http_attempts:
+                        break
+                await asyncio.sleep(self._settings.retry_delay_seconds * 2**attempt)
         if response.status_code in (401, 403):
             raise PlannerError("Skynet authentication or model access denied.")
         if not 200 <= response.status_code < 300:

@@ -1,0 +1,20 @@
+# Stop UE groups from an earlier deploy and remove their files.
+- name: Stop old UE groups
+  ansible.builtin.shell: |
+    systemctl stop 'snd-ue@*' 2>/dev/null || true
+    rm -f /etc/ueransim/ue-*.yaml /etc/ueransim/ue-*.env
+  changed_when: true
+
+- name: Copy UE configs
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/ueransim/
+    mode: "0644"
+  with_fileglob: "{{ files_dir }}/etc/ueransim/ue-*"
+
+# One service per group, named after its file: ue-ues-embb.yaml -> snd-ue@ues-embb
+- name: Start UE groups
+  ansible.builtin.systemd_service:
+    name: "snd-ue@{{ item | basename | regex_replace('^ue-(.*)\\.yaml$', '\\1') }}"
+    state: started
+  with_fileglob: "{{ files_dir }}/etc/ueransim/ue-*.yaml"

@@ -1,3 +1,4 @@
+from infrastructure.proxmox.client import configured_settings
 import asyncio
 import json
 
@@ -18,7 +19,7 @@ def metadata(**changes):
 
 
 def settings():
-    return ProxmoxSettings(url="https://example.test:8006", node="default-node",
+    return ProxmoxSettings(auth_method="password", pool="test", storage="performance", template_id=1, host="https://example.test:8006", node="default-node",
                            username="test@pve", password="test-secret")
 
 
@@ -72,8 +73,8 @@ def test_invalid_config_rejected(config):
 
 
 def test_bootstrap_uses_environment_and_does_not_connect_on_load(monkeypatch):
-    for key, value in {'PVE_URL': 'https://example.test:8006', 'PVE_NODE': 'flux-node5',
-                       'PVE_USER': 'test@pve', 'PVE_PASSWORD': 'test-secret'}.items():
+    for key, value in {'PROXMOX_AUTH_METHOD':'password', 'PROXMOX_POOL':'test', 'PROXMOX_STORAGE':'performance', 'PROXMOX_TEMPLATE_ID':'1', 'PROXMOX_HOST': 'https://example.test:8006', 'PROXMOX_NODE': 'flux-node5',
+                       'PROXMOX_USERNAME': 'test@pve', 'PROXMOX_PASSWORD': 'test-secret'}.items():
         monkeypatch.setenv(key, value)
     registry = create_registry(InMemoryPluginRepository([metadata()]))
     asyncio.run(registry.load())

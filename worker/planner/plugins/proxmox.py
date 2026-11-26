@@ -1,3 +1,4 @@
+from infrastructure.proxmox.client import configured_settings
 """Adaptador de leitura entre o Registry e o cliente Proxmox existente."""
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,8 +11,8 @@ from .contracts import PluginTool
 class ProxmoxPluginConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    node: str | None = Field(default=None, min_length=1)
-    storage: str | None = Field(default=None, min_length=1)
+    node: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")
+    storage: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
 
 
 class ResourceArguments(BaseModel):
@@ -28,7 +29,7 @@ class ProxmoxPlugin:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         config = ProxmoxPluginConfig.model_validate(metadata.config)
-        environment = settings if settings is not None else ProxmoxSettings.from_env()
+        environment = settings if settings is not None else configured_settings()
         self._settings = ProxmoxSettings.model_validate({
             **environment.model_dump(), **config.model_dump(exclude_none=True),
         })

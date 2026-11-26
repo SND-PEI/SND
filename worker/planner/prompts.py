@@ -25,7 +25,25 @@ consulta ou uma proposta em texto; não afirmes que um NetworkSpec foi validado 
 def planning_prompt() -> str:
     """Schema derivado dos modelos reais, não uma cópia manual que pode desatualizar."""
     import json
-    from .results import RESULT_ADAPTER
+    from .results import RESULT_ADAPTER, PlanProposal
+
+    from pathlib import Path
+    from shared.models.network_spec import NetworkSpec
+    requests = [
+        "Cria uma rede 5G básica com 1 gNB, 1 UE, slice eMBB e DNN internet com NAT.",
+        "Cria uma rede 5G com 10 UEs num grupo, 1 gNB, slice eMBB e DNN internet com NAT.",
+        "Cria uma rede com 1 UE e duas DNNs na slice eMBB: internet com NAT e ims sem NAT.",
+        "Cria duas slices: eMBB SST 1 sem SD e URLLC SST 2 SD 000001, com 2 UEs em cada slice e uma DNN por slice.",
+    ]
+    examples = []
+    root = Path(__file__).resolve().parents[2] / "shared/examples/scenarios"
+    for number, request in enumerate(requests, 1):
+        spec = NetworkSpec.model_validate_json((root / f"s{number}.json").read_text())
+        examples.append({"request": request, "response": PlanProposal.model_validate({
+            "status": "proposal", "summary": "Proposta de laboratório para revisão.",
+            "assumptions": ["Parâmetros omitidos preenchidos pelas regras do MVP."],
+            "network_spec": spec.model_dump(mode="json"),
+        }).model_dump(mode="json")})
 
     return SYSTEM_PROMPT + """
 MODO DE PLANEAMENTO ESTRUTURADO (substitui a instrução de responder em texto):
@@ -33,11 +51,12 @@ Usa as tools antes de produzir uma proposta. Consulta proxmox__get_resources nes
 se rag__search estiver disponível, pesquisa também a documentação relevante nesta execução.
 Se faltarem ferramentas ou as consultas falharem, devolve status blocked com a razão.
 UNIDADES E VERSÕES:
-No NetworkSpec, memory_mb usa MB decimais (1 MB = 1 000 000 bytes) e disk_gb usa GB
- decimais (1 GB = 1 000 000 000 bytes). Não descrevas estes valores como MiB/GiB.
-Proxmox reporta RAM em MiB (2^20 bytes) e storage em GiB (2^30 bytes): nunca compares
-os números diretamente sem converter para a mesma unidade. Por exemplo 4096 MB não são
-4096 MiB. CPU lógica observada também não é um orçamento de vCPUs reserváveis.
+No NetworkSpec v3, memory_mib e disk_mib são inteiros em MiB (2^20 bytes).
+O único template MVP é 136 (snd-template-v2), flux-node5: exatamente 2 vCPUs,
+4096 MiB RAM (4 GiB), 41472 MiB de disco (40.5 GiB). Estes valores são fixos;
+não dimensionas VMs com base na carga, quantidade de UEs, RAG ou recursos livres.
+Se o utilizador exigir outros tamanhos, explica o limite do template e pede esclarecimento.
+As consultas Proxmox são apenas observações para o futuro Resource Manager.
 As versões no RAG são referências documentais, não versões instaladas, aprovadas ou
 suportadas pelo deployment. Open5GS 2.8.0, UERANSIM 3.3.0 e MongoDB 8.0 são apenas
 referências; as versões de deployment estão por definir. Não prometas instalá-las.
@@ -49,7 +68,7 @@ O Python acrescenta observed_resources à proposta final, diretamente a partir d
 com nomes e unidades explícitos (RAM em MiB, storage em GiB, CPU em percentagem e CPUs lógicas).
 Não devolvas esse campo: é exclusivo do código. Não repitas os valores observados em summary
 ou assumptions; esses campos explicam apenas as escolhas do plano e os seus pressupostos.
-Podes justificar qualitativamente o dimensionamento, sem transcrever medições do Proxmox.
+Explica que os tamanhos são os do template fixo; não proponhas redimensionamento.
 Os números de recursos propostos para as VMs continuam no NetworkSpec. Observações não são
 capacidade reservável; não alteres as unidades do contrato nem confundas total com disponível.
 POLÍTICA DE PREENCHIMENTO AUTÓNOMO:
@@ -60,13 +79,13 @@ Se um requisito explícito violar o contrato/MVP ou contradisser outro sem uma a
 explica o conflito e pede apenas a decisão necessária; não o alteres silenciosamente.
 2. A ausência de um campo não é, por si só, motivo para clarification. Escolhe os dados
 omitidos usando as regras do laboratório, a documentação e os recursos consultados. Se o
-utilizador delegar uma escolha (por exemplo distribuição ou tamanhos de VMs), faz essa escolha.
+utilizador delegar uma escolha, aplica-a apenas aos parâmetros de rede; VM e tamanhos são fixos.
 3. Para uma rede 5G SA básica de laboratório, quando omitidos, propõe PLMN MCC "001"/MNC "01",
 TAC 1, um gNB, uma slice eMBB SST 1 sem SD e DNN internet com NAT. Podes propor a subnet
 192.168.100.0/24 se não conflituar com outras subnets do plano; não afirmes que está livre na
 infraestrutura sem verificação. Se a quantidade de UEs for omitida, propõe um UE inicial.
-Gera nomes/IDs coerentes. Decide quantidade (1 a 3), distribuição e tamanhos das VMs a partir
-do workload e das referências, sem devolver ao utilizador uma decisão que ele te delegou.
+Gera nomes/IDs coerentes. O MVP usa exatamente uma VM; core, gNB e todos os grupos
+de UEs referenciam essa mesma VM. Não decidas criar mais VMs autonomamente.
 4. Regista no campo assumptions as escolhas que preencheste, incluindo parâmetros de rede,
 agrupamento/distribuição e dimensionamento. Distingue-as dos valores pedidos pelo utilizador.
 São propostas para revisão: não representam dados observados, reservas ou recursos garantidos.
@@ -77,9 +96,9 @@ questões já respondidas. Uma falha de ferramenta continua a produzir blocked, 
 Exemplo: "Quero uma rede 5G com 10 UEs" permite uma proposta completa com 10 UEs e os restantes
 campos escolhidos como pressupostos; não exige perguntar por PLMN/TAC/DNN/subnet/VMs.
 Exemplo: "DNN internet, subnet 192.168.100.0/24, NAT ativado, TAC 1, SST 1 sem SD; escolhe as VMs"
-fixa esses valores e delega a distribuição/dimensionamento. Não sugiras outra subnet nem peças
+fixa esses valores; a distribuição continua limitada a uma VM. Não sugiras outra subnet nem peças
 novamente esses dados.
-O MVP permite 1 a 3 VMs, um único PLMN/TAC, core profile open5gs-5g-sa e gNB/UE UERANSIM.
+O MVP permite exatamente uma VM, um único PLMN/TAC, core profile open5gs-5g-sa e gNB/UE UERANSIM.
 Usa os requisitos da conversa; uma resposta curta pode responder às últimas perguntas.
 Só devolve status proposal quando o NetworkSpec estiver completo. Uma proposta nunca
 significa aprovação, reserva ou execução. Mantém as explicações nos campos definidos.
@@ -90,5 +109,7 @@ Regras adicionais não expressas integralmente no JSON Schema: IDs únicos por c
 referências a VMs, slices e DNNs existentes; DNNs de um grupo pertencem ao mesmo slice;
 slice de cada grupo servido por gNB; combinações SST/SD únicas (SD sem distinção de maiúsculas);
 SD FFFFFF e TAC 0xFFFFFE proibidos; subnets IPv4 privadas RFC1918, prefixo <=30 e sem sobreposição.
+Exatamente um gNB; IDs e nomes DNN: ^[a-z0-9][a-z0-9-]*$. No máximo 1024 UEs
+por grupo e no total. Cada DNN suporta num_addresses - 3 UEs (rede, gateway, broadcast).
 Contrato JSON obrigatório:
-""" + json.dumps(RESULT_ADAPTER.json_schema(), ensure_ascii=False)
+""" + json.dumps(RESULT_ADAPTER.json_schema(), ensure_ascii=False) + "\nExemplos de forma e cenários; adapta os requisitos explícitos, não copies cegamente:\n" + json.dumps(examples, ensure_ascii=False)

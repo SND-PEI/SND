@@ -12,20 +12,20 @@ Command syntax to launch gNB and UEs:
 
 # Start 1 UE or N sequential UEs (-n increments the IMSI by 1 for each UE)
 ./nr-ue -c ../config/open5gs-ue.yaml
-./nr-ue -c ../config/open5gs-ue.yaml -n 10 -i imsi-999700000000001
+./nr-ue -c ../config/open5gs-ue.yaml -n 10 -i imsi-001010000000001
 ```
 Inspect live gNB and UE state using `nr-cli`:
 ```bash
 ./nr-cli --dump
-./nr-cli UERANSIM-gnb-999-70-1 --exec "status"
-./nr-cli UERANSIM-gnb-999-70-1 --exec "amf-list"
-./nr-cli imsi-999700000000001 --exec "status"
-./nr-cli imsi-999700000000001 --exec "ps-list"
+./nr-cli UERANSIM-gnb-001-01-1 --exec "status"
+./nr-cli UERANSIM-gnb-001-01-1 --exec "amf-list"
+./nr-cli imsi-001010000000001 --exec "status"
+./nr-cli imsi-001010000000001 --exec "ps-list"
 ```
 
 ## gNodeB (`gnbs` / `gnb.yaml`) Official Configuration and Template
 To create a 5G SA network with 1 gNB (`gnbs`), each simulated base station (`GnbSpec` in `NetworkSpec` v2.0, rendered to `gnb.yaml`) connects to the Open5GS AMF over NGAP (`127.0.0.5:38412` on single-VM or the Core VM IP on multi-VM) and requires the following official UERANSIM parameters:
-- **`mcc` / `mnc`**: Mobile Country Code (`'999'` or `'001'`) and Mobile Network Code (`'70'` or `'01'`). Must match `/etc/open5gs/amf.yaml`.
+- **`mcc` / `mnc`**: Mobile Country Code (`'001'` or `'001'`) and Mobile Network Code (`'01'` or `'01'`). Must match `/etc/open5gs/amf.yaml`.
 - **`nci`**: 36-bit NR Cell Identity in hexadecimal (e.g., `'0x000000010'` for `gnb-1`). **`idLength`** specifies the gNB ID bit length (`22` to `32`, default `32`).
 - **`tac`**: Tracking Area Code integer (default `1`). Must match `amf.tai.tac` in `/etc/open5gs/amf.yaml`.
 - **`linkIp` / `ngapIp` / `gtpIp`**: Local IP addresses for Radio Link Simulation (`4997`), N2 NGAP (`38412`), and N3 GTP-U (`2152`). Use `127.0.0.1` on a single VM, or the RAN VM IP on multi-VM deployments.
@@ -34,8 +34,8 @@ To create a 5G SA network with 1 gNB (`gnbs`), each simulated base station (`Gnb
 
 Official `open5gs-gnb.yaml` template:
 ```yaml
-mcc: '999'
-mnc: '70'
+mcc: '001'
+mnc: '01'
 nci: '0x000000010'
 idLength: 32
 tac: 1
@@ -52,8 +52,8 @@ ignoreStreamIds: true
 
 ## UE Groups (`ue_groups` / `ue.yaml`) Official Configuration and Template
 Instead of listing individual subscribers, `NetworkSpec` v2.0 groups UEs (`1 UE` or `N` UEs) that share a slice and DNN under `ue_groups` (`UeGroupSpec` with `id`, `count`, `vm_id`, and `dnn_names`). Each UE configuration file (`open5gs-ue.yaml`) contains:
-- **`supi`**: Subscriber Permanent Identifier in the format `'imsi-<15 digits>'` (e.g., `'imsi-999700000000001'`). Must start with `<mcc><mnc>` and exist in Open5GS MongoDB.
-- **`mcc` / `mnc`**: Home PLMN (`'999'` / `'70'`), consistent with `supi`.
+- **`supi`**: Subscriber Permanent Identifier in the format `'imsi-<15 digits>'` (e.g., `'imsi-001010000000001'`). Must start with `<mcc><mnc>` and exist in Open5GS MongoDB.
+- **`mcc` / `mnc`**: Home PLMN (`'001'` / `'01'`), consistent with `supi`.
 - **`key` / `op` / `opType` / `amf`**: Permanent key `key` (`'465B5CE8B199B49FAA5F0A2EE238A6BC'`), operator code `op` (`'E8ED289DEBA952E4283B54E88E6183CA'`), `opType: 'OPC'`, and `amf: '8000'`. Must match the subscriber record in MongoDB.
 - **`gnbSearchList`**: List of gNB `linkIp` addresses (e.g., `['127.0.0.1']`).
 - **`sessions`**: Initial PDU sessions requested upon registration (`type: 'IPv4'`, `apn: 'internet'`, and `slice: { sst: 1 }`).
@@ -62,9 +62,9 @@ Instead of listing individual subscribers, `NetworkSpec` v2.0 groups UEs (`1 UE`
 
 Official `open5gs-ue.yaml` template:
 ```yaml
-supi: 'imsi-999700000000001'
-mcc: '999'
-mnc: '70'
+supi: 'imsi-001010000000001'
+mcc: '001'
+mnc: '01'
 key: '465B5CE8B199B49FAA5F0A2EE238A6BC'
 op: 'E8ED289DEBA952E4283B54E88E6183CA'
 opType: 'OPC'

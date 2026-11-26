@@ -2,7 +2,7 @@
 
 ## Configuração da Infraestrutura Proxmox — MVP
 
-As configurações fixas da infraestrutura para o MVP são:
+Os valores atuais da infraestrutura para o MVP são:
 
 - **Node:** `flux-node5`
 - **Template:** Ubuntu 24.04 sem GUI
@@ -12,6 +12,12 @@ As configurações fixas da infraestrutura para o MVP são:
 Todas as VMs utilizarão o mesmo template base. O Planner será responsável por
 planear os recursos necessários, a quantidade de VMs e a distribuição dos
 serviços pelas VMs, respeitando estas configurações.
+
+Os parâmetros de infraestrutura e autenticação são configuráveis por ambiente.
+Consultar [a configuração partilhada do Proxmox](docs/proxmox.md) e o
+[ficheiro de exemplo](.env.example). O cliente Proxmox e a execução automática
+de deployments serão integrados em alterações posteriores.
+
 ## Correr a API
 
 Com Python 3.11 ou superior, executar na raiz do projeto:

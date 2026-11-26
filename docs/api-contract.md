@@ -8,7 +8,7 @@ The API declares 35 operations plus the unchanged health endpoint. Every new ope
 
 ## Files
 
-Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.py` and this report. Routers cover authentication, users, conversations, NetworkSpecs, configurations, deployments, jobs, saved networks, fix proposals and knowledge administration. No admin-specific schema is defined because document input is unresolved. The shared `NetworkSpec` model is imported from `shared/models/network_spec.py`, taken unchanged from PR #1 at commit `c8566f3c73292f2794aa151a1ec62825b55fe751`. This branch integrates the PR #1 history, including its shared example, generated JSON Schema and contract tests. The model remains unchanged from that PR. The shared contract is version 2.0, with plmn, tac, core, dnns and ue_groups; network_functions and ues are no longer accepted. PR #1 still needs its pending review resolved before integration into dev.
+Added API routers, schemas, the shared `api/utils.py` placeholder helper, `main.py` and this report. Routers cover authentication, users, conversations, NetworkSpecs, configurations, deployments, jobs, saved networks, fix proposals and knowledge administration. No admin-specific schema is defined because document input is unresolved. The shared `NetworkSpec` model is imported from `shared/models/network_spec.py`, taken unchanged from PR #1 at commit `c8566f3c73292f2794aa151a1ec62825b55fe751`. This branch integrates the PR #1 history, including its shared example, generated JSON Schema and contract tests. The Planner integration updates the shared contract to version 3.0, with integer memory_mib/disk_mib fields replacing decimal memory_mb/disk_gb. Existing v2 payloads require explicit unit conversion; stored JSONB is not automatically migrated. The shared contract includes with plmn, tac, core, dnns and ue_groups; network_functions and ues are no longer accepted. PR #1 still needs its pending review resolved before integration into dev.
 
 ## Endpoints and requirements
 
@@ -119,7 +119,7 @@ Created:
 
 Messages now include `id`, optional `spec_id` and `spec_version` for the exact plan produced by a reply. Conversations expose the current plan reference with the same optional fields. Async message acceptance still returns a job ID, since no spec exists yet at acceptance.
 
-Generic jobs no longer require planning-only `intent` or `missing_fields`. Job steps retain an optional error summary and add `error_lines: list[str]`; deployment responses also expose error lines for failure feedback. Runtime checks use `{name, passed, detail}` to match the deployment contract. Generated configuration responses include `content` for file previews, and generation results identify the source `spec_id` and `version`.
+Generic jobs no longer require planning-only `intent` or `missing_fields`. Job steps retain an optional error summary and add `error_lines: list[str]`; deployment responses also expose error lines for failure feedback. Runtime checks use `{name, passed, detail, target}` to match the deployment contract; `target` is what a check is about: an NF, the gNB, an IMSI or `imsi/dnn` (null when it applies to the whole network). Generated configuration responses include `content` for file previews, and generation results identify the source `spec_id` and `version`.
 
 ## Unresolved decisions before service integration
 

@@ -4,13 +4,13 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .client import ProxmoxError, ProxmoxSettings, get_node_resources
+from .client import configured_settings, ProxmoxError, ProxmoxSettings, get_node_resources
 
 
 def main() -> int:
     load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
     try:
-        result = asyncio.run(get_node_resources(ProxmoxSettings.from_env()))
+        result = asyncio.run(get_node_resources(configured_settings()))
     except ProxmoxError as error:
         print(str(error))
         return 1

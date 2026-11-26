@@ -11,7 +11,8 @@ from pydantic import (
 )
 
 
-Identifier = Annotated[str, Field(min_length=1)]
+Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+MAX_UES = 1024
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -31,17 +32,17 @@ class VirtualMachineSpec(ContractModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1)]
     vcpu_count: PositiveInteger
-    memory_mb: PositiveInteger = Field(description="Planned RAM in decimal MB (1 MB = 1,000,000 bytes), not MiB.")
-    disk_gb: PositiveInteger = Field(description="Planned disk in decimal GB (1 GB = 1,000,000,000 bytes), not GiB.")
+    memory_mib: PositiveInteger = Field(description="Planned RAM in MiB (1 MiB = 1,048,576 bytes).")
+    disk_mib: PositiveInteger = Field(description="Planned boot disk in MiB (1 MiB = 1,048,576 bytes).")
 
     @property
     def memory_bytes(self) -> int:
         """Normalização para comparar com observações da infraestrutura."""
-        return self.memory_mb * 1_000_000
+        return self.memory_mib * 2**20
 
     @property
     def disk_bytes(self) -> int:
-        return self.disk_gb * 1_000_000_000
+        return self.disk_mib * 2**20
 
 
 class CoreSpec(ContractModel):
@@ -65,7 +66,7 @@ class SliceSpec(ContractModel):
 
 
 class DnnSpec(ContractModel):
-    name: Annotated[str, Field(pattern=r"^[a-z0-9-]+$")]
+    name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
     subnet: IPv4Network
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
@@ -91,13 +92,13 @@ class GnbSpec(ContractModel):
 class UeGroupSpec(ContractModel):
     id: Identifier
     implementation: Literal["ueransim"]
-    count: PositiveInteger
+    count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
     vm_id: Identifier
     dnn_names: Annotated[list[Identifier], Field(min_length=1)]
 
 
 class NetworkSpec(ContractModel):
-    schema_version: Literal["2.0"] = "2.0"
+    schema_version: Literal["3.0"] = "3.0"
     revision: PositiveInteger = 1
     name: Annotated[str, Field(min_length=1)]
     plmn: PlmnSpec
@@ -108,7 +109,7 @@ class NetworkSpec(ContractModel):
     core: CoreSpec
     slices: Annotated[list[SliceSpec], Field(min_length=1)]
     dnns: Annotated[list[DnnSpec], Field(min_length=1)]
-    gnbs: Annotated[list[GnbSpec], Field(min_length=1)]
+    gnbs: Annotated[list[GnbSpec], Field(min_length=1, max_length=1)]
     ue_groups: Annotated[list[UeGroupSpec], Field(min_length=1)]
 
     @field_validator("tac")
@@ -238,6 +239,16 @@ class NetworkSpec(ContractModel):
                     ("ue_groups", index, "dnn_names"), group.dnn_names,
                     f"Slice '{slice_id}' of UE group '{group.id}' is not served by any gNB.",
                 )
+
+        total_ues = sum(group.count for group in self.ue_groups)
+        if total_ues > MAX_UES:
+            add_error(("ue_groups",), total_ues, f"At most {MAX_UES} total UEs are supported.")
+        for index, dnn in enumerate(self.dnns):
+            count = sum(group.count for group in self.ue_groups if dnn.name in group.dnn_names)
+            room = dnn.subnet.num_addresses - 3  # network, gateway and broadcast
+            if count > room:
+                add_error(("dnns", index, "subnet"), str(dnn.subnet),
+                          f"DNN '{dnn.name}' has room for {room} UEs, but {count} are assigned.")
 
         if errors:
             raise ValidationError.from_exception_data(type(self).__name__, errors)

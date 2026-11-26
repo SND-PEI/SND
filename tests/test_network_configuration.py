@@ -197,6 +197,8 @@ def test_unsupported_dnn_subnets(plan, subnet):
     "10.255.255.252/30", "172.31.255.252/30", "192.168.255.252/30",
 ])
 def test_private_subnet_boundaries(plan, subnet):
+    for group in plan["ue_groups"]:
+        group["count"] = 1
     plan["dnns"][0]["subnet"] = subnet
     NetworkSpec.model_validate(plan)
 
@@ -274,12 +276,13 @@ def test_cross_slice_and_unserved_errors_accumulate(plan):
     assert len(error.value.errors()) == 1
 
 
-def test_ue_slice_can_be_served_by_any_gnb(plan):
+def test_second_gnb_is_rejected_in_mvp(plan):
     original = plan["gnbs"][0]
     plan["gnbs"].append({**original, "id": "second-gnb"})
     plan["slices"].append({"id": "other", "name": "Other", "sst": 2})
     original["slice_ids"] = ["other"]
-    NetworkSpec.model_validate(plan)
+    with pytest.raises(ValidationError, match="at most 1"):
+        NetworkSpec.model_validate(plan)
     plan["gnbs"].pop()
     with pytest.raises(ValidationError, match="not served"):
         NetworkSpec.model_validate(plan)

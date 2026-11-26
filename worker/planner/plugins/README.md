@@ -87,10 +87,9 @@ A administração ou um seed controlado deve criar esse registo usando o modelo
 ORM existente. O Registry não escreve na BD nem ativa plugins por iniciativa própria.
 
 A configuração aceita apenas `node` e `storage`, opcionais; quando presentes,
-substituem os valores do ambiente. As restantes opções vêm de `ProxmoxSettings.from_env()`:
-`PVE_URL`, `PVE_NODE`, `PVE_USER`, `PVE_PASSWORD`, `PVE_STORAGE` (default performance),
-`PVE_VERIFY_TLS` (default true) e `PVE_TIMEOUT_SECONDS` (default 10).
-`PVE_NODE` continua necessário para carregar as settings do ambiente.
+substituem os valores do ambiente. As restantes opções vêm de `shared/config/proxmox.py`, com `PROXMOX_*`,
+a mesma configuração do Deployer. Suporta token e password, CA privada e timeout.
+Ver [configuração Proxmox](../../../docs/proxmox.md).
 O processo deve receber estas variáveis; o plugin não carrega `.env` automaticamente.
 
 Para testar o percurso Registry → plugin → cliente HTTP sem acesso real:

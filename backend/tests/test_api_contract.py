@@ -202,7 +202,7 @@ def test_shared_network_spec_is_exposed(openapi):
     assert {'revision', 'virtual_machines', 'plmn', 'tac', 'core', 'slices',
             'dnns', 'gnbs', 'ue_groups'} <= set(properties)
     assert not {'network_functions', 'ues'} & set(properties)
-    assert properties['schema_version']['const'] == '2.0'
+    assert properties['schema_version']['const'] == '3.0'
     assert {'plmn', 'tac', 'core', 'dnns', 'ue_groups'} <= set(schemas['NetworkSpec']['required'])
 
 
@@ -211,7 +211,7 @@ def test_frontend_and_worker_response_fields(openapi):
     assert 'id' in schemas['MessageResponse']['required']
     for model in ('ConversationResponse', 'MessageResponse'):
         assert {'spec_id', 'spec_version'} <= set(schemas[model]['properties'])
-    assert set(schemas['DeploymentCheckResponse']['properties']) == {'name', 'passed', 'detail'}
+    assert set(schemas['DeploymentCheckResponse']['properties']) == {'name', 'passed', 'detail', 'target'}
     for model in ('DeploymentResponse', 'JobStepResponse'):
         errors = schemas[model]['properties']['error_lines']
         assert errors['type'] == 'array' and errors['items']['type'] == 'string'

@@ -33,21 +33,21 @@ function ImplementationsPage() {
 
   return (
     <div className="implementations">
-      <header className="impl-header">
+      <div className="impl-header">
         <div>
           <p className="impl-eyebrow">Your network library</p>
           <h1>Implementations</h1>
-          <p className="impl-subtitle">View and manage your saved 5G network configurations.</p>
+          <p className="impl-subtitle">View and manage your saved 5G networks.</p>
         </div>
         <button type="button" className="impl-create" onClick={createNetwork}>
           <Icon name="plus" />
-          Create Network
+          New network request
         </button>
-      </header>
+      </div>
 
       <div className="impl-toolbar">
         <h2>
-          Saved configurations <span className="impl-count">{count}</span>
+          Saved networks <span className="impl-count">{count}</span>
         </h2>
         <span className="impl-storage">Stored in this demo session</span>
       </div>
@@ -57,14 +57,14 @@ function ImplementationsPage() {
           <span className="impl-icon impl-icon--lg">
             <Icon name="layers" size={26} />
           </span>
-          <h3>No saved implementations yet.</h3>
+          <h3>No saved networks yet.</h3>
           <p>
             Start a conversation with the AI assistant to create your first 5G network
             configuration.
           </p>
           <button type="button" className="impl-create" onClick={createNetwork}>
             <Icon name="plus" />
-            Create Network
+            New network request
           </button>
         </section>
       ) : (
@@ -113,9 +113,6 @@ function ImplementationsPage() {
                 <button type="button" className="impl-btn" onClick={() => setDialog({ type: 'edit', network: n })}>
                   Edit
                 </button>
-                <button type="button" className="impl-btn" onClick={() => networks.duplicate(n.id)}>
-                  Duplicate
-                </button>
               </div>
 
               <div className="impl-card-footer">
@@ -141,7 +138,7 @@ function ImplementationsPage() {
 
       {dialog?.type === 'edit' && (
         <NetworkModal
-          title="Edit Network Configuration"
+          title="Edit Network"
           submitLabel="Save Changes"
           initialValues={{ name: dialog.network.name, description: dialog.network.description }}
           summary={dialog.network.summary}

@@ -1,11 +1,11 @@
 """Consulta de recursos observados, sem reservas ou operações sobre VMs."""
-import os
+import ssl
 from datetime import datetime, timezone
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 NonNegativeInt = Annotated[int, Field(strict=True, ge=0)]
@@ -19,48 +19,14 @@ class ProxmoxAuthenticationError(ProxmoxError):
     pass
 
 
-class ProxmoxSettings(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
 
-    url: str
-    node: Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")]
-    storage: Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")] = "performance"
-    username: Annotated[str, Field(min_length=1)]
-    password: SecretStr
-    verify_tls: bool = True
-    timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 10
 
-    @field_validator("url")
-    @classmethod
-    def validate_url(cls, value: str) -> str:
-        parts = urlsplit(value)
-        if (parts.scheme != "https" or not parts.hostname or parts.username
-                or parts.password or parts.query or parts.fragment or parts.path not in ("", "/")):
-            raise ValueError("PVE_URL must be an HTTPS server URL without credentials or path.")
-        return value.rstrip("/")
-
-    @field_validator("password")
-    @classmethod
-    def nonempty_password(cls, value: SecretStr) -> SecretStr:
-        if not value.get_secret_value():
-            raise ValueError("Password cannot be empty.")
-        return value
-
-    @classmethod
-    def from_env(cls) -> "ProxmoxSettings":
-        verify = os.getenv("PVE_VERIFY_TLS", "true").lower()
-        if verify not in ("true", "false"):
-            raise ProxmoxError("PVE_VERIFY_TLS must be true or false.")
-        try:
-            return cls(
-                url=os.environ["PVE_URL"], node=os.environ["PVE_NODE"],
-                storage=os.getenv("PVE_STORAGE", "performance"),
-                username=os.environ["PVE_USER"], password=os.environ["PVE_PASSWORD"],
-                verify_tls=verify == "true",
-                timeout_seconds=os.getenv("PVE_TIMEOUT_SECONDS", "10"),
-            )
-        except (KeyError, ValueError):
-            raise ProxmoxError("Missing or invalid Proxmox environment configuration.") from None
+def configured_settings() -> ProxmoxSettings:
+    try:
+        return load_proxmox_settings()
+    except ValueError:
+        raise ProxmoxError("Missing or invalid shared PROXMOX_* configuration.") from None
 
 
 class StorageResources(BaseModel):
@@ -150,24 +116,30 @@ async def get_node_resources(
     """Uma autenticação, duas consultas: nó e storage. Sem reservas ou escritas."""
     try:
         async with httpx.AsyncClient(
-            base_url=settings.url, verify=settings.verify_tls,
-            timeout=settings.timeout_seconds, follow_redirects=False, transport=transport,
+            base_url=str(settings.host), verify=(ssl.create_default_context(cafile=str(settings.ca_file))
+                if settings.ca_file else settings.verify_tls),
+            timeout=settings.timeout, follow_redirects=False, transport=transport,
         ) as client:
-            response = await client.post("/api2/json/access/ticket", data={
-                "username": settings.username,
-                "password": settings.password.get_secret_value(),
-            })
-            auth = _response_data(response, authentication=True)
-            ticket = auth.get("ticket")
-            if (not isinstance(ticket, str) or not ticket.startswith("PVE:")
-                    or ticket.startswith("PVE:tfa!") or auth.get("NeedTFA")):
-                raise ProxmoxAuthenticationError("Expected a complete password-authenticated Proxmox ticket.")
-            # Uma sessão nova por consulta: o ticket nunca é persistido ou devolvido.
-            client.cookies.set("PVEAuthCookie", ticket)
-            response = await client.get(f"/api2/json/nodes/{settings.node}/status")
+            if settings.auth_method == "token":
+                client.headers["Authorization"] = (
+                    f"PVEAPIToken={settings.token_name}={settings.token_value.get_secret_value()}"
+                )
+            else:
+                response = await client.post("/api2/json/access/ticket", data={
+                    "username": settings.username,
+                    "password": settings.password.get_secret_value(),
+                })
+                auth = _response_data(response, authentication=True)
+                ticket = auth.get("ticket")
+                if (not isinstance(ticket, str) or not ticket.startswith("PVE:")
+                        or ticket.startswith("PVE:tfa!") or auth.get("NeedTFA")):
+                    raise ProxmoxAuthenticationError("Expected a complete password-authenticated Proxmox ticket.")
+                # Uma sessão nova por consulta: o ticket nunca é persistido ou devolvido.
+                client.cookies.set("PVEAuthCookie", ticket)
+            response = await client.get(f"/api2/json/nodes/{quote(settings.node, safe='')}/status")
             data = _response_data(response)
             response = await client.get(
-                f"/api2/json/nodes/{settings.node}/storage",
+                f"/api2/json/nodes/{quote(settings.node, safe='')}/storage",
                 params={"storage": settings.storage},
             )
             storage_data = _response_data(response, expect_list=True)

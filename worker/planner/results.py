@@ -2,8 +2,9 @@
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 from shared.models.network_spec import NetworkSpec
+from .mvp import VCPU_COUNT, MEMORY_MIB, DISK_MIB
 from infrastructure.proxmox.client import NodeResources
 
 Text = Annotated[str, Field(min_length=1, max_length=4000, pattern=r"\S")]
@@ -18,6 +19,16 @@ class PlanProposal(ResultModel):
     summary: Text
     assumptions: list[Text] = Field(default_factory=list, max_length=30)
     network_spec: NetworkSpec
+
+    @field_validator("network_spec")
+    @classmethod
+    def single_vm_mvp(cls, spec: NetworkSpec) -> NetworkSpec:
+        if len(spec.virtual_machines) != 1:
+            raise ValueError("Planner MVP supports exactly one VM for all services.")
+        vm = spec.virtual_machines[0]
+        if (vm.vcpu_count, vm.memory_mib, vm.disk_mib) != (VCPU_COUNT, MEMORY_MIB, DISK_MIB):
+            raise ValueError(f"MVP template 136 requires {VCPU_COUNT} vCPUs, {MEMORY_MIB} MiB RAM and {DISK_MIB} MiB disk; sizes are not selected by the model.")
+        return spec
 
 
 class SoftwareReference(ResultModel):

@@ -40,7 +40,7 @@ O CLI carrega `.env` sem substituir variáveis já exportadas no terminal.
 Um `read SKYNET_API_KEY` sem `export` não disponibiliza a chave ao Python;
 nesse caso, usar `export SKYNET_API_KEY` ou configurar o `.env`.
 O timeout é por pedido e admite o carregamento inicial do modelo.
-Configurar também as variáveis `PVE_*` descritas em
+Configurar também as variáveis `PROXMOX_*` descritas em
 [../../infrastructure/proxmox/README.md](../../infrastructure/proxmox/README.md).
 A verificação TLS do Skynet está sempre ativa; a configuração do Proxmox é independente.
 
@@ -191,7 +191,7 @@ Em Python, `await agent.plan(request, history=history)` devolve um destes modelo
 | clarification | questions | É preciso responder antes de completar o plano |
 | blocked | reason | Uma dependência impede o planeamento |
 
-O campo network_spec é o NetworkSpec v2 existente, incluindo todos os validadores
+O campo network_spec é o NetworkSpec v3, incluindo todos os validadores
 cruzados. O JSON Schema enviado ao modelo é gerado diretamente desses modelos.
 Não depende de suporte do servidor a `response_format`: o modelo recebe o contrato
 nas instruções, e a aplicação valida efetivamente a resposta. JSON com Markdown,
@@ -204,7 +204,7 @@ esclarecimento ou um bloqueio não exige essas consultas. Nunca se assume que um
 mensagem do modelo afirmando ter consultado uma ferramenta prova a execução.
 
 Após um resultado inválido, os caminhos/tipos/mensagens de validação voltam ao
-modelo, sem `input` nem contexto interno da exceção. São permitidas duas correções
+modelo, sem `input` nem contexto interno da exceção. São permitidas três correções
 após a primeira resposta inválida, dentro dos limites globais de oito chamadas ao
 modelo e doze pedidos de ferramentas. Se os limites forem atingidos, devolve erro;
 não expõe nem grava a proposta inválida como sucesso.
@@ -236,8 +236,7 @@ sobre o histórico. Campos omitidos são propostos como pressupostos, não trata
 perguntas obrigatórias. Para uma rede básica, o prompt dá referências de laboratório:
 PLMN 001/01, TAC 1, um gNB, eMBB SST 1 sem SD, DNN internet com NAT e subnet candidata
 192.168.100.0/24. Se a quantidade de UEs for omitida, propõe um UE. Valores explícitos
-do utilizador prevalecem sobre essas referências. Nomes, grupos e tamanhos/distribuição
-de VMs são propostos conforme o workload, RAG e recursos observados.
+do utilizador prevalecem sobre essas referências. Nomes, grupos e distribuição de serviços fica limitada a uma VM no MVP.
 
 `assumptions` deve distinguir essas escolhas dos requisitos fornecidos. Contradições ou
 requisitos explícitos incompatíveis exigem esclarecimento; o modelo não os deve alterar
@@ -259,12 +258,12 @@ mantêm-se `null`. São observações, não capacidade reservável.
 O prompt pede ao modelo que reserve `summary` e `assumptions` para explicar as
 escolhas do plano, sem repetir medições. Esta instrução não é um filtro semântico
 do texto: a fonte dos números observados é sempre `observed_resources`.
-O NetworkSpec e as suas unidades não foram alterados. O modo de consulta em texto
+O modo de consulta em texto
 (sem `--plan`) mantém o comportamento anterior.
 
 ### Unidades e versões dos programas
 
-O NetworkSpec usa MB/GB decimais, conforme as descrições no JSON Schema; as
+O NetworkSpec v3 usa MiB inteiros para RAM e disco; as
 observações do Proxmox usam MiB/GiB. Compare sempre na mesma unidade, usando bytes
 como denominador comum. Não foi implementado provisionamento nem reserva.
 
@@ -301,3 +300,32 @@ Segredos conhecidos do ambiente e padrões de autenticação são mascarados, ma
 texto gerado pode conter dados do projeto ou informação sensível desconhecida.
 Reveja o ficheiro antes de o partilhar e elimine-o quando terminar o diagnóstico.
 O diagnóstico não repara automaticamente JSON nem aceita planos inválidos.
+
+## Alinhamento com deployment
+
+O contrato exige um gNB, IDs/nomes DNN seguros, no máximo 1024 UEs por grupo e
+no total, e capacidade por DNN de `num_addresses - 3`. A proposta do Planner
+exige uma única VM. Os quatro cenários s1–s4 são carregados e validados para
+compor os exemplos do prompt; pedidos explícitos prevalecem sobre exemplos.
+
+Pedidos HTTP ao modelo repetem apenas falhas transitórias (429, 500, 502, 503,
+504 e erros de transporte), até três tentativas com espera exponencial limitada.
+`SKYNET_HTTP_ATTEMPTS` permite 1–5 tentativas. 400/401/403 não são repetidos.
+Retries podem consumir tempo e tokens adicionais se o servidor tiver processado
+um pedido cuja resposta se perdeu; não voltam a executar ferramentas localmente.
+
+Depois de atualizar documentos RAG, o índice antigo é rejeitado. Reconstruí-lo
+com `python -m worker.rag.index` envia os documentos ao serviço de embeddings;
+executar explicitamente apenas quando autorizado.
+
+O único template utilizado pelo MVP é 136 (`snd-template-v2`), com 2 vCPUs,
+4096 MiB RAM e 41472 MiB de disco (40.5 GiB). Estes valores são obrigatórios
+nas propostas, também por validação local. Configurar `PROXMOX_TEMPLATE_ID=136`.
+O contrato v3 usa `memory_mib`/`disk_mib`; clientes e propostas antigas precisam
+ser adaptados explicitamente, sem reinterpretar números de MB/GB como MiB.
+
+O debug remove tokens Proxmox, campos token/password e blocos PEM de chaves
+privadas, além dos segredos conhecidos do ambiente com pelo menos oito caracteres.
+Valores curtos de opções não são substituídos globalmente. A pasta usa 0700,
+inclusive quando já existe, e os ficheiros usam 0600. Rever antes de partilhar:
+a ocultação por padrões não identifica todos os possíveis dados privados.

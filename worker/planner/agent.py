@@ -53,7 +53,7 @@ def _validation_diagnostic(feedback: list[dict]) -> str:
 
 class PlannerAgent:
     def __init__(self, client: SkynetClient, registry: PluginRegistry, *,
-                 max_rounds: int = 8, max_tool_calls: int = 12, max_corrections: int = 2,
+                 max_rounds: int = 8, max_tool_calls: int = 12, max_corrections: int = 3,
                  debug_dir: Path | None = None):
         if max_rounds < 1 or max_tool_calls < 1 or max_corrections < 0:
             raise ValueError("Round/tool limits must be positive; corrections must be non-negative.")

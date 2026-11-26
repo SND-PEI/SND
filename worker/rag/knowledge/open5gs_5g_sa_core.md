@@ -13,7 +13,7 @@ Open5GS 2.8.0 implements a 3GPP Release 17 compliant 5G Standalone (SA) Core usi
 When the gNB runs on the same VM as the Core, `127.0.0.5` (AMF NGAP) and `127.0.0.7` (UPF GTP-U) can be used directly. When the gNB runs on a separate VM, `amf.ngap.server.address` in `/etc/open5gs/amf.yaml` and `upf.gtpu.server.address` in `/etc/open5gs/upf.yaml` MUST bind to the Core VM's reachable IP address.
 
 ## PLMN Identity (`mcc`, `mnc`), Tracking Area Code (`tac`), and Official `amf.yaml` / `nrf.yaml`
-In Open5GS, the Public Land Mobile Network (PLMN) identity consists of `mcc` (3 digits, default `"999"`) and `mnc` (2 or 3 digits, default `"70"`). The PLMN and Tracking Area Code (`tac`) configured in `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` (`guami`, `tai`, and `plmn_support`) MUST match the gNB (`gnb.yaml`) and UE (`ue.yaml`) configurations:
+In Open5GS, the Public Land Mobile Network (PLMN) identity consists of `mcc` (3 digits, default `"001"`) and `mnc` (2 or 3 digits, default `"01"`). The PLMN and Tracking Area Code (`tac`) configured in `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` (`guami`, `tai`, and `plmn_support`) MUST match the gNB (`gnb.yaml`) and UE (`ue.yaml`) configurations:
 - **Valid TAC range**: `tac` is a 24-bit integer in the range `1` to `16777213` (`0x000001` to `0xFFFFFD`).
 - **Reserved TAC values**: Per 3GPP TS 38.413 / TS 23.003, `0` (`0x000000`) and `16777214` (`0xFFFFFE`) are reserved to indicate that no TAC is broadcast, and `16777215` (`0xFFFFFF`) is invalid. Never use `0` or `0xFFFFFE` (`16777214`).
 
@@ -23,8 +23,8 @@ Official `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` structure:
 nrf:
   serving:
     - plmn_id:
-        mcc: 999
-        mnc: 70
+        mcc: '001'
+        mnc: '01'
   sbi:
     server:
       - address: 127.0.0.10
@@ -44,20 +44,20 @@ amf:
       - address: 127.0.0.5
   guami:
     - plmn_id:
-        mcc: 999
-        mnc: 70
+        mcc: '001'
+        mnc: '01'
       amf_id:
         region: 2
         set: 1
   tai:
     - plmn_id:
-        mcc: 999
-        mnc: 70
+        mcc: '001'
+        mnc: '01'
       tac: 1
   plmn_support:
     - plmn_id:
-        mcc: 999
-        mnc: 70
+        mcc: '001'
+        mnc: '01'
       s_nssai:
         - sst: 1
   security:
@@ -119,8 +119,8 @@ smf:
             - iot
       tai:
         - plmn_id:
-            mcc: 999
-            mnc: 70
+            mcc: '001'
+            mnc: '01'
           tac: 1
 ```
 
@@ -150,6 +150,6 @@ To bridge UE traffic from the UPF (`ogstun`) to the external WAN (Internet) when
 
 ## Subscriber Provisioning in MongoDB 8.0 (`open5gs.subscribers`)
 5G NR employs mutual authentication between the UE and UDM/AUSF/UDR using subscriber records stored in MongoDB (`mongodb://localhost/open5gs`, collection `subscribers`). Each subscriber document requires:
-- **`imsi`**: 15-digit string starting with `<MCC><MNC>` (e.g., `"999700000000001"`), matching `supi: "imsi-999700000000001"` in UERANSIM `ue.yaml`.
+- **`imsi`**: 15-digit string starting with `<MCC><MNC>` (e.g., `"001010000000001"`), matching `supi: "imsi-001010000000001"` in UERANSIM `ue.yaml`.
 - **`security`**: Permanent subscriber key `k` (default `"465B5CE8B199B49FAA5F0A2EE238A6BC"`), operator key `opc` (default `"E8ED289DEBA952E4283B54E88E6183CA"`), and authentication management field `amf: "8000"`.
 - **`slice`**: Array of authorized `s_nssai` objects (`sst` and optional `sd`), each listing its authorized `session` Data Network Names (`name: "internet"`, `type: 3` for IPv4, QoS `5qi: 9`, ARP).

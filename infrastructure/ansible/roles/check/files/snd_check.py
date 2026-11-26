@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""snd-check: is the deployed 5G network working?
+
+Compares the running network with /var/lib/snd/expected.json (written by render())
+and prints JSON: {"ok", "checks": [{name, target, passed, detail}], "error_lines"}.
+Run as root (reads the journal, runs ping inside the UE namespaces).
+Standard library only: runs on a clean Ubuntu.
+"""
+
+import argparse
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import traceback
+
+EXPECTED = "/var/lib/snd/expected.json"
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+) SD:0x([0-9a-fA-F]+)\]")
+NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
+
+
+def run(*cmd: str) -> tuple[int, str]:
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def journal(unit: str, since: str | None = None) -> str:
+    """Log lines of the unit's current run only (older runs are ignored), optionally only after `since`."""
+    _, inv = run("systemctl", "show", unit, "-p", "InvocationID", "--value")
+    inv = inv.strip()
+    if not inv:
+        return ""
+    cmd = ["journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "cat", "--no-pager"]
+    if since:
+        cmd += ["--since", since]
+    _, out = run(*cmd)
+    return ANSI.sub("", out)
+
+
+def started_at(unit: str) -> str | None:
+    """When the unit last started, as '@<unix seconds>' for journalctl --since."""
+    _, out = run("systemctl", "show", unit, "-p", "ActiveEnterTimestamp", "--value", "--timestamp=unix")
+    out = out.strip()
+    return out if out.startswith("@") else None
+
+
+class Waiter:
+    """Polls until a condition holds; all waits share one time budget."""
+
+    def __init__(self, timeout: float):
+        self.deadline = time.monotonic() + timeout
+
+    def until(self, fn):
+        while True:
+            result = fn()
+            if result or time.monotonic() >= self.deadline:
+                return result
+            time.sleep(1)
+
+
+def tun_ip(namespace: str) -> str | None:
+    code, out = run("ip", "netns", "exec", namespace, "ip", "-4", "-o", "addr", "show")
+    if code != 0:
+        return None
+    for line in out.splitlines():
+        if "uesimtun" in line:
+            return line.split()[3].split("/")[0]
+    return None
+
+
+def namespace_for(imsi: str, dnn: str) -> str | None:
+    _, out = run("ip", "netns", "list")
+    prefix = f"ueransim-{imsi}-{dnn}-psi"
+    for line in out.splitlines():
+        name = line.split()[0] if line.strip() else ""
+        if name.startswith(prefix):
+            return name
+    return None
+
+
+def start_ping(namespace: str, host: str) -> subprocess.Popen:
+    """Start a ping without waiting for it; .wait() == 0 means it got replies."""
+    return subprocess.Popen(["ip", "netns", "exec", namespace, "ping", "-c", "3", "-W", "2", host],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def parse_slices(amf_log: str) -> dict[str, tuple[int, int]]:
+    """IMSI -> (SST, SD) from the AMF's session lines; the last line wins."""
+    slices = {}
+    for m in SLICE_LINE.finditer(amf_log):
+        slices[m.group(1)] = (int(m.group(3)), int(m.group(4), 16))
+    return slices
+
+
+def nat_subnets(nft_ruleset: str) -> set[str]:
+    """Subnets that have a masquerade rule in `nft list table ip snd_nat` output."""
+    found = set()
+    for line in nft_ruleset.splitlines():
+        m = re.search(r"ip saddr (\S+) .*masquerade", line)
+        if m:
+            found.add(m.group(1))
+    return found
+
+
+def subscriber_imsis() -> set[str] | None:
+    code, out = run("mongosh", "open5gs", "--quiet", "--eval",
+                    'JSON.stringify(db.subscribers.distinct("imsi"))')
+    if code != 0:
+        return None
+    try:
+        return set(json.loads(out.strip().splitlines()[-1]))
+    except (ValueError, IndexError):
+        return None
+
+
+def check(expected: dict, timeout: float) -> list[dict]:
+    results = []
+    wait = Waiter(timeout)
+
+    def add(name, target, passed, detail=""):
+        results.append({"name": name, "target": target, "passed": bool(passed), "detail": detail})
+
+    # Core programs
+    for nf in expected["nfs"]:
+        _, state = run("systemctl", "is-active", f"open5gs-{nf}d")
+        add("nf_running", nf, state.strip() == "active", state.strip())
+
+    # Subscribers in MongoDB = UEs in the spec
+    want = {ue["imsi"] for ue in expected["ues"]}
+    have = subscriber_imsis()
+    if have is None:
+        add("subscribers", None, False, "could not read MongoDB")
+    else:
+        missing, extra = sorted(want - have), sorted(have - want)
+        detail = f"{len(have & want)}/{len(want)} provisioned"
+        if missing:
+            detail += f"; missing {', '.join(missing)}"
+        if extra:
+            detail += f"; unexpected {', '.join(extra)}"
+        add("subscribers", None, not missing and not extra, detail)
+
+    # Host network: these failures leave no log line anywhere, only the ping fails.
+    nat_dnns = {d["name"]: d["subnet"] for ue in expected["ues"] for d in ue["dnns"] if d["nat"]}
+    if nat_dnns:
+        with open("/proc/sys/net/ipv4/ip_forward") as f:
+            on = f.read().strip() == "1"
+        add("forwarding", None, on, "IP forwarding on" if on else "IP forwarding is off")
+
+        _, ruleset = run("nft", "list", "table", "ip", "snd_nat")
+        have_nat = nat_subnets(ruleset)
+        for name, subnet in sorted(nat_dnns.items()):
+            ok = subnet in have_nat
+            add("nat", name, ok, f"masquerade for {subnet}" if ok else f"no NAT rule for {subnet}")
+
+        ok = run("ping", "-c", "2", "-W", "2", "8.8.8.8")[0] == 0
+        add("vm_internet", None, ok, "VM reaches 8.8.8.8" if ok else "the VM itself has no internet")
+
+    # gNB connected to the AMF (one gNB for now: service snd-gnb)
+    for gnb in expected["gnbs"]:
+        ok = wait.until(lambda: "NG Setup procedure is successful" in journal("snd-gnb"))
+        add("gnb_connected", gnb, ok, "NG Setup successful" if ok else "no NG Setup in gNB log")
+
+    # Registration per UE
+    group_size = {}
+    for ue in expected["ues"]:
+        group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
+
+    def registered(ue):
+        # nr-ue tags lines with the IMSI only when it runs more than one UE.
+        tag = f"[{ue['imsi']}|nas]" if group_size[ue["group"]] > 1 else "[nas]"
+        return any(tag in line and "Initial Registration is successful" in line
+                   for line in journal(f"snd-ue@{ue['group']}").splitlines())
+
+    for ue in expected["ues"]:
+        ok = wait.until(lambda: registered(ue))
+        add("ue_registered", ue["imsi"], ok, "" if ok else "no successful registration in UE log")
+
+    # Data connection per UE and DNN
+    sessions = []  # (target, dnn, namespace) of every session, pinged below
+    for ue in expected["ues"]:
+        for dnn in ue["dnns"]:
+            target = f"{ue['imsi']}/{dnn['name']}"
+            subnet = ipaddress.ip_network(dnn["subnet"])
+
+            def session():
+                ns = namespace_for(ue["imsi"], dnn["name"])
+                ip = tun_ip(ns) if ns else None
+                return (ns, ip) if ip else None
+
+            found = wait.until(session)
+            if not found:
+                add("pdu_session", target, False, "no tunnel interface with an IP")
+                add("ping" if dnn["nat"] else "isolated", target, False, "no PDU session")
+                continue
+            ns, ip = found
+            in_pool = ipaddress.ip_address(ip) in subnet
+            add("pdu_session", target, in_pool,
+                ip if in_pool else f"{ip} is outside {dnn['subnet']}")
+            sessions.append((target, dnn, ns))
+
+    # Traffic: all pings at once. A failing ping takes ~4 s; one by one, a broken
+    # network with many UEs would take minutes (and get_checks would time out).
+    pings = [(target, dnn, start_ping(ns, "8.8.8.8"), None if dnn["nat"] else start_ping(ns, dnn["gateway"]))
+             for target, dnn, ns in sessions]
+    for target, dnn, net, gw in pings:
+        net_ok = net.wait() == 0
+        if dnn["nat"]:
+            add("ping", target, net_ok, "8.8.8.8 reachable" if net_ok else "8.8.8.8 unreachable")
+        else:
+            # No NAT: the gateway answers but the internet must not.
+            gw_ok = gw.wait() == 0
+            ok = gw_ok and not net_ok
+            detail = ("gateway reachable, internet blocked" if ok else
+                      "gateway unreachable" if not gw_ok else "internet reachable without NAT")
+            add("isolated", target, ok, detail)
+
+    # Slice per UE, from the AMF log. The AMF may run longer than the UEs, so only
+    # lines written after the UE's service started count.
+    slices_by_group = {}
+    for group in group_size:
+        unit = f"snd-ue@{group}"
+        start = started_at(unit)
+        slices_by_group[group] = parse_slices(journal("open5gs-amfd", since=start)) if start else {}
+    for ue in expected["ues"]:
+        want_slice = (ue["sst"], int(ue["sd"], 16) if ue["sd"] else NO_SD)
+        got = slices_by_group[ue["group"]].get(ue["imsi"])
+        if got is None:
+            add("slice", ue["imsi"], False, "no session line in AMF log")
+        else:
+            sd = "none" if got[1] == NO_SD else f"{got[1]:06x}"
+            add("slice", ue["imsi"], got == want_slice, f"SST {got[0]} SD {sd}")
+
+    return results
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check the deployed 5G network.")
+    parser.add_argument("--expected", default=EXPECTED)
+    parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for the network")
+    args = parser.parse_args()
+
+    if os.geteuid() != 0:
+        print("snd-check must run as root", file=sys.stderr)
+        return 2
+
+    with open(args.expected) as f:
+        expected = json.load(f)
+
+    checks = check(expected, args.timeout)
+    ok = all(c["passed"] for c in checks)
+    print(json.dumps({"ok": ok, "checks": checks, "error_lines": []}, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        # A crash must not look like "a check failed" (exit 1): exit 2 fails the deploy step.
+        traceback.print_exc()
+        sys.exit(2)

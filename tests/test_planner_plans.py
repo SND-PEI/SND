@@ -151,7 +151,7 @@ def test_invalid_envelopes_rejected(payload):
 
 def test_numeric_strings_and_extra_spec_fields_rejected():
     candidate = proposal()
-    candidate['network_spec']['virtual_machines'][0]['memory_mb'] = '4096'
+    candidate['network_spec']['virtual_machines'][0]['memory_mib'] = '4096'
     with pytest.raises(ValidationError):
         parse_result(json.dumps(candidate))
     candidate = proposal()
@@ -169,7 +169,7 @@ def test_conversation_saves_only_validated_json_and_returns_typed_result():
     assert isinstance(reply.result, PlanProposal)
     stored = repo.append_turn.await_args.args[3]
     assert json.loads(stored)['status'] == 'proposal'
-    assert json.loads(stored)['network_spec']['schema_version'] == '2.0'
+    assert json.loads(stored)['network_spec']['schema_version'] == '3.0'
 
 
 def test_invalid_result_never_saved_to_history():
@@ -339,28 +339,28 @@ def test_software_versions_are_documentary_not_deployment_pins():
         parse_result(json.dumps({**proposal(), 'software_versions': versions}))
 
 
-def test_vm_units_are_decimal_and_do_not_add_fields_to_networkspec():
+def test_vm_units_are_binary_and_do_not_add_fields_to_networkspec():
     vm = parse_result(json.dumps(proposal())).network_spec.virtual_machines[0]
-    assert vm.memory_mb == 4096
-    assert vm.memory_bytes == 4_096_000_000
-    assert vm.memory_bytes / 2**20 == 3906.25
-    assert vm.disk_bytes == vm.disk_gb * 1_000_000_000
-    assert vm.disk_bytes / 2**30 != vm.disk_gb
+    assert vm.memory_mib == 4096
+    assert vm.memory_bytes == 4_294_967_296
+    assert vm.memory_bytes / 2**20 == 4096
+    assert vm.disk_bytes == vm.disk_mib * 2**20
+    assert vm.disk_bytes / 2**30 == 40.5
     assert 'memory_bytes' not in vm.model_dump()
     assert 'disk_bytes' not in vm.model_dump()
     schema = vm.model_json_schema()['properties']
-    assert 'not MiB' in schema['memory_mb']['description']
-    assert 'not GiB' in schema['disk_gb']['description']
+    assert 'MiB' in schema['memory_mib']['description']
+    assert 'MiB' in schema['disk_mib']['description']
 
 
 def test_correction_failure_identifies_field_and_type_without_echoing_values():
     candidate = proposal()
-    candidate['network_spec']['virtual_machines'][0]['memory_mb'] = 'private-value'
+    candidate['network_spec']['virtual_machines'][0]['memory_mib'] = 'private-value'
     agent, _, _, _ = build([final(candidate)], max_corrections=0)
     with pytest.raises(PlannerError) as exc:
         asyncio.run(agent.plan('Rede'))
     message = str(exc.value)
-    assert 'network_spec.virtual_machines.0.memory_mb: int_type' in message
+    assert 'network_spec.virtual_machines.0.memory_mib: int_type' in message
     assert 'private-value' not in message
 
 
