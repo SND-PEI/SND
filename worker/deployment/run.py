@@ -34,7 +34,7 @@ def run_deployment(spec, deployment_id, on_step=None, vmid: int | None = None) -
     except Exception as e:
         step(vm_step, "failed")
         return {"status": "deploy_failed", "failed_step": vm_step, "checks": [],
-                "error_lines": [str(e)], "vmid": vmid, "ip": None}
+                "error_lines": [str(e), *getattr(e, "__notes__", [])], "vmid": vmid, "ip": None}
 
     # From here a VM exists: always return its vmid, or nobody can delete it.
     try:

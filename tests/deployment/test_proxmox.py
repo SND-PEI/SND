@@ -67,6 +67,15 @@ def test_create_vm(monkeypatch):
         proxmox.create_vm("test-1", px, settings=settings(bridge="vmbr0"))
 
 
+def test_create_vm_keeps_the_error_when_cleanup_fails():
+    px, _ = fake_proxmox(clone_status="clone timed out")
+    px.cluster.resources.get.side_effect = RuntimeError("VM is locked (clone)")
+
+    with pytest.raises(RuntimeError, match="clone timed out") as err:
+        proxmox.create_vm("test-1", px, settings=settings())
+    assert err.value.__notes__ == ["could not delete VM 130 (snd-test-1): VM is locked (clone)"]
+
+
 def test_create_vm_adds_snd_key(monkeypatch, tmp_path):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
     ssh_calls = []

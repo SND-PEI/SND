@@ -134,10 +134,13 @@ def create_vm(deployment_id, px: ProxmoxAPI | None = None, ssh_key: str | None =
         _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
         ip = _wait_ip(node, vmid, timeout=300)
         _wait_ssh(ip, timeout=300, key_file=ssh_key)
-    except Exception:
+    except Exception as e:
         # A half-made VM is useless, and the caller never gets its vmid. If another deploy got the
         # same vmid at the same moment, the name check leaves that VM alone.
-        delete_vm(vmid, deployment_id, px, settings)
+        try:
+            delete_vm(vmid, deployment_id, px, settings)
+        except Exception as cleanup:  # keep the real cause; say the VM may be left behind
+            e.add_note(f"could not delete VM {vmid} ({name}): {cleanup}")
         raise
     return vmid, ip
 
