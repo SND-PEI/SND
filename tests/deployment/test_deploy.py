@@ -4,6 +4,7 @@ import pytest
 
 import yaml
 
+from worker.deployment import deploy as deploy_module
 from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _inventory, _Phases, _result
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
@@ -85,6 +86,13 @@ def test_unreachable_vm_is_deploy_failed():
     assert result.failed_step == "Gathering Facts"
 
 
+def test_ansible_stopped_without_check_says_how():
+    result = _result([ok_event("Copy configs")], stopped="canceled, rc 137")
+
+    assert result.status == "deploy_failed"
+    assert result.error_lines == ["Ansible stopped before snd-check ran: canceled, rc 137"]
+
+
 def play(name):
     return {"event": "playbook_on_play_start", "event_data": {"play": name}}
 
@@ -122,3 +130,17 @@ def test_every_play_has_a_phase():
     plays = yaml.safe_load((ANSIBLE_DIR / "site.yml").read_text())
 
     assert [p["name"] for p in plays] == list(PHASES)
+
+
+def test_ansible_crash_fails_the_open_phase(monkeypatch):
+    def crash(**kw):
+        kw["event_handler"](play("Core"))
+        raise RuntimeError("ansible-playbook not found")
+
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", crash)
+    steps = []
+
+    with pytest.raises(RuntimeError):
+        deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
+    assert steps == [("core", "running"), ("core", "failed")]

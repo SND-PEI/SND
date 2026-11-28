@@ -11,6 +11,7 @@ from pathlib import Path
 
 import ansible_runner
 
+from shared.models.statuses import DeploymentPhase as Phase
 from worker.config_generator.render import render
 
 ANSIBLE_DIR = Path(__file__).parents[2] / "infrastructure/ansible"
@@ -20,7 +21,7 @@ CHECK_TASK = "Check the network"
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
 # Each play of site.yml is one phase the app shows (the app picks the text).
-PHASES = {"Core": "core", "gNB": "gnb", "UEs": "ues", "Checks": "checks"}
+PHASES = {"Core": Phase.CORE.value, "gNB": Phase.GNB.value, "UEs": Phase.UES.value, "Checks": Phase.CHECKS.value}
 FAILED_EVENTS = ("runner_on_failed", "runner_on_unreachable")
 
 
@@ -57,8 +58,9 @@ def _error_lines(res: dict) -> list[str]:
     return lines[-MAX_ERROR_LINES:]
 
 
-def _result(events) -> DeployResult:
-    """Reads the playbook events: the step that broke, or snd-check's JSON."""
+def _result(events, stopped: str = "unknown") -> DeployResult:
+    """Reads the playbook events: the step that broke, or snd-check's JSON.
+    stopped = how Ansible ended (status, rc), for when neither is there."""
     report = None
     for e in events:
         data = e.get("event_data", {})
@@ -69,7 +71,7 @@ def _result(events) -> DeployResult:
         if e["event"] == "runner_on_ok" and task == CHECK_TASK:
             report = json.loads(res["stdout"])
     if report is None:
-        return DeployResult("deploy_failed", error_lines=["snd-check did not run"])
+        return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
     return DeployResult(
         "ok" if report["ok"] else "not_working",
         checks=report["checks"],
@@ -122,16 +124,20 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
         _write_files(files, tmp / "files")
         (tmp / "inventory.ini").write_text(inventory)
         (tmp / "runner").mkdir()
-        run = ansible_runner.run(
-            private_data_dir=str(tmp / "runner"),
-            project_dir=str(ANSIBLE_DIR),
-            playbook="site.yml",
-            inventory=str(tmp / "inventory.ini"),
-            extravars={"files_dir": str(tmp / "files")},
-            quiet=True,
-            event_handler=handler,
-        )
-        result = _result(run.events)
+        try:
+            run = ansible_runner.run(
+                private_data_dir=str(tmp / "runner"),
+                project_dir=str(ANSIBLE_DIR),
+                playbook="site.yml",
+                inventory=str(tmp / "inventory.ini"),
+                extravars={"files_dir": str(tmp / "files")},
+                quiet=True,
+                event_handler=handler,
+            )
+            result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
+        except Exception:  # Ansible itself broke: don't leave the phase showing as running
+            phases.end("failed")
+            raise
         # Closes the last phase; also when the run stopped early (timeout).
         phases.end("failed" if result.status == "deploy_failed" else "succeeded")
         return result
