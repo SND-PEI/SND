@@ -151,6 +151,30 @@ def test_render_rejects_bad_names(scenario, name):
         render(spec)
 
 
+def test_render_rejects_long_names(scenario):
+    spec = scenario("s1")
+    spec.ue_groups[0].id = "a" * 33
+    with pytest.raises(ValueError, match="at most 32"):
+        render(spec)
+
+    spec = scenario("s1")
+    spec.dnns[0].name = "a" * 64
+    with pytest.raises(ValueError, match="at most 63"):
+        render(spec)
+
+
+@pytest.mark.parametrize("name", ["true", "null", "123"])
+def test_dnn_name_stays_a_string(scenario, name):
+    # Allowed names that YAML would read as a bool, nothing or a number unless quoted.
+    spec = scenario("s1")
+    spec.dnns[0].name = name
+    spec.ue_groups[0].dnn_names = [name]
+    files = render(spec)
+    for nf in ("smf", "upf"):
+        conf = yaml.safe_load(files[f"/etc/open5gs/{nf}.yaml"])
+        assert conf[nf]["session"][0]["dnn"] == name
+
+
 def test_render_rejects_too_many_ues(scenario):
     spec = scenario("s2")  # 10 UEs on internet
     spec.dnns[0].subnet = IPv4Network("192.168.100.0/29")  # room for 5

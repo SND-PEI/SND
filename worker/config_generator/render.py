@@ -22,6 +22,9 @@ EXPECTED = "/var/lib/snd/expected.json"
 # UE group ids and DNN names end up in file names, unit names (snd-ue@<id>), namespaces and YAML:
 # no spaces, slashes or dots, and no leading dash (`dnn: -` is a YAML list, not a name).
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+# DNN: 63 = longest DNS label (3GPP). Group id: goes into unit and file names; 32 is plenty.
+MAX_DNN_NAME = 63
+MAX_GROUP_ID = 32
 
 # Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
 MAX_UES = 1024
@@ -102,9 +105,13 @@ def _check(spec) -> None:
     # MVP: one gNB.
     if len(spec.gnbs) > 1:
         raise ValueError("Only one gNB is supported for now")
-    for kind, name in [("UE group id", g.id) for g in spec.ue_groups] + [("DNN name", d.name) for d in spec.dnns]:
+    names = [("UE group id", g.id, MAX_GROUP_ID) for g in spec.ue_groups]
+    names += [("DNN name", d.name, MAX_DNN_NAME) for d in spec.dnns]
+    for kind, name, longest in names:
         if not NAME.fullmatch(name):
             raise ValueError(f"{kind} {name!r}: use lowercase letters, digits and dashes, starting with a letter or digit")
+        if len(name) > longest:
+            raise ValueError(f"{kind} {name!r}: at most {longest} characters")
     # Before derive(): a huge count would build that many subscribers in memory.
     total = sum(g.count for g in spec.ue_groups)
     if total > MAX_UES:

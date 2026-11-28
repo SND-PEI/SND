@@ -18,7 +18,7 @@ upf:
 {% for d in derived.dnns %}
     - subnet: {{ d.subnet }}
       gateway: {{ d.gateway }}
-      dnn: {{ d.name }}
+      dnn: '{{ d.name }}'
 {% if d.tun != "ogstun" %}
       dev: {{ d.tun }}
 {% endif %}
