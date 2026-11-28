@@ -95,6 +95,12 @@ def _step(event) -> tuple[str, str] | None:
     return data["task"], status
 
 
+def _last_task(events) -> str | None:
+    """The task that was running when the playbook stopped (e.g. the one that hung)."""
+    starts = [e["event_data"].get("task") for e in events if e.get("event") == "playbook_on_task_start"]
+    return starts[-1] if starts else None
+
+
 def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None) -> DeployResult:
     """hosts = VM address per role, e.g. the same IP three times on one VM.
     on_step(name, status) is called as each Ansible task starts and ends.
@@ -124,5 +130,6 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
             timeout=DEPLOY_TIMEOUT,
         )
         if run.status == "timeout":
-            return DeployResult("deploy_failed", error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
+            return DeployResult("deploy_failed", failed_step=_last_task(run.events),
+                                error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
         return _result(run.events)

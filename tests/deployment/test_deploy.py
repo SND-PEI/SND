@@ -104,11 +104,14 @@ def test_other_events_are_not_steps():
     assert _step({"event": "playbook_on_stats", "event_data": {}}) is None
 
 
-def test_timeout_is_deploy_failed(monkeypatch):
+def test_timeout_names_the_task_that_hung(monkeypatch):
+    started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
+               for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
     monkeypatch.setattr(deploy_module, "render", lambda spec: {})
     monkeypatch.setattr(deploy_module.ansible_runner, "run",
-                        lambda **kw: SimpleNamespace(status="timeout", events=[]))
+                        lambda **kw: SimpleNamespace(status="timeout", events=started))
 
     result = deploy_module.deploy(None, ONE_VM)
 
-    assert (result.status, result.error_lines) == ("deploy_failed", ["deploy timed out after 900 s"])
+    assert (result.status, result.failed_step, result.error_lines) == (
+        "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
