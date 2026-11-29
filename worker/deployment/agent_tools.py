@@ -1,13 +1,16 @@
 """Read-only tools the diagnosis agent can call on a deployed network.
 
-Each tool runs one fixed command on the VM over ssh and returns plain data.
-The agent never sends its own commands.
+Each tool runs one fixed command on the VMs over ssh and returns plain data.
+The agent never sends its own commands. `vms` is the deployment's list from run_deployment
+([{role, vmid, ip}]); the caller fills it from the deployment, never the model.
 """
 
 import json
-import os
 import shlex
 import subprocess
+
+from worker.deployment.deploy import merge_reports
+from worker.deployment.settings import ssh_key
 
 SSH_USER = "atnoguser"  # same user deploy() uses
 SSH_TIMEOUT = 30  # seconds for the whole command
@@ -15,10 +18,10 @@ SSH_TIMEOUT = 30  # seconds for the whole command
 
 def _ssh(host: str, command: str) -> tuple[int, str]:
     """Run a command on the VM; returns (exit code, stdout). Raises OSError if ssh can't connect."""
-    # SND's key from the environment, not a tool argument: the agent must not choose keys.
-    key = ["-i", os.environ["SND_SSH_KEY"]] if os.environ.get("SND_SSH_KEY") else []
+    # SND's key from the worker's settings, not a tool argument: the agent must not choose keys.
+    key = ssh_key()
     p = subprocess.run(
-        ["ssh", *key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+        ["ssh", *(["-i", key] if key else []), "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
          # fresh clones reuse IPs with new host keys: don't check or store them (as Ansible does)
          "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
          f"{SSH_USER}@{host}", command],
@@ -29,26 +32,41 @@ def _ssh(host: str, command: str) -> tuple[int, str]:
     return p.returncode, p.stdout
 
 
-def get_checks(host: str) -> dict:
-    """Run snd-check on the VM now. Same shape as snd-check: {ok, checks, error_lines}."""
+def _checks_on(vm: dict) -> dict:
+    """snd-check on one VM, for the parts it runs (role "all" = everything)."""
+    roles = "" if vm["role"] == "all" else f" --roles {vm['role']}"
     try:
-        _, out = _ssh(host, "sudo snd-check --timeout 5")
+        _, out = _ssh(vm["ip"], f"sudo snd-check --timeout 5{roles}")
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
-        return {"ok": False, "checks": [], "error_lines": [f"could not run snd-check on {host}: {e}"]}
+        return {"ok": False, "checks": [], "error_lines": [f"could not run snd-check on {vm['ip']}: {e}"]}
 
 
-def read_logs(host: str, source: str, contains: str | None = None,
+def get_checks(vms: list[dict]) -> dict:
+    """Run snd-check on every VM now. Same shape as snd-check: {ok, checks, error_lines}."""
+    return merge_reports([_checks_on(vm) for vm in vms])
+
+
+def _vm_for(vms: list[dict], source: str) -> dict | None:
+    """The VM a log lives on: gnb on the gNB's, ue:<group> on the UEs', every core NF on the core's."""
+    role = "gnb" if source == "gnb" else "ue" if source.startswith("ue:") else "core"
+    return next((vm for vm in vms if vm["role"] in (role, "all")), None)
+
+
+def read_logs(vms: list[dict], source: str, contains: str | None = None,
               since: str = "deploy", limit: int = 50) -> list[dict] | dict:
-    """Read one log on the VM, like a safe grep. source: a core NF (amf, smf, ...), gnb or ue:<group>.
+    """Read one log, like a safe grep. source: a core NF (amf, smf, ...), gnb or ue:<group>.
 
     Returns [{source, time, line}], or {"error": ...} if the source is unknown or the VM can't be reached.
     """
+    vm = _vm_for(vms, source)
+    if vm is None:
+        return {"error": f"no VM runs {source!r} in this deployment"}
     cmd = ["sudo", "snd-logs", source, "--since", str(since), "--limit", str(limit)]
     if contains:
         cmd += ["--contains", contains]
     try:
-        _, out = _ssh(host, shlex.join(cmd))  # every value quoted: the agent can't add shell commands
+        _, out = _ssh(vm["ip"], shlex.join(cmd))  # every value quoted: the agent can't add shell commands
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
-        return {"error": f"could not read logs on {host}: {e}"}
+        return {"error": f"could not read logs on {vm['ip']}: {e}"}

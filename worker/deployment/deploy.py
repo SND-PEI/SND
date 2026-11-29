@@ -59,6 +59,15 @@ def _error_lines(res: dict) -> list[str]:
     return lines[-MAX_ERROR_LINES:]
 
 
+def merge_reports(reports: list[dict]) -> dict:
+    """snd-check reports from several VMs -> one: ok only if every VM is ok."""
+    return {
+        "ok": all(r["ok"] for r in reports),
+        "checks": [c for r in reports for c in r["checks"]],
+        "error_lines": [line for r in reports for line in r["error_lines"]],
+    }
+
+
 def _result(events, stopped: str = "unknown") -> DeployResult:
     """Reads the playbook events: the step that broke, or snd-check's JSON.
     stopped = how Ansible ended (status, rc), for when neither is there."""
@@ -73,11 +82,9 @@ def _result(events, stopped: str = "unknown") -> DeployResult:
             reports.append(json.loads(res["stdout"]))
     if not reports:
         return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
-    return DeployResult(
-        "ok" if all(r["ok"] for r in reports) else "not_working",
-        checks=[c for r in reports for c in r["checks"]],
-        error_lines=[line for r in reports for line in r["error_lines"]],
-    )
+    report = merge_reports(reports)
+    return DeployResult("ok" if report["ok"] else "not_working", checks=report["checks"],
+                        error_lines=report["error_lines"])
 
 
 class _Phases:
