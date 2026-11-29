@@ -72,6 +72,15 @@ def test_timeout_names_the_task_that_hung(monkeypatch):
         "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
 
 
+def test_reports_from_every_vm_are_merged():
+    core = [{"name": "nf_running", "target": "amf", "passed": True, "detail": ""}]
+    ue = [{"name": "ping", "target": "001010000000001/internet", "passed": False, "detail": "8.8.8.8 unreachable"}]
+
+    result = _result([check_event(True, core), check_event(False, ue)])
+
+    assert (result.status, result.checks) == ("not_working", core + ue)
+
+
 def test_ansible_stopped_without_check_says_how():
     result = _result([ok_event("Copy configs")], stopped="canceled, rc 137")
 

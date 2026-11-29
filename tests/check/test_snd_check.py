@@ -76,8 +76,7 @@ def test_check(monkeypatch):
 
     monkeypatch.setattr(snd_check, "start_ping", FakePing)
     monkeypatch.setattr(snd_check, "run", run)
-    monkeypatch.setattr(snd_check, "journal", lambda unit, since=None: logs.get(unit, ""))
-    monkeypatch.setattr(snd_check, "started_at", lambda unit: None)
+    monkeypatch.setattr(snd_check, "journal", lambda unit: logs.get(unit, ""))
 
     results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, timeout=1)}
 
@@ -90,3 +89,9 @@ def test_check(monkeypatch):
     assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
     # all pings start before the first one is waited for (one by one would time out get_checks)
     assert events == ["start"] * 4 + ["wait"] * 4
+
+    # on 3 VMs each VM runs only its own part
+    names = lambda roles: {c["name"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
+    assert names(["core"]) == {"subscribers", "forwarding", "nat", "vm_internet", "slice"}
+    assert names(["gnb"]) == {"gnb_connected"}
+    assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}

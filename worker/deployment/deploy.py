@@ -62,7 +62,7 @@ def _error_lines(res: dict) -> list[str]:
 def _result(events, stopped: str = "unknown") -> DeployResult:
     """Reads the playbook events: the step that broke, or snd-check's JSON.
     stopped = how Ansible ended (status, rc), for when neither is there."""
-    report = None
+    reports = []  # one snd-check report per VM
     for e in events:
         data = e.get("event_data", {})
         task = data.get("task")
@@ -70,13 +70,13 @@ def _result(events, stopped: str = "unknown") -> DeployResult:
         if e["event"] in FAILED_EVENTS and not data.get("ignore_errors"):
             return DeployResult("deploy_failed", failed_step=task, error_lines=_error_lines(res))
         if e["event"] == "runner_on_ok" and task == CHECK_TASK:
-            report = json.loads(res["stdout"])
-    if report is None:
+            reports.append(json.loads(res["stdout"]))
+    if not reports:
         return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
     return DeployResult(
-        "ok" if report["ok"] else "not_working",
-        checks=report["checks"],
-        error_lines=report["error_lines"],
+        "ok" if all(r["ok"] for r in reports) else "not_working",
+        checks=[c for r in reports for c in r["checks"]],
+        error_lines=[line for r in reports for line in r["error_lines"]],
     )
 
 

@@ -21,8 +21,9 @@
 
 # Exit 0 = all passed, 1 = some check failed, anything else = the script itself broke.
 # A failed check is a result, not a deploy error: the playbook only fails if snd-check breaks.
+# Each VM checks the parts it runs (one VM: all three).
 - name: Check the network
-  ansible.builtin.command: snd-check
+  ansible.builtin.command: "snd-check --roles {{ group_names | intersect(['core', 'gnb', 'ue']) | join(',') }}"
   register: snd_check
   changed_when: false
   failed_when: snd_check.rc not in [0, 1]
