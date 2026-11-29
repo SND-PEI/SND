@@ -138,6 +138,26 @@ def test_render_rejects_second_gnb(scenario):
         render(spec)
 
 
+# (core, gNB, each UE group) -> VM; S4 has two UE groups
+@pytest.mark.parametrize("core, gnb, ues, ok", [
+    ("vm-1", "vm-1", ["vm-1", "vm-1"], True),
+    ("vm-1", "vm-2", ["vm-3", "vm-3"], True),
+    ("vm-1", "vm-1", ["vm-2", "vm-2"], False),  # core + gNB together
+    ("vm-1", "vm-2", ["vm-2", "vm-2"], False),  # gNB + UEs together
+    ("vm-1", "vm-2", ["vm-3", "vm-1"], False),  # UE groups split
+])
+def test_render_layouts(scenario, core, gnb, ues, ok):
+    spec = scenario("s4")
+    spec.core.vm_id, spec.gnbs[0].vm_id = core, gnb
+    for group, vm in zip(spec.ue_groups, ues, strict=True):
+        group.vm_id = vm
+
+    if ok:
+        render(spec)
+    else:
+        with pytest.raises(ValueError, match="three different VMs"):
+            render(spec)
+
 @pytest.mark.parametrize("name", ["my group", "a/b", "../../x", "Phones", "-"])
 def test_render_rejects_bad_names(scenario, name):
     spec = scenario("s1")
