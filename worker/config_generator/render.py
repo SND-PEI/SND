@@ -29,6 +29,10 @@ MAX_GROUP_ID = 32
 # Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
 MAX_UES = 1024
 
+# Where the gNB finds the AMF (N2) and the UPF (N3), and the UEs find the gNB. On one VM: Open5GS's and
+# UERANSIM's own loopback defaults. On 3 VMs: the core's and the gNB's IPs.
+ONE_VM_IPS = {"amf": "127.0.0.5", "upf": "127.0.0.7", "gnb": "127.0.0.1"}
+
 # 5G core programs that must be running (open5gs-<name>d).
 CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
 
@@ -130,8 +134,11 @@ def _check(spec) -> None:
             raise ValueError(f"DNN {d.name}: {ues} UEs but {d.subnet} has room for {room}")
 
 
-def render(spec) -> dict[str, str]:
+def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
+    """addresses = VM IP per role, {"core": ip, "gnb": ip, "ue": ip}; None = everything on one VM."""
     _check(spec)
+    ip = ONE_VM_IPS if addresses is None else \
+        {"amf": addresses["core"], "upf": addresses["core"], "gnb": addresses["gnb"]}
     derived = derive(spec)
     slices = {s.id: s for s in spec.slices}
     context = {
@@ -140,6 +147,7 @@ def render(spec) -> dict[str, str]:
         "slices": spec.slices,
         "gnb_slices": [slices[i] for i in spec.gnbs[0].slice_ids],
         "derived": derived,
+        "ip": ip,
     }
 
     def r(template, **extra):

@@ -158,6 +158,22 @@ def test_render_layouts(scenario, core, gnb, ues, ok):
         with pytest.raises(ValueError, match="three different VMs"):
             render(spec)
 
+
+def test_render_three_vm_addresses(scenario):
+    spec = scenario("s1")
+    spec.core.vm_id, spec.gnbs[0].vm_id, spec.ue_groups[0].vm_id = "vm-1", "vm-2", "vm-3"
+    core, gnb = "10.255.32.91", "10.255.32.78"
+
+    files = render(spec, {"core": core, "gnb": gnb, "ue": "10.255.32.141"})
+    load = lambda path: yaml.safe_load(files[path])
+    gnb_yaml = load("/etc/ueransim/gnb.yaml")
+
+    assert load("/etc/open5gs/amf.yaml")["amf"]["ngap"]["server"][0]["address"] == core
+    assert load("/etc/open5gs/upf.yaml")["upf"]["gtpu"]["server"][0]["address"] == core
+    assert (gnb_yaml["linkIp"], gnb_yaml["ngapIp"], gnb_yaml["gtpIp"]) == (gnb, gnb, gnb)
+    assert gnb_yaml["amfConfigs"][0]["address"] == core
+    assert load("/etc/ueransim/ue-ues.yaml")["gnbSearchList"] == [gnb]
+
 @pytest.mark.parametrize("name", ["my group", "a/b", "../../x", "Phones", "-"])
 def test_render_rejects_bad_names(scenario, name):
     spec = scenario("s1")
