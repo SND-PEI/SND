@@ -59,6 +59,20 @@ def test_result(events, status, failed_step, error_lines):
         assert result.checks == CHECK
 
 
+@pytest.mark.parametrize("hosts, addresses", [
+    (ONE_VM, None),
+    ({"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}),
+], ids=["one_vm", "three_vms"])
+def test_addresses_only_for_three_vms(monkeypatch, hosts, addresses):
+    seen = []
+    monkeypatch.setattr(deploy_module, "render", lambda spec, addresses=None: seen.append(addresses) or {})
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", lambda **kw: SimpleNamespace(status="successful", rc=0, events=[]))
+
+    deploy_module.deploy(None, hosts)
+
+    assert seen == [addresses]
+
+
 def test_timeout_names_the_task_that_hung(monkeypatch):
     started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
                for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]

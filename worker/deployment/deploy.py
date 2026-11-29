@@ -125,7 +125,8 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
         return True  # keep the event for _result
 
     inventory = _inventory(hosts, ssh_key)
-    files = render(spec)
+    # One VM keeps the loopback addresses; on 3 VMs the files need each VM's IP.
+    files = render(spec) if len(set(hosts.values())) == 1 else render(spec, hosts)
     with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:
         tmp = Path(tmp)
         _write_files(files, tmp / "files")
