@@ -66,6 +66,7 @@ def test_result(events, status, failed_step, error_lines):
 def test_addresses_only_for_three_vms(monkeypatch, hosts, addresses):
     seen = []
     monkeypatch.setattr(deploy_module, "render", lambda spec, addresses=None: seen.append(addresses) or {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: len(set(hosts.values())))
     monkeypatch.setattr(deploy_module.ansible_runner, "run", lambda **kw: SimpleNamespace(status="successful", rc=0, events=[]))
 
     deploy_module.deploy(None, hosts)
@@ -73,10 +74,24 @@ def test_addresses_only_for_three_vms(monkeypatch, hosts, addresses):
     assert seen == [addresses]
 
 
+@pytest.mark.parametrize("vms, hosts", [
+    (3, ONE_VM),
+    (1, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}),
+    (3, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.6"}),
+], ids=["spec_3_hosts_1", "spec_1_hosts_3", "spec_3_hosts_2"])
+def test_hosts_must_match_the_spec(monkeypatch, vms, hosts):
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: vms)
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", lambda **kw: pytest.fail("Ansible must not run"))
+
+    with pytest.raises(ValueError, match=f"needs {vms} VM"):
+        deploy_module.deploy(None, hosts)
+
+
 def test_timeout_names_the_task_that_hung(monkeypatch):
     started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
                for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
     monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
     monkeypatch.setattr(deploy_module.ansible_runner, "run",
                         lambda **kw: SimpleNamespace(status="timeout", events=started))
 
@@ -147,6 +162,7 @@ def test_ansible_crash_fails_the_open_phase(monkeypatch):
         raise RuntimeError("ansible-playbook not found")
 
     monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
     monkeypatch.setattr(deploy_module.ansible_runner, "run", crash)
     steps = []
 

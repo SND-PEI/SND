@@ -12,7 +12,7 @@ from pathlib import Path
 import ansible_runner
 
 from shared.models.statuses import DeploymentPhase as Phase
-from worker.config_generator.render import render
+from worker.config_generator.render import render, vm_count
 
 ANSIBLE_DIR = Path(__file__).parents[2] / "infrastructure/ansible"
 ROLES = ("core", "gnb", "ue")
@@ -125,6 +125,10 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
         return True  # keep the event for _result
 
     inventory = _inventory(hosts, ssh_key)
+    # Before anything is copied: the VMs must be the ones the spec asks for.
+    vms, ips = vm_count(spec), len(set(hosts.values()))
+    if ips != vms:
+        raise ValueError(f"The spec needs {vms} VM(s) but hosts has {ips} different IP(s)")
     # One VM keeps the loopback addresses; on 3 VMs the files need each VM's IP.
     files = render(spec) if len(set(hosts.values())) == 1 else render(spec, hosts)
     with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:

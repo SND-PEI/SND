@@ -104,18 +104,23 @@ def _expected(spec, derived) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
+def vm_count(spec) -> int:
+    """1 or 3: everything on one VM, or core / gNB / UEs each on their own VM. Anything else is refused."""
+    core, gnb = spec.core.vm_id, spec.gnbs[0].vm_id
+    ue_vms = {g.vm_id for g in spec.ue_groups}
+    if {core, gnb, *ue_vms} == {core}:
+        return 1
+    if len(ue_vms) == 1 and len({core, gnb, *ue_vms}) == 3:
+        return 3
+    raise ValueError("Put everything on one VM, or the core, the gNB and all UE groups on three different VMs")
+
+
 def _check(spec) -> None:
     """Raises ValueError for specs we can't deploy, before any file (or VM) exists."""
     # MVP: one gNB.
     if len(spec.gnbs) > 1:
         raise ValueError("Only one gNB is supported for now")
-    # Two layouts: everything on one VM, or core / gNB / UEs each on their own VM.
-    core, gnb = spec.core.vm_id, spec.gnbs[0].vm_id
-    ue_vms = {g.vm_id for g in spec.ue_groups}
-    one_vm = {core, gnb, *ue_vms} == {core}
-    three_vms = len(ue_vms) == 1 and len({core, gnb, *ue_vms}) == 3
-    if not (one_vm or three_vms):
-        raise ValueError("Put everything on one VM, or the core, the gNB and all UE groups on three different VMs")
+    vm_count(spec)
     names = [("UE group id", g.id, MAX_GROUP_ID) for g in spec.ue_groups]
     names += [("DNN name", d.name, MAX_DNN_NAME) for d in spec.dnns]
     for kind, name, longest in names:
