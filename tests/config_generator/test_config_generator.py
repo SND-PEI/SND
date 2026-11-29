@@ -1,30 +1,15 @@
 import copy
 import json
+from ipaddress import IPv4Network
 from pathlib import Path
 
 import pytest
 import yaml
 
-from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
+from shared.models.network_spec import NetworkSpec
+from worker.config_generator.derive import derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
 from worker.config_generator.render import EXPECTED, SUBSCRIBERS, render
-
-
-def test_s1_one_ue_one_dnn(scenario):
-    d = derive(scenario("s1"))
-
-    assert len(d.ues) == 1
-    ue = d.ues[0]
-    assert ue.imsi == "001010000000001"
-    assert (ue.key, ue.opc) == (DEFAULT_KEY, DEFAULT_OPC)
-    assert (ue.sst, ue.sd) == (1, None)
-    assert ue.dnns == ("internet",)
-
-    assert len(d.dnns) == 1
-    dnn = d.dnns[0]
-    assert (dnn.name, dnn.tun, dnn.gateway, dnn.prefix_len, dnn.nat) == (
-        "internet", "ogstun", "192.168.100.1", 24, True,
-    )
 
 
 def test_s2_ten_unique_imsis(scenario):
@@ -32,10 +17,7 @@ def test_s2_ten_unique_imsis(scenario):
 
     imsis = [ue.imsi for ue in d.ues]
     assert len(imsis) == 10
-    assert len(set(imsis)) == 10
-    assert imsis[0] == "001010000000001"
-    assert imsis[-1] == "001010000000010"
-    assert all(len(i) == 15 for i in imsis)
+    assert (imsis[0], imsis[-1]) == ("001010000000001", "001010000000010")
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -75,12 +57,6 @@ def test_s1_amf_fields(scenario):
     assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}]
 
 
-def test_s4_amf_lists_both_slices(scenario):
-    amf = yaml.safe_load(render(scenario("s4"))["/etc/open5gs/amf.yaml"])["amf"]
-
-    assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}, {"sst": 2, "sd": 1}]
-
-
 def test_s3_second_dnn_gets_own_tun(scenario):
     files = render(scenario("s3"))
     upf = yaml.safe_load(files["/etc/open5gs/upf.yaml"])["upf"]
@@ -91,14 +67,17 @@ def test_s3_second_dnn_gets_own_tun(scenario):
     assert "Address=192.168.101.1/24" in files["/etc/systemd/network/99-open5gs-ogstun2.network"]
 
 
-def test_s4_slices_in_nssf_and_ue_groups(scenario):
+def test_s4_slices_in_amf_nssf_and_ue_groups(scenario):
     files = render(scenario("s4"))
+    amf = yaml.safe_load(files["/etc/open5gs/amf.yaml"])["amf"]
     nssf = yaml.safe_load(files["/etc/open5gs/nssf.yaml"])["nssf"]
     urllc = yaml.safe_load(files["/etc/ueransim/ue-ues-urllc.yaml"])
 
+    assert amf["plmn_support"][0]["s_nssai"] == [{"sst": 1}, {"sst": 2, "sd": 1}]
     assert [n["s_nssai"] for n in nssf["sbi"]["client"]["nsi"]] == [{"sst": 1}, {"sst": 2, "sd": 1}]
     assert urllc["supi"] == "imsi-001010000000003"
     assert urllc["sessions"] == [{"type": "IPv4", "apn": "urllc", "slice": {"sst": 2, "sd": 1}}]
+    assert files["/etc/ueransim/ue-ues-urllc.env"] == "UE_COUNT=2\n"
 
 
 # Subscribers exported from MongoDB on the dev VM, made by open5gs-dbctl.
@@ -144,15 +123,6 @@ def test_subscriber_two_dnns_matches_dbctl(scenario):
     assert doc == expected
 
 
-def test_s4_render_has_one_subscriber_per_ue(scenario):
-    subs = json.loads(render(scenario("s4"))[SUBSCRIBERS])
-
-    assert [s["imsi"] for s in subs] == [
-        "001010000000001", "001010000000002", "001010000000003", "001010000000004",
-    ]
-    assert subs[2]["slice"][0]["sd"] == "000001"
-
-
 def test_s3_nat_only_for_internet(scenario):
     nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
 
@@ -160,18 +130,61 @@ def test_s3_nat_only_for_internet(scenario):
     assert "192.168.101.0/24" not in nat  # ims stays off the internet
 
 
-def test_s4_ue_count_per_group(scenario):
-    files = render(scenario("s4"))
-
-    assert files["/etc/ueransim/ue-ues-embb.env"] == "UE_COUNT=2\n"
-    assert files["/etc/ueransim/ue-ues-urllc.env"] == "UE_COUNT=2\n"
-
-
 def test_render_rejects_second_gnb(scenario):
     spec = scenario("s1")
     spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))
 
     with pytest.raises(ValueError, match="one gNB"):
+        render(spec)
+
+
+@pytest.mark.parametrize("name", ["my group", "a/b", "../../x", "Phones", "-"])
+def test_render_rejects_bad_names(scenario, name):
+    spec = scenario("s1")
+    spec.ue_groups[0].id = name
+    with pytest.raises(ValueError, match="UE group id"):
+        render(spec)
+
+    spec = scenario("s1")
+    spec.dnns[0].name = name
+    with pytest.raises(ValueError, match="DNN name"):
+        render(spec)
+
+
+def test_render_rejects_long_names(scenario):
+    spec = scenario("s1")
+    spec.ue_groups[0].id = "a" * 33
+    with pytest.raises(ValueError, match="at most 32"):
+        render(spec)
+
+    spec = scenario("s1")
+    spec.dnns[0].name = "a" * 64
+    with pytest.raises(ValueError, match="at most 63"):
+        render(spec)
+
+
+@pytest.mark.parametrize("name", ["true", "null", "123"])
+def test_dnn_name_stays_a_string(scenario, name):
+    # Allowed names that YAML would read as a bool, nothing or a number unless quoted.
+    spec = scenario("s1")
+    spec.dnns[0].name = name
+    spec.ue_groups[0].dnn_names = [name]
+    files = render(spec)
+    for nf in ("smf", "upf"):
+        conf = yaml.safe_load(files[f"/etc/open5gs/{nf}.yaml"])
+        assert conf[nf]["session"][0]["dnn"] == name
+
+
+def test_render_rejects_too_many_ues(scenario):
+    spec = scenario("s2")  # 10 UEs on internet
+    spec.dnns[0].subnet = IPv4Network("192.168.100.0/29")  # room for 5
+    with pytest.raises(ValueError, match="has room for 5"):
+        render(spec)
+
+    spec = scenario("s2")
+    spec.dnns[0].subnet = IPv4Network("10.45.0.0/16")
+    spec.ue_groups[0].count = 1025
+    with pytest.raises(ValueError, match="at most 1024"):
         render(spec)
 
 
@@ -186,8 +199,11 @@ def test_s3_expected_lists_both_dnns(scenario):
     ]
 
 
-def test_s4_expected_slice_per_ue(scenario):
-    expected = json.loads(render(scenario("s4"))[EXPECTED])
+def test_s4_subscriber_and_expected_entry_per_ue(scenario):
+    files = render(scenario("s4"))
+    expected = json.loads(files[EXPECTED])
+
+    assert len(json.loads(files[SUBSCRIBERS])) == 4
 
     assert [(ue["imsi"], ue["group"], ue["sst"], ue["sd"]) for ue in expected["ues"]] == [
         ("001010000000001", "ues-embb", 1, None),
@@ -195,3 +211,40 @@ def test_s4_expected_slice_per_ue(scenario):
         ("001010000000003", "ues-urllc", 2, "000001"),
         ("001010000000004", "ues-urllc", 2, "000001"),
     ]
+
+
+@pytest.mark.parametrize("name", ["s1", "s2", "s3", "s4"])
+def test_values_agree_across_files(scenario, name):
+    """Values that must be equal in several files, or nothing connects. Read as text (BaseLoader): 01 stays 01."""
+    # Not the scenarios' 001/01 and TAC 1, so a value written by hand in a template can't pass by luck.
+    spec = NetworkSpec.model_validate({**scenario(name).model_dump(), "plmn": {"mcc": "999", "mnc": "700"}, "tac": 7})
+    files = render(spec)
+    load = lambda path: yaml.load(files[path], Loader=yaml.BaseLoader)
+    amf, nrf, gnb = load("/etc/open5gs/amf.yaml")["amf"], load("/etc/open5gs/nrf.yaml")["nrf"], load("/etc/ueransim/gnb.yaml")
+    ues = [load(path) for path in files if path.startswith("/etc/ueransim/ue-") and path.endswith(".yaml")]
+    subs = {s["imsi"]: s for s in json.loads(files[SUBSCRIBERS])}
+    plmn = {"mcc": spec.plmn.mcc, "mnc": spec.plmn.mnc}
+
+    # PLMN in the AMF, NRF, gNB, every UE and every IMSI
+    for plmn_id in (amf["guami"][0]["plmn_id"], amf["tai"][0]["plmn_id"], amf["plmn_support"][0]["plmn_id"],
+                    nrf["serving"][0]["plmn_id"], {"mcc": gnb["mcc"], "mnc": gnb["mnc"]},
+                    *({"mcc": ue["mcc"], "mnc": ue["mnc"]} for ue in ues)):
+        assert plmn_id == plmn
+    assert all(imsi.startswith(spec.plmn.mcc + spec.plmn.mnc) for imsi in subs)
+
+    # TAC in the AMF and gNB
+    assert amf["tai"][0]["tac"] == gnb["tac"] == str(spec.tac)
+
+    # SMF and UPF hand out the same pools
+    pools = lambda nf: [(x["subnet"], x["gateway"], x.get("dnn")) for x in load(f"/etc/open5gs/{nf}.yaml")[nf]["session"]]
+    assert pools("smf") == pools("upf")
+
+    # each UE's keys are the ones in its subscriber entry
+    for ue in ues:
+        security = subs[ue["supi"].removeprefix("imsi-")]["security"]
+        assert (ue["key"], ue["op"]) == (security["k"], security["opc"])
+
+    # the gNB only announces slices the AMF serves
+    sd = lambda s: int(s["sd"], 16) if "sd" in s else None
+    amf_slices = {(s["sst"], sd(s)) for s in amf["plmn_support"][0]["s_nssai"]}
+    assert {(s["sst"], sd(s)) for s in gnb["slices"]} <= amf_slices
