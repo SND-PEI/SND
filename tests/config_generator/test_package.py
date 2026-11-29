@@ -27,3 +27,23 @@ def test_s4_readme_one_unit_and_slice_per_group(scenario):
     readme = _open(scenario("s4")).read("README.md").decode()
     assert "systemctl start snd-ue@ues-embb snd-ue@ues-urllc" in readme
     assert "S_NSSAI[SST:2 SD:0x1]" in readme
+
+
+def test_three_vm_readme_lists_the_placeholders(scenario):
+    one_vm = scenario("s4")
+    spec = one_vm.model_copy(deep=True)
+    spec.gnbs[0].vm_id = "vm-2"
+    for group in spec.ue_groups:
+        group.vm_id = "vm-3"
+
+    readme = _open(spec).read("README.md").decode()
+
+    assert "PLACEHOLDERS" in readme
+    for row in ("| `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |",
+                "| `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |",
+                "| `etc/ueransim/gnb.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |",
+                "| `etc/ueransim/gnb.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |",
+                "| `etc/ueransim/ue-ues-embb.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |",
+                "| `etc/ueransim/ue-ues-urllc.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |"):
+        assert row in readme
+    assert "PLACEHOLDERS" not in _open(one_vm).read("README.md").decode()
