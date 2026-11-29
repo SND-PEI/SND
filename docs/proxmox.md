@@ -19,7 +19,7 @@ Fill in the local `.env`. It is ignored by Git; never commit credentials.
 | `PROXMOX_NODE` | `flux-node5` |
 | `PROXMOX_POOL` | `pei-smart-networks` |
 | `PROXMOX_STORAGE` | `performance` |
-| `PROXMOX_TEMPLATE_ID` | `123` (`snd-template`) |
+| `PROXMOX_TEMPLATE_ID` | `136` (`snd-template-v2`) |
 | `PROXMOX_BRIDGE` | Optional override; blank means preserve the template bridge (`vmbr9`) |
 | `PROXMOX_VERIFY_TLS` | `true` by default |
 | `PROXMOX_CA_FILE` | Optional path to the cluster CA certificate |
