@@ -20,6 +20,7 @@ CHECK_TASK = "Check the network"
 # Same user and Python as the VM template.
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
+DEPLOY_TIMEOUT = 900  # seconds; S1-S4 take ~1 min
 # Each play of site.yml is one phase the app shows (the app picks the text).
 PHASES = {"Core": Phase.CORE.value, "gNB": Phase.GNB.value, "UEs": Phase.UES.value, "Checks": Phase.CHECKS.value}
 FAILED_EVENTS = ("runner_on_failed", "runner_on_unreachable")
@@ -107,6 +108,12 @@ class _Phases:
         self.failed = status == "failed"
 
 
+def _last_task(events) -> str | None:
+    """The task that was running when the playbook stopped (e.g. the one that hung)."""
+    starts = [e["event_data"].get("task") for e in events if e.get("event") == "playbook_on_task_start"]
+    return starts[-1] if starts else None
+
+
 def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None) -> DeployResult:
     """hosts = VM address per role, e.g. the same IP three times on one VM.
     on_step(phase, status) as each phase (core, gnb, ues, checks) starts, ends or fails.
@@ -133,8 +140,13 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
                 extravars={"files_dir": str(tmp / "files")},
                 quiet=True,
                 event_handler=handler,
+                timeout=DEPLOY_TIMEOUT,
             )
-            result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
+            if run.status == "timeout":
+                result = DeployResult("deploy_failed", failed_step=_last_task(run.events),
+                                      error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
+            else:
+                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
         except Exception:  # Ansible itself broke: don't leave the phase showing as running
             phases.end("failed")
             raise

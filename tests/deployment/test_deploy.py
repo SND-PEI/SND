@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -112,3 +113,22 @@ def test_ansible_crash_fails_the_open_phase(monkeypatch):
     with pytest.raises(RuntimeError):
         deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
     assert steps == [("core", "running"), ("core", "failed")]
+
+
+def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
+    started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
+               for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
+
+    def hang(**kw):
+        kw["event_handler"](play("gNB"))
+        return SimpleNamespace(status="timeout", rc=254, events=started)
+
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", hang)
+    steps = []
+
+    result = deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
+
+    assert (result.status, result.failed_step, result.error_lines) == (
+        "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
+    assert steps == [("gnb", "running"), ("gnb", "failed")]

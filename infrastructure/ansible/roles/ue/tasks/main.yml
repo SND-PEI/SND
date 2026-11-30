@@ -1,7 +1,10 @@
 # Stop UE groups from an earlier deploy and remove their files.
+# A UE killed hard leaves its namespace behind; the next UE with that IMSI would fail.
 - name: Stop old UE groups
   ansible.builtin.shell: |
+    set -e
     systemctl stop 'snd-ue@*' 2>/dev/null || true
+    ip netns list | awk '/^ueransim-/ {print $1}' | xargs -r -n1 ip netns delete
     rm -f /etc/ueransim/ue-*.yaml /etc/ueransim/ue-*.env
   changed_when: true
 
