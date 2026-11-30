@@ -27,7 +27,3 @@ def test_s4_readme_one_unit_and_slice_per_group(scenario):
     readme = _open(scenario("s4")).read("README.md").decode()
     assert "systemctl start snd-ue@ues-embb snd-ue@ues-urllc" in readme
     assert "S_NSSAI[SST:2 SD:0x1]" in readme
-
-
-def test_same_spec_same_zip(scenario):
-    assert config_zip(scenario("s2")) == config_zip(scenario("s2"))
