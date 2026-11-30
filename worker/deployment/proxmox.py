@@ -5,18 +5,26 @@ Node, template, pool, storage and login come from the shared PROXMOX_* settings
 (shared/config/proxmox.py, docs/proxmox.md), read from the git-ignored .env at the repo root.
 """
 
+import re
 import subprocess
 import time
-from pathlib import Path
 from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
 
 from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
+from worker.deployment.settings import ENV_FILE
 
-NAME_PREFIX = "snd-"  # every VM we create starts with this
-ENV_FILE = Path(__file__).parents[2] / ".env"  # git-ignored; environment variables still win
+DEPLOYMENT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,58}$")  # fits a Proxmox VM name after "snd-"
+
+
+def vm_name(deployment_id) -> str:
+    """The VM's name: snd-<deployment id>. Proxmox reuses VM ids; the name tells whose VM it is."""
+    deployment_id = str(deployment_id)
+    if not DEPLOYMENT_ID.match(deployment_id):
+        raise ValueError(f"bad deployment id {deployment_id!r}")
+    return f"snd-{deployment_id}"
 
 
 def connect(settings: ProxmoxSettings) -> ProxmoxAPI:
@@ -98,14 +106,13 @@ def _wait_ssh(ip: str, timeout: float, key_file: str | None = None) -> None:
     raise TimeoutError(f"VM at {ip} has an IP but SSH never answered in {timeout:.0f} s")
 
 
-def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = None,
+def create_vm(deployment_id, px: ProxmoxAPI | None = None, ssh_key: str | None = None,
               settings: ProxmoxSettings | None = None) -> tuple[int, str]:
-    """Clone the SND template, start it and wait until SSH works. Returns (vmid, ip).
+    """Clone the SND template as snd-<deployment_id>, start it and wait until SSH works. Returns (vmid, ip).
 
     ssh_key: path to SND's private key; its .pub is added to the VM, and the SSH wait uses it.
     """
-    if not name.startswith(NAME_PREFIX):
-        raise ValueError(f"VM name must start with {NAME_PREFIX!r}")
+    name = vm_name(deployment_id)
     settings = settings or load_proxmox_settings(ENV_FILE)
     if settings.bridge:  # clones keep the template's bridge; changing it isn't needed yet
         raise ValueError("PROXMOX_BRIDGE is set, but create_vm only keeps the template's bridge")
@@ -127,26 +134,56 @@ def create_vm(name: str, px: ProxmoxAPI | None = None, ssh_key: str | None = Non
         _wait_task(node, node.qemu(vmid).status.start.post(), timeout=120)
         ip = _wait_ip(node, vmid, timeout=300)
         _wait_ssh(ip, timeout=300, key_file=ssh_key)
-    except Exception:
-        delete_vm(vmid, px, settings)  # a half-made VM is useless, and the caller never gets its vmid
+    except Exception as e:
+        # A half-made VM is useless, and the caller never gets its vmid. If another deploy got the
+        # same vmid at the same moment, the name check leaves that VM alone.
+        try:
+            delete_vm(vmid, deployment_id, px, settings)
+        except Exception as cleanup:  # keep the real cause; say the VM may be left behind
+            e.add_note(f"could not delete VM {vmid} ({name}): {cleanup}")
         raise
     return vmid, ip
 
 
-def delete_vm(vmid: int, px: ProxmoxAPI | None = None, settings: ProxmoxSettings | None = None) -> None:
-    """Stop and remove one SND VM. Refuses anything that isn't ours: the nodes are shared with other projects.
+def _snd_vm(px: ProxmoxAPI, settings: ProxmoxSettings, vmid: int, deployment_id) -> dict | None:
+    """The deployment's VM as Proxmox lists it; None if vmid is gone or now belongs to someone else
+    (Proxmox reuses ids, so a VM with another name is not this deployment's VM).
 
-    A VM that is already gone is fine (safe to call twice, e.g. when cleaning up after a failure).
+    The nodes are shared with other projects: a VM with our name outside our pool is refused.
+    """
+    name = vm_name(deployment_id)
+    vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
+    if vm is None or vm.get("name") != name:
+        return None
+    if vmid == settings.template_id or vm.get("template") or vm.get("pool") != settings.pool:
+        raise PermissionError(f"VM {vmid} ({name}, pool {vm.get('pool')}) is not an SND VM")
+    return vm
+
+
+def vm_ip(vmid: int, deployment_id, px: ProxmoxAPI | None = None,
+          settings: ProxmoxSettings | None = None) -> str:
+    """IP of the deployment's running VM (e.g. to deploy again on it)."""
+    settings = settings or load_proxmox_settings(ENV_FILE)
+    px = px or connect(settings)
+    vm = _snd_vm(px, settings, vmid, deployment_id)
+    if vm is None:
+        raise LookupError(f"VM {vmid} is not {vm_name(deployment_id)} (gone or reused)")
+    if vm.get("status") != "running":
+        raise RuntimeError(f"VM {vmid} is not running")
+    return _wait_ip(px.nodes(vm["node"]), vmid, timeout=30)
+
+
+def delete_vm(vmid: int, deployment_id, px: ProxmoxAPI | None = None,
+              settings: ProxmoxSettings | None = None) -> None:
+    """Stop and remove the deployment's VM. Refuses anything outside our pool (see _snd_vm).
+
+    Already gone, or vmid reused by another VM: nothing to do (safe to call twice, or late).
     """
     settings = settings or load_proxmox_settings(ENV_FILE)
     px = px or connect(settings)
-    vm = next((r for r in px.cluster.resources.get(type="vm") if int(r["vmid"]) == vmid), None)
+    vm = _snd_vm(px, settings, vmid, deployment_id)
     if vm is None:
         return
-    if vmid == settings.template_id or vm.get("template") or vm.get("pool") != settings.pool \
-            or not str(vm.get("name", "")).startswith(NAME_PREFIX):
-        raise PermissionError(f"VM {vmid} ({vm.get('name')}, pool {vm.get('pool')}) is not an SND VM; not deleting")
-
     node = px.nodes(vm["node"])
     if vm.get("status") == "running":
         _wait_task(node, node.qemu(vmid).status.stop.post(), timeout=120)
