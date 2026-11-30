@@ -1,7 +1,9 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
+from worker.deployment import deploy as deploy_module
 from worker.deployment.deploy import CHECK_TASK, _inventory, _result, _step
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
@@ -65,3 +67,16 @@ def test_result(events, status, failed_step, error_lines):
 ])
 def test_step(event, step):
     assert _step(event) == step
+
+
+def test_timeout_names_the_task_that_hung(monkeypatch):
+    started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
+               for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module.ansible_runner, "run",
+                        lambda **kw: SimpleNamespace(status="timeout", events=started))
+
+    result = deploy_module.deploy(None, ONE_VM)
+
+    assert (result.status, result.failed_step, result.error_lines) == (
+        "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
