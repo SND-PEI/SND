@@ -87,20 +87,6 @@ def test_hosts_must_match_the_spec(monkeypatch, vms, hosts):
         deploy_module.deploy(None, hosts)
 
 
-def test_timeout_names_the_task_that_hung(monkeypatch):
-    started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
-               for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
-    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
-    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
-    monkeypatch.setattr(deploy_module.ansible_runner, "run",
-                        lambda **kw: SimpleNamespace(status="timeout", events=started))
-
-    result = deploy_module.deploy(None, ONE_VM)
-
-    assert (result.status, result.failed_step, result.error_lines) == (
-        "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
-
-
 def test_reports_from_every_vm_are_merged():
     core = [{"name": "nf_running", "target": "amf", "passed": True, "detail": ""}]
     ue = [{"name": "ping", "target": "001010000000001/internet", "passed": False, "detail": "8.8.8.8 unreachable"}]
@@ -121,10 +107,6 @@ def play(name):
     return {"event": "playbook_on_play_start", "event_data": {"play": name}}
 
 
-def failed(task, ignored=False):
-    return {"event": "runner_on_failed", "event_data": {"task": task, "ignore_errors": ignored}}
-
-
 def phases_from(events, end="succeeded"):
     steps = []
     phases = _Phases(lambda *s: steps.append(s))
@@ -135,7 +117,7 @@ def phases_from(events, end="succeeded"):
 
 
 def test_tasks_grouped_into_phases():
-    events = [play("Core"), ok_event("Copy configs"), failed("Stop old UEs", ignored=True), ok_event("Restart NFs"),
+    events = [play("Core"), ok_event("Copy configs"), failed_event("Stop old UEs", ignored=True), ok_event("Restart NFs"),
               play("gNB"), ok_event("Copy gNB config")]
 
     assert phases_from(events) == [("core", "running"), ("core", "succeeded"),
@@ -143,7 +125,7 @@ def test_tasks_grouped_into_phases():
 
 
 def test_broken_task_fails_its_phase_and_stops():
-    events = [play("Core"), ok_event("Copy configs"), play("gNB"), failed("Restart gNB and wait for NG Setup"),
+    events = [play("Core"), ok_event("Copy configs"), play("gNB"), failed_event("Restart gNB and wait for NG Setup"),
               play("UEs")]
 
     assert phases_from(events, end="failed") == [("core", "running"), ("core", "succeeded"),
@@ -169,3 +151,23 @@ def test_ansible_crash_fails_the_open_phase(monkeypatch):
     with pytest.raises(RuntimeError):
         deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
     assert steps == [("core", "running"), ("core", "failed")]
+
+
+def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
+    started = [{"event": "playbook_on_task_start", "event_data": {"task": t}}
+               for t in ("Copy gNB config", "Restart gNB and wait for NG Setup")]
+
+    def hang(**kw):
+        kw["event_handler"](play("gNB"))
+        return SimpleNamespace(status="timeout", rc=254, events=started)
+
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", hang)
+    steps = []
+
+    result = deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
+
+    assert (result.status, result.failed_step, result.error_lines) == (
+        "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
+    assert steps == [("gnb", "running"), ("gnb", "failed")]
