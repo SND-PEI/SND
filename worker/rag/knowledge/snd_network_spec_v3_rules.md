@@ -13,7 +13,7 @@ At the root of `NetworkSpec`:
   - `mcc`: 3-digit string (`^[0-9]{3}$`, default `"001"`).
   - `mnc`: 2-digit or 3-digit string (`^[0-9]{2,3}$`, default `"01"`).
 - `tac`: valid TAC values in `NetworkSpec` v3.0 are 24-bit integers between `1` and `16777215` (`0xFFFFFF`), excluding the reserved TAC value `0xFFFFFE` (`16777214`) in Open5GS AMF. Default is `1`.
-- `virtual_machines` (list of `1` to `3` `VirtualMachineSpec` objects):
+- `virtual_machines` (list of `1` to `3` `VirtualMachineSpec` objects in the schema; the current MVP deployment supports exactly one VM, so propose one VM until the team defines the multi-VM rule):
   - Fields: `id` (unique string), `name` (non-empty string), `vcpu_count` (`int > 0`), `memory_mib` (`int > 0`), `disk_mib` (`int > 0`).
   - Fixed MVP template 136 (snd-template-v2), binary MiB units: `vcpu_count: 2`, `memory_mib: 4096`, `disk_mib: 41472`.
 - `core` (`CoreSpec`):
@@ -28,7 +28,7 @@ At the root of `NetworkSpec`:
   - `sd`: optional 6-character hexadecimal string (`^[0-9A-Fa-f]{6}$`) or omitted (`null`).
 - `dnns` (non-empty list of `DnnSpec` objects):
   - `name`: unique DNN name across the entire plan (for example, `"internet"`, `"ims"`, `"private"`).
-  - `subnet`: private RFC1918 IPv4 CIDR network address (prefix <=30) with no host bits set (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). Subnets must never overlap across DNNs, even across different slices.
+  - `subnet`: private RFC1918 IPv4 CIDR network address (prefix <=30) with no host bits set (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). Subnets must never overlap across DNNs, even across different slices. They must also not overlap the VM networks `10.255.0.0/16` (ATNoG) and `192.168.122.0/24` (libvirt default), including larger ranges that contain them, because that silently breaks routing on the VM.
   - `nat`: strict boolean (`true` if external internet access via NAT is required; `false` for isolated internal networks).
   - `slice_id`: must reference an existing `slices[i].id`.
 

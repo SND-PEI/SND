@@ -17,6 +17,11 @@ PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
 ))
+# Redes usadas pelas próprias VMs (rede ATNoG e libvirt default). Uma subnet de DNN
+# que se sobreponha a estas quebra o routing da VM sem deixar erros nos logs.
+RESERVED_VM_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
+    "10.255.0.0/16", "192.168.122.0/24",
+))
 
 
 class ContractModel(BaseModel):
@@ -79,6 +84,12 @@ class DnnSpec(ContractModel):
             raise ValueError("DNN subnet must be within 10/8, 172.16/12 or 192.168/16.")
         if value.prefixlen > 30:
             raise ValueError("DNN subnet must have prefix length <= 30 (/30 or larger).")
+        # overlaps cobre tanto subnets dentro da rede reservada como supernets que a contêm.
+        for reserved in RESERVED_VM_NETWORKS:
+            if value.overlaps(reserved):
+                raise ValueError(
+                    f"DNN subnet must not overlap the VM network {reserved}; choose another private range."
+                )
         return value
 
 

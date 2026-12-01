@@ -86,6 +86,21 @@ def test_debug_redacts_tokens_and_keys_without_corrupting_numbers(tmp_path, monk
     assert tmp_path.stat().st_mode & 0o777 == 0o700
 
 
+def test_debug_redacts_token_with_space_and_short_env_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv('SOME_PASSWORD', 'abc123')
+    monkeypatch.setenv('OTHER_TOKEN', '1')
+    body = (
+        'Authorization: PVEAPIToken user@realm!id=SPACE-SECRET\n'
+        'revision: 1 tac: 1 note abc123 end abc1234x'
+    )
+    output = save_invalid_response(body, tmp_path).read_text()
+    assert 'SPACE-SECRET' not in output
+    assert 'PVEAPIToken [REDACTED]' in output
+    # segredo curto como palavra inteira é removido; números e palavras maiores ficam intactos
+    assert 'abc123 end' not in output and 'abc1234x' in output
+    assert 'revision: 1 tac: 1' in output
+
+
 @pytest.mark.parametrize('failure', [502,503,429,'timeout'])
 def test_transient_http_failure_retries_same_request(failure):
     calls=[]

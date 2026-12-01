@@ -1,9 +1,9 @@
-from infrastructure.proxmox.client import configured_settings
 """Adaptador de leitura entre o Registry e o cliente Proxmox existente."""
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from infrastructure.proxmox import ProxmoxSettings, get_node_resources
+from infrastructure.proxmox.client import configured_settings
 from shared.models.plugin import PluginMetadata
 from .contracts import PluginTool
 

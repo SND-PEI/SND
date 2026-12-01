@@ -141,7 +141,7 @@ def test_knowledge_base_loads_all_reference_documents():
 
     assert sources == {
         "open5gs_5g_sa_core.md",
-        "snd_network_spec_v2_rules.md",
+        "snd_network_spec_v3_rules.md",
         "testbed_operations_and_troubleshooting.md",
         "ueransim_ran_ue.md",
     }
@@ -227,7 +227,7 @@ def test_retrieve_tac_rules_returns_amf_and_contract_sections(index: KnowledgeIn
 
     returned_ids = {item.chunk.id for item in results}
     assert "open5gs_5g_sa_core.md#1" in returned_ids
-    assert "snd_network_spec_v2_rules.md#1" in returned_ids
+    assert "snd_network_spec_v3_rules.md#1" in returned_ids
 
 
 def test_retrieve_single_vm_ping_issue_returns_troubleshooting_and_namespace(index: KnowledgeIndex):

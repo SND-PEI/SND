@@ -97,19 +97,21 @@ ou commit do trabalho Planner.
 
 - URL: https://flux-node1.av.it.pt:8006; node flux-node5; storage performance.
 - Pool MVP pei-smart-networks; template Ubuntu 24.04 sem GUI.
-- Autenticação apenas username/password → POST /api2/json/access/ticket.
-- Pedidos seguintes usam PVEAuthCookie. Nenhuma criação/alteração de VMs.
+- Autenticação conforme PROXMOX_AUTH_METHOD: `token` envia o header PVEAPIToken; `password`
+  usa POST /api2/json/access/ticket e PVEAuthCookie. Nenhuma criação/alteração de VMs.
 - GET /api2/json/nodes/flux-node5/status e GET /api2/json/nodes/flux-node5/storage,
-  filtrando performance. Uma autenticação + duas leituras por consulta.
-- `infrastructure/proxmox/client.py`: ProxmoxSettings, NodeResources,
+  filtrando o storage configurado. Duas leituras por consulta (mais uma autenticação no modo password).
+- `infrastructure/proxmox/client.py` (settings partilhadas em `shared/config/proxmox.py`): ProxmoxSettings, NodeResources,
   StorageResources, get_node_resources, erros sanitizados; httpx assíncrono.
 - CPU: contagem lógica e percentagem observada; RAM MiB; storage GiB; timestamp UTC.
 - Storage performance é partilhado. HD space do Summary do node é rootfs, não performance.
 - Valores observados não incluem reservas do Resource Manager nem garantem scheduling.
-- TLS verifica por defeito. O utilizador explicitamente optou por PVE_VERIFY_TLS=false
-  neste laboratório; continua a ser HTTPS. Não aplicar isso ao Skynet.
-- `.env` local tem PVE_URL/PVE_NODE/PVE_USER/PVE_PASSWORD, opções PVE_STORAGE,
-  PVE_VERIFY_TLS, PVE_TIMEOUT_SECONDS. Nunca imprimir conteúdos/credenciais.
+- TLS verifica por defeito (PROXMOX_VERIFY_TLS, ou PROXMOX_CA_FILE para uma CA própria).
+  Desativar a verificação é uma decisão local do laboratório; continua a ser HTTPS. Não aplicar isso ao Skynet.
+- Configuração partilhada `PROXMOX_*` (ver `.env.example`): HOST, NODE, POOL, STORAGE, BRIDGE,
+  TEMPLATE_ID, VERIFY_TLS, CA_FILE, TIMEOUT, AUTH_METHOD e USERNAME/PASSWORD ou
+  TOKEN_NAME/TOKEN_VALUE. As antigas variáveis PVE_* já não são usadas.
+  Nunca imprimir conteúdos/credenciais.
 
 ## Registry e persistência
 
@@ -134,7 +136,7 @@ O catálogo é snapshot: recarregar antes de novo ciclo após alterações admin
 read_only é um contrato de código revisto, não uma sandbox para código arbitrário.
 
 Config Proxmox aceita node/storage opcionais; restantes settings/segredos vêm do ambiente.
-Mesmo com override node da BD, PVE_NODE continua necessário no from_env atual.
+Mesmo com override node da BD, PROXMOX_NODE continua necessário nas settings partilhadas.
 
 ## Plugin efetivamente registado e teste real com BD
 
@@ -189,7 +191,7 @@ worker/planner/:
 
 Ambiente local:
 SKYNET_API_KEY, SKYNET_API_URL (default endpoint acima), PLANNER_MODEL=qwen3.8-27b,
-SKYNET_TIMEOUT_SECONDS (default180), PVE_* e DATABASE_URL para modo BD.
+SKYNET_TIMEOUT_SECONDS (default180), PROXMOX_* e DATABASE_URL para modo BD.
 O utilizador já colocou chave Skynet no `.env`. Não pedir que cole chaves no chat.
 
 Comando já executado com sucesso pelo utilizador:
