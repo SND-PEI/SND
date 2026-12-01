@@ -159,6 +159,14 @@ def test_render_layouts(scenario, core, gnb, ues, ok):
             render(spec)
 
 
+def test_render_refuses_unused_vm(scenario):
+    spec = scenario("s1")
+    spec.virtual_machines.append(spec.virtual_machines[0].model_copy(update={"id": "vm-2"}))
+
+    with pytest.raises(ValueError, match="Nothing runs on VM"):
+        render(spec)
+
+
 def test_render_three_vm_addresses(scenario):
     spec = scenario("s1")
     spec.core.vm_id, spec.gnbs[0].vm_id, spec.ue_groups[0].vm_id = "vm-1", "vm-2", "vm-3"

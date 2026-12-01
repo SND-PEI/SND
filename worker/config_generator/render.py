@@ -108,6 +108,9 @@ def vm_count(spec) -> int:
     """1 or 3: everything on one VM, or core / gNB / UEs each on their own VM. Anything else is refused."""
     core, gnb = spec.core.vm_id, spec.gnbs[0].vm_id
     ue_vms = {g.vm_id for g in spec.ue_groups}
+    unused = {vm.id for vm in spec.virtual_machines} - {core, gnb, *ue_vms}
+    if unused:
+        raise ValueError(f"Nothing runs on VM(s) {', '.join(sorted(unused))}: remove them from the spec")
     if {core, gnb, *ue_vms} == {core}:
         return 1
     if len(ue_vms) == 1 and len({core, gnb, *ue_vms}) == 3:

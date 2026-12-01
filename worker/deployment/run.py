@@ -57,12 +57,15 @@ def run_deployment(spec, deployment_id, on_step=None, vms: list[dict] | None = N
         lines = [str(e), *getattr(e, "__notes__", [])]
         if vms is None:
             # No network ran on a half-made set: nothing to diagnose, so it goes.
+            # A VM that couldn't be deleted is still returned, so the caller can delete it later.
+            left = []
             for vm in made:
                 try:
                     delete_vm(vm["vmid"], ids[vm["role"]])
                 except Exception as cleanup:
                     lines.append(f"could not delete VM {vm['vmid']}: {cleanup}")
-            made = []
+                    left.append(vm)
+            made = left
         else:
             made = [{"role": vm["role"], "vmid": vm["vmid"], "ip": None} for vm in vms]  # still the caller's
         return {"status": "deploy_failed", "failed_step": FIND_STEP if vms is not None else CREATE_STEP,

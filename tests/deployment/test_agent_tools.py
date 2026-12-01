@@ -36,6 +36,10 @@ def test_get_checks(monkeypatch):
     assert "Connection timed out" in result["error_lines"][0]
 
 
+def test_get_checks_without_vms_is_not_ok():
+    assert agent_tools.get_checks([])["ok"] is False
+
+
 def test_get_checks_on_three_vms(monkeypatch):
     sent = []
 

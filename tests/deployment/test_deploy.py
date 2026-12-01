@@ -91,9 +91,16 @@ def test_reports_from_every_vm_are_merged():
     core = [{"name": "nf_running", "target": "amf", "passed": True, "detail": ""}]
     ue = [{"name": "ping", "target": "001010000000001/internet", "passed": False, "detail": "8.8.8.8 unreachable"}]
 
-    result = _result([check_event(True, core), check_event(False, ue)])
+    result = _result([check_event(True, core), check_event(False, ue)], vms=2)
 
     assert (result.status, result.checks) == ("not_working", core + ue)
+
+
+def test_missing_report_from_a_vm_is_a_failed_deploy():
+    result = _result([check_event(True, [])], stopped="failed, rc 2", vms=3)
+
+    assert result.status == "deploy_failed"
+    assert result.error_lines == ["snd-check ran on 1 of 3 VMs; Ansible stopped: failed, rc 2"]
 
 
 def test_ansible_stopped_without_check_says_how():

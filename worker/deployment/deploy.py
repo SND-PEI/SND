@@ -60,16 +60,16 @@ def _error_lines(res: dict) -> list[str]:
 
 
 def merge_reports(reports: list[dict]) -> dict:
-    """snd-check reports from several VMs -> one: ok only if every VM is ok."""
+    """snd-check reports from several VMs -> one: ok only if every VM is ok (no reports = not ok)."""
     return {
-        "ok": all(r["ok"] for r in reports),
+        "ok": bool(reports) and all(r["ok"] for r in reports),
         "checks": [c for r in reports for c in r["checks"]],
         "error_lines": [line for r in reports for line in r["error_lines"]],
     }
 
 
-def _result(events, stopped: str = "unknown") -> DeployResult:
-    """Reads the playbook events: the step that broke, or snd-check's JSON.
+def _result(events, stopped: str = "unknown", vms: int = 1) -> DeployResult:
+    """Reads the playbook events: the step that broke, or snd-check's JSON (one per VM).
     stopped = how Ansible ended (status, rc), for when neither is there."""
     reports = []  # one snd-check report per VM
     for e in events:
@@ -82,6 +82,9 @@ def _result(events, stopped: str = "unknown") -> DeployResult:
             reports.append(json.loads(res["stdout"]))
     if not reports:
         return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
+    if len(reports) != vms:
+        return DeployResult("deploy_failed", error_lines=[
+            f"snd-check ran on {len(reports)} of {vms} VMs; Ansible stopped: {stopped}"])
     report = merge_reports(reports)
     return DeployResult("ok" if report["ok"] else "not_working", checks=report["checks"],
                         error_lines=report["error_lines"])
@@ -158,7 +161,7 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
                 result = DeployResult("deploy_failed", failed_step=_last_task(run.events),
                                       error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
             else:
-                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
+                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}", vms=vms)
         except Exception:  # Ansible itself broke: don't leave the phase showing as running
             phases.end("failed")
             raise

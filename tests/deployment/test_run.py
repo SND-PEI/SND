@@ -89,9 +89,9 @@ def test_run_deployment_half_made_set_is_deleted(monkeypatch):
 
     result = run.run_deployment(S1_3VMS, "d1")
 
-    # core + gNB were made, the UE VM failed: no network ran, so both go
+    # core + gNB were made, the UE VM failed: no network ran, so both go; the gNB VM couldn't, so it is returned
     assert deleted == [(131, "d1-core")]
-    assert result["vms"] == [] and result["failed_step"] == "Create VM"
+    assert result["vms"] == [{"role": "gnb", "vmid": 132, "ip": IPS["d1-gnb"]}] and result["failed_step"] == "Create VM"
     assert result["error_lines"] == ["VM 133 has no IPv4 after 300 s", "could not delete VM 132: Proxmox unreachable"]
 
 
