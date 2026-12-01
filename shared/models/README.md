@@ -113,13 +113,13 @@ referências de objetos que nem chegaram a ser construídos.
 
 ## Versões e migração
 
-`schema_version` é `"2.0"`: esta revisão altera o formato de forma incompatível.
+`schema_version` é `"3.0"`: esta revisão altera o formato de forma incompatível.
 `revision` continua a representar a revisão de um plano, com valor inicial 1.
 Nenhuma das duas é incrementada automaticamente.
 
 Para migrar um plano v1:
 
-1. Definir `schema_version: "2.0"`, `plmn` e `tac`.
+1. Definir `schema_version: "3.0"`, `plmn` e `tac`.
 2. Substituir `network_functions` por `core` com o perfil e a VM.
 3. Definir os DNNs com subnet, NAT e slice.
 4. Substituir `ues` por `ue_groups`, agrupando configurações iguais e
@@ -141,3 +141,15 @@ exclusão do TAC/SD reservado e os limites privados/prefixo das subnets não
 são exportados automaticamente. Um consumidor
 deve respeitar também as limitações descritas em
 [shared/schemas/README.md](../schemas/README.md).
+
+### Unidades dos tamanhos de VM — contrato v3
+
+`memory_mib` e `disk_mib` são inteiros em MiB (1 MiB = 1 048 576 bytes).
+As propriedades Python `memory_bytes` e `disk_bytes` não acrescentam campos ao JSON.
+O Planner MVP propõe uma VM do template 136 (`snd-template-v2`): 2 vCPUs,
+4096 MiB de RAM e 41472 MiB de disco. Não redimensiona o clone.
+
+A versão 3 substitui `memory_mb`/`disk_gb`; payloads v2 são rejeitados, não
+reinterpretados. Para dados antigos, confirmar primeiro as unidades reais:
+MB/GB decimais devem ser convertidos para MiB com uma política explícita de
+arredondamento. Não basta mudar os nomes. JSONB existente não é migrado automaticamente.

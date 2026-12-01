@@ -275,3 +275,32 @@ def test_concurrent_revision_writes_preserve_the_winner(api):
     assert sorted(outcomes) == ["conflict", "created"]
     versions = client.get(f"/network-specs/{spec}/versions", headers=headers).json()
     assert [v["spec"]["revision"] for v in versions] == [1, 2]
+
+
+def test_legacy_spec_cannot_be_read_approved_or_rendered(api):
+    client, factory = api
+    _, headers = account(client)
+    spec, data, _ = seed_plan(client, factory, headers)
+    legacy = {**data, 'schema_version': '2.0'}
+    legacy['virtual_machines'] = [
+        {**{k: v for k, v in vm.items() if k not in {'memory_mib', 'disk_mib'}},
+         'memory_mb': vm['memory_mib'], 'disk_gb': vm['disk_mib'] // 1024}
+        for vm in data['virtual_machines']
+    ]
+    async def store_legacy(db):
+        row = await db.get(NetworkSpecVersion, (uuid.UUID(spec), 1))
+        row.spec_data = legacy
+    run(factory, store_legacy)
+    base = f'/network-specs/{spec}'
+    for path in (base, base + '/versions', base + '/versions/1'):
+        response = client.get(path, headers=headers)
+        assert response.status_code == 409
+    assert client.post(base + '/versions/1/approve', headers=headers).status_code == 409
+    assert client.post(base + '/config-generations', headers=headers,
+                       json={'version': 1}).status_code == 409
+    async def unchanged(db):
+        row = await db.get(NetworkSpecVersion, (uuid.UUID(spec), 1))
+        assert row.spec_data == legacy
+        assert row.status == 'validated'
+        assert row.approved_at is None
+    run(factory, unchanged)

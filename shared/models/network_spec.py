@@ -11,10 +11,16 @@ from pydantic import (
 )
 
 
-Identifier = Annotated[str, Field(min_length=1)]
+Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+MAX_UES = 1024
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+))
+# Redes usadas pelas próprias VMs (rede ATNoG e libvirt default). Uma subnet de DNN
+# que se sobreponha a estas quebra o routing da VM sem deixar erros nos logs.
+RESERVED_VM_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
+    "10.255.0.0/16", "192.168.122.0/24",
 ))
 
 
@@ -31,8 +37,17 @@ class VirtualMachineSpec(ContractModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1)]
     vcpu_count: PositiveInteger
-    memory_mb: PositiveInteger
-    disk_gb: PositiveInteger
+    memory_mib: PositiveInteger = Field(description="Planned RAM in MiB (1 MiB = 1,048,576 bytes).")
+    disk_mib: PositiveInteger = Field(description="Planned boot disk in MiB (1 MiB = 1,048,576 bytes).")
+
+    @property
+    def memory_bytes(self) -> int:
+        """Normalização para comparar com observações da infraestrutura."""
+        return self.memory_mib * 2**20
+
+    @property
+    def disk_bytes(self) -> int:
+        return self.disk_mib * 2**20
 
 
 class CoreSpec(ContractModel):
@@ -56,7 +71,7 @@ class SliceSpec(ContractModel):
 
 
 class DnnSpec(ContractModel):
-    name: Annotated[str, Field(pattern=r"^[a-z0-9-]+$")]
+    name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
     subnet: IPv4Network
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
@@ -69,6 +84,12 @@ class DnnSpec(ContractModel):
             raise ValueError("DNN subnet must be within 10/8, 172.16/12 or 192.168/16.")
         if value.prefixlen > 30:
             raise ValueError("DNN subnet must have prefix length <= 30 (/30 or larger).")
+        # overlaps cobre tanto subnets dentro da rede reservada como supernets que a contêm.
+        for reserved in RESERVED_VM_NETWORKS:
+            if value.overlaps(reserved):
+                raise ValueError(
+                    f"DNN subnet must not overlap the VM network {reserved}; choose another private range."
+                )
         return value
 
 
@@ -82,13 +103,13 @@ class GnbSpec(ContractModel):
 class UeGroupSpec(ContractModel):
     id: Identifier
     implementation: Literal["ueransim"]
-    count: PositiveInteger
+    count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
     vm_id: Identifier
     dnn_names: Annotated[list[Identifier], Field(min_length=1)]
 
 
 class NetworkSpec(ContractModel):
-    schema_version: Literal["2.0"] = "2.0"
+    schema_version: Literal["3.0"] = "3.0"
     revision: PositiveInteger = 1
     name: Annotated[str, Field(min_length=1)]
     plmn: PlmnSpec
@@ -99,7 +120,7 @@ class NetworkSpec(ContractModel):
     core: CoreSpec
     slices: Annotated[list[SliceSpec], Field(min_length=1)]
     dnns: Annotated[list[DnnSpec], Field(min_length=1)]
-    gnbs: Annotated[list[GnbSpec], Field(min_length=1)]
+    gnbs: Annotated[list[GnbSpec], Field(min_length=1, max_length=1)]
     ue_groups: Annotated[list[UeGroupSpec], Field(min_length=1)]
 
     @field_validator("tac")
@@ -229,6 +250,16 @@ class NetworkSpec(ContractModel):
                     ("ue_groups", index, "dnn_names"), group.dnn_names,
                     f"Slice '{slice_id}' of UE group '{group.id}' is not served by any gNB.",
                 )
+
+        total_ues = sum(group.count for group in self.ue_groups)
+        if total_ues > MAX_UES:
+            add_error(("ue_groups",), total_ues, f"At most {MAX_UES} total UEs are supported.")
+        for index, dnn in enumerate(self.dnns):
+            count = sum(group.count for group in self.ue_groups if dnn.name in group.dnn_names)
+            room = dnn.subnet.num_addresses - 3  # network, gateway and broadcast
+            if count > room:
+                add_error(("dnns", index, "subnet"), str(dnn.subnet),
+                          f"DNN '{dnn.name}' has room for {room} UEs, but {count} are assigned.")
 
         if errors:
             raise ValidationError.from_exception_data(type(self).__name__, errors)

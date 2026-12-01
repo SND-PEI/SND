@@ -55,3 +55,26 @@ The message endpoint already stores the user message and its planning job. PR #8
 The future job handler must load history before the triggering message, pass that message once to the Planner, store only the new assistant reply, and insert each generated plan using `add_version(..., produced_by_job_id=job.id)`. Keep the reply's `spec_id`/`spec_version` association and commit the result with the job status. Actual Planner execution remains separate from this PR.
 
 Requirements retain the API, database, renderer, deployment and Argon2 dependencies and explicitly include PR #86's `python-dotenv` addition.
+
+## NetworkSpec v3 compatibility (PR #86)
+
+The API uses the exact shared v3 model from the Planner branch. OpenAPI,
+JSON Schema and examples use `schema_version: "3.0"`, `memory_mib` and
+`disk_mib` (integer MiB). Frontend integrations must consume and submit this
+contract; renaming v2 resource fields alone does not convert their units.
+The model also enforces one gNB, safe identifiers, at most 1024 UEs, subnet
+capacity and exclusion of reserved VM networks.
+
+Stored JSONB is not automatically converted. Before upgrading an existing
+environment, inspect `network_spec_versions.spec_data` for v2 payloads and
+retain a backup. Regenerate disposable development proposals with the v3
+Planner. If history must be preserved, prepare an explicit conversion with
+agreed unit semantics and validate every result against the complete v3
+model before updating data; do not silently relabel or delete old revisions.
+No database table change is required solely for the v3 JSON format.
+Legacy stored specs return HTTP 409 on validated reads, approval and
+configuration generation, without changing their data.
+
+For integration, preserve the v3 shared files, examples and contract tests
+when merging #85 and #86, retain dependencies from both branches, and run
+the combined test suite. Planner execution remains a separate task.

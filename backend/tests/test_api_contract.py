@@ -220,7 +220,7 @@ def test_shared_network_spec_is_exposed(openapi):
     assert {'revision', 'virtual_machines', 'plmn', 'tac', 'core', 'slices',
             'dnns', 'gnbs', 'ue_groups'} <= set(properties)
     assert not {'network_functions', 'ues'} & set(properties)
-    assert properties['schema_version']['const'] == '2.0'
+    assert properties['schema_version']['const'] == '3.0'
     assert {'plmn', 'tac', 'core', 'dnns', 'ue_groups'} <= set(schemas['NetworkSpec']['required'])
 
 
