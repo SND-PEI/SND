@@ -46,6 +46,7 @@ At the root of `NetworkSpec`:
   - `dnn_names`: non-empty list of unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
 
 MVP planning limits: exactly one VM and one gNB. All IDs and DNN names match
-`^[a-z0-9][a-z0-9-]*$`. Each UE group and the sum of all groups are limited to 1024 UEs.
+`^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters and UE group ids
+at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
 (network, gateway and broadcast). A /30 fits one UE, a /29 fits five.
