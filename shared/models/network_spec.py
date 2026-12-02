@@ -13,6 +13,9 @@ from pydantic import (
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 MAX_UES = 1024
+# Os mesmos limites que o render(): DNN = rótulo DNS (3GPP); o id do grupo vai para nomes de ficheiros e units.
+MAX_DNN_NAME = 63
+MAX_UE_GROUP_ID = 32
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -71,7 +74,7 @@ class SliceSpec(ContractModel):
 
 
 class DnnSpec(ContractModel):
-    name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
+    name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_DNN_NAME)]
     subnet: IPv4Network
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
@@ -101,7 +104,7 @@ class GnbSpec(ContractModel):
 
 
 class UeGroupSpec(ContractModel):
-    id: Identifier
+    id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_UE_GROUP_ID)]
     implementation: Literal["ueransim"]
     count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
     vm_id: Identifier

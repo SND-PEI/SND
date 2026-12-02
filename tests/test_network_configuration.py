@@ -235,6 +235,25 @@ def test_valid_dnn_names(plan, name):
     NetworkSpec.model_validate(plan)
 
 
+def test_dnn_name_length_limit(plan):
+    plan["dnns"][0]["name"] = "a" * 63
+    plan["ue_groups"][0]["dnn_names"] = ["a" * 63]
+    NetworkSpec.model_validate(plan)
+    plan["dnns"][0]["name"] = "a" * 64
+    with pytest.raises(ValidationError) as error:
+        NetworkSpec.model_validate(plan)
+    assert error.value.errors()[0]["loc"] == ("dnns", 0, "name")
+
+
+def test_ue_group_id_length_limit(plan):
+    plan["ue_groups"][0]["id"] = "g" * 32
+    NetworkSpec.model_validate(plan)
+    plan["ue_groups"][0]["id"] = "g" * 33
+    with pytest.raises(ValidationError) as error:
+        NetworkSpec.model_validate(plan)
+    assert error.value.errors()[0]["loc"] == ("ue_groups", 0, "id")
+
+
 @pytest.mark.parametrize("sst", [0, -1, 256, True, "1"])
 def test_invalid_sst(plan, sst):
     plan["slices"][0]["sst"] = sst

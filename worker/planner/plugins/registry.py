@@ -1,0 +1,114 @@
+"""Descoberta e execução assíncrona das ferramentas de leitura do Planner."""
+import asyncio
+import inspect
+import json
+import re
+from collections.abc import Mapping
+from typing import Callable
+
+from pydantic import BaseModel
+
+from shared.models.plugin import PluginMetadata
+
+from .contracts import Plugin, PluginRepository, PluginTool
+
+
+class RegistryError(RuntimeError):
+    """Erro público: não expõe exceções de fornecedores ou credenciais."""
+
+
+class PluginRegistry:
+    def __init__(
+        self, repository: PluginRepository, factories: Mapping[str, Callable[[PluginMetadata], Plugin]]
+    ) -> None:
+        self._repository = repository
+        # Lista explícita de implementações autorizadas, definida pela aplicação.
+        self._factories = dict(factories)
+        self._tools: dict[str, PluginTool] = {}
+        self._loaded = False
+
+    async def load(self) -> None:
+        """Carregar no arranque. Uma falha deixa o Registry indisponível."""
+        self._loaded = False
+        self._tools = {}
+        tools: dict[str, PluginTool] = {}
+        try:
+            records = await self._repository.list_enabled()
+        except Exception:
+            raise RegistryError("Could not load plugin records.") from None
+        seen_plugins: set[str] = set()
+        for record in records:
+            if record.enabled is not True:
+                continue
+            if not re.fullmatch(r"[a-z][a-z0-9_-]*", record.plugin_id) or "__" in record.plugin_id:
+                raise RegistryError("Invalid plugin ID.")
+            if record.plugin_id in seen_plugins:
+                raise RegistryError(f"Duplicate plugin: {record.plugin_id}")
+            seen_plugins.add(record.plugin_id)
+            factory = self._factories.get(record.plugin_id)
+            if factory is None:
+                raise RegistryError(f"Plugin is not installed: {record.plugin_id}")
+            try:
+                plugin = factory(record.model_copy(deep=True))
+                if plugin.plugin_id != record.plugin_id or plugin.version != record.version:
+                    raise RegistryError(f"Plugin identity/version mismatch: {record.plugin_id}")
+                definitions = list(plugin.get_tools())
+            except RegistryError:
+                raise
+            except Exception:
+                raise RegistryError(f"Could not initialize plugin: {record.plugin_id}") from None
+            seen_names: set[str] = set()
+            for tool in definitions:
+                if not re.fullmatch(r"[a-z][a-z0-9_]*", tool.name) or "__" in tool.name:
+                    raise RegistryError("Invalid tool name.")
+                if "__" in record.plugin_id:
+                    raise RegistryError("Plugin IDs cannot contain '__'.")
+                if tool.name in seen_names:
+                    raise RegistryError(f"Duplicate tool in plugin: {record.plugin_id}")
+                seen_names.add(tool.name)
+                if tool.read_only is not True:
+                    continue
+                if (not isinstance(tool.input_model, type)
+                    or not issubclass(tool.input_model, BaseModel)
+                    or tool.input_model.model_config.get("extra") != "forbid"
+                    or not callable(tool.handler)):
+                    raise RegistryError("Tools require a callable and an input model with extra='forbid'.")
+                tools[f"{record.plugin_id}__{tool.name}"] = tool
+        self._tools = tools
+        self._loaded = True
+
+    def list_tools(self) -> list[dict]:
+        """Descritores JSON independentes de OpenAI ou de outro fornecedor."""
+        self._require_loaded()
+        return [
+            {
+                "name": name,
+                "description": tool.description,
+                "input_schema": tool.input_model.model_json_schema(),
+                "read_only": True,
+            }
+            for name, tool in sorted(self._tools.items())
+        ]
+
+    async def execute(self, name: str, arguments: dict) -> object:
+        self._require_loaded()
+        tool = self._tools.get(name)
+        if tool is None:
+            raise RegistryError("Unknown or unavailable read-only tool.")
+        # ValidationError preserva os caminhos dos argumentos para correção.
+        validated = tool.input_model.model_validate(arguments, strict=True)
+        try:
+            if inspect.iscoroutinefunction(tool.handler):
+                result = await tool.handler(validated)
+            else:
+                result = await asyncio.to_thread(tool.handler, validated)
+                if inspect.isawaitable(result):
+                    result = await result
+            # Validar e copiar o resultado para que seja transportável como JSON.
+            return json.loads(json.dumps(result, allow_nan=False))
+        except Exception:
+            raise RegistryError(f"Tool execution failed: {name}") from None
+
+    def _require_loaded(self) -> None:
+        if not self._loaded:
+            raise RegistryError("Plugin Registry has not loaded successfully.")
