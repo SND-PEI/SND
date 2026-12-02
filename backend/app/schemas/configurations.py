@@ -1,16 +1,16 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CreateConfigGenerationRequest(BaseModel):
     # spec_id is supplied in the URL; version maps to NetworkSpec.revision.
-    version: int
+    version: int = Field(gt=0)
 
 
 class GeneratedConfigResponse(BaseModel):
     path: str
     content: str
     template: str
-    version: int
+    version: int = Field(gt=0)
 
 
 class ConfigGenerationResponse(BaseModel):
@@ -18,5 +18,4 @@ class ConfigGenerationResponse(BaseModel):
     job_id: str
     configurations: list[GeneratedConfigResponse]
     spec_id: str
-    version: int
-    # TODO: Specify standalone file storage and download packaging.
+    version: int = Field(gt=0)
