@@ -8,6 +8,9 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.main import app
+from app.db.session import get_db
+from app.api.dependencies import authenticated_user
+from types import SimpleNamespace
 from app.schemas.network_specs import NetworkSpecResponse, NetworkSpecVersionResponse
 from shared.models.network_spec import NetworkSpec
 
@@ -61,6 +64,13 @@ REQUESTS = [
     ('post', '/saved-networks', 'SaveNetworkRequest', {'name': 'Network', 'spec_id': 'spec-1', 'version': 1}),
     ('patch', '/saved-networks/{network_id}', 'UpdateSavedNetworkRequest', {'name': 'Renamed network'}),
 ]
+IMPLEMENTED = {"/auth", "/users", "/conversations", "/network-specs", "/config-generations", "/jobs", "/saved-networks"}
+
+
+def implemented(path):
+    return any(path == prefix or path.startswith(prefix + "/") for prefix in IMPLEMENTED)
+
+
 REQUEST_MAP = {(method, path): (schema, body) for method, path, schema, body in REQUESTS}
 
 
@@ -71,8 +81,16 @@ def concrete(path):
 @pytest.fixture(scope='module')
 def client():
     # Context manager exercises application startup/shutdown; disable redirects so canonical collection URLs cannot silently pass through a 307 response.
-    with TestClient(app, follow_redirects=False) as client:
-        yield client
+    async def no_database():
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
+    app.dependency_overrides[authenticated_user] = lambda: SimpleNamespace(id="contract-user")
+    try:
+        with TestClient(app, follow_redirects=False) as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture(scope='module')
@@ -106,13 +124,14 @@ def test_exact_operation_inventory(openapi):
 def test_openapi_contract(openapi, method, path, status, response_model):
     operation = openapi['paths'][path][method]
     assert operation['summary'] and operation['description'] and operation['tags']
-    assert '501' in operation['responses']
+    if not implemented(path):
+        assert '501' in operation['responses']
     success = operation['responses'][str(status)]
     if status == 204:
         assert 'content' not in success
     elif response_model == 'binary':
-        assert set(success['content']) == {'application/octet-stream'}
-        assert success['content']['application/octet-stream']['schema']['format'] == 'binary'
+        assert set(success['content']) == {'application/zip'}
+        assert success['content']['application/zip']['schema']['format'] == 'binary'
     else:
         schema = success['content']['application/json']['schema']
         if response_model.endswith('[]'):
@@ -135,7 +154,7 @@ def test_openapi_contract(openapi, method, path, status, response_model):
         assert parameter['schema']['type'] == ('integer' if name == 'version' else 'string')
 
 
-@pytest.mark.parametrize('method,path,status,response_model', OPERATIONS)
+@pytest.mark.parametrize('method,path,status,response_model', [op for op in OPERATIONS if not implemented(op[1])])
 def test_valid_requests_reach_placeholder(client, method, path, status, response_model):
     kwargs = {'json': REQUEST_MAP[method, path][1]} if (method, path) in REQUEST_MAP else {}
     response = client.request(method, concrete(path), **kwargs)
@@ -186,7 +205,6 @@ def test_invalid_path_version(client, method, path, status, response_model):
     ('/saved-networks/resource-1', 'UpdateSavedNetworkRequest', 'name'),
 ])
 def test_partial_updates(client, openapi, path, schema, field):
-    assert client.patch(path, json={}).status_code == 501
     model = openapi['components']['schemas'][schema]
     assert set(model['properties']) == {field}
     assert not model.get('required')

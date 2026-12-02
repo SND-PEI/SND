@@ -11,6 +11,7 @@ from pathlib import Path
 
 import ansible_runner
 
+from shared.models.statuses import DeploymentPhase as Phase
 from worker.config_generator.render import render
 
 ANSIBLE_DIR = Path(__file__).parents[2] / "infrastructure/ansible"
@@ -19,14 +20,10 @@ CHECK_TASK = "Check the network"
 # Same user and Python as the VM template.
 HOST_VARS = "ansible_user=atnoguser\nansible_python_interpreter=/usr/bin/python3\n"
 MAX_ERROR_LINES = 20
-# Same values as the Backend's job step statuses.
-STEP_STATUS = {
-    "playbook_on_task_start": "running",
-    "runner_on_ok": "succeeded",
-    "runner_on_skipped": "succeeded",
-    "runner_on_failed": "failed",
-    "runner_on_unreachable": "failed",
-}
+DEPLOY_TIMEOUT = 900  # seconds; S1-S4 take ~1 min
+# Each play of site.yml is one phase the app shows (the app picks the text).
+PHASES = {"Core": Phase.CORE.value, "gNB": Phase.GNB.value, "UEs": Phase.UES.value, "Checks": Phase.CHECKS.value}
+FAILED_EVENTS = ("runner_on_failed", "runner_on_unreachable")
 
 
 @dataclass
@@ -62,19 +59,20 @@ def _error_lines(res: dict) -> list[str]:
     return lines[-MAX_ERROR_LINES:]
 
 
-def _result(events) -> DeployResult:
-    """Reads the playbook events: the step that broke, or snd-check's JSON."""
+def _result(events, stopped: str = "unknown") -> DeployResult:
+    """Reads the playbook events: the step that broke, or snd-check's JSON.
+    stopped = how Ansible ended (status, rc), for when neither is there."""
     report = None
     for e in events:
         data = e.get("event_data", {})
         task = data.get("task")
         res = data.get("res", {})
-        if e["event"] in ("runner_on_failed", "runner_on_unreachable") and not data.get("ignore_errors"):
+        if e["event"] in FAILED_EVENTS and not data.get("ignore_errors"):
             return DeployResult("deploy_failed", failed_step=task, error_lines=_error_lines(res))
         if e["event"] == "runner_on_ok" and task == CHECK_TASK:
             report = json.loads(res["stdout"])
     if report is None:
-        return DeployResult("deploy_failed", error_lines=["snd-check did not run"])
+        return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
     return DeployResult(
         "ok" if report["ok"] else "not_working",
         checks=report["checks"],
@@ -82,27 +80,48 @@ def _result(events) -> DeployResult:
     )
 
 
-def _step(event) -> tuple[str, str] | None:
-    """One playbook event -> (task name, status), or None if it is not a step change."""
-    status = STEP_STATUS.get(event.get("event"))
-    data = event.get("event_data", {})
-    if status is None or not data.get("task"):
-        return None
-    # An ignored error does not stop the deploy.
-    if status == "failed" and data.get("ignore_errors"):
-        status = "succeeded"
-    return data["task"], status
+class _Phases:
+    """Groups the playbook's tasks into phases: on_step(phase, status) only when a phase
+    starts (running), ends (succeeded) or breaks (failed)."""
+
+    def __init__(self, on_step):
+        self.on_step = on_step
+        self.current = None
+        self.failed = False
+
+    def event(self, e):
+        if self.failed:  # nothing runs after a broken step
+            return
+        data = e.get("event_data", {})
+        if e.get("event") == "playbook_on_play_start":
+            self.end("succeeded")
+            self.current = PHASES.get(data.get("play"))
+            if self.current:
+                self.on_step(self.current, "running")
+        elif e.get("event") in FAILED_EVENTS and not data.get("ignore_errors"):
+            self.end("failed")
+
+    def end(self, status):
+        if self.current:
+            self.on_step(self.current, status)
+        self.current = None
+        self.failed = status == "failed"
+
+
+def _last_task(events) -> str | None:
+    """The task that was running when the playbook stopped (e.g. the one that hung)."""
+    starts = [e["event_data"].get("task") for e in events if e.get("event") == "playbook_on_task_start"]
+    return starts[-1] if starts else None
 
 
 def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None) -> DeployResult:
     """hosts = VM address per role, e.g. the same IP three times on one VM.
-    on_step(name, status) is called as each Ansible task starts and ends.
+    on_step(phase, status) as each phase (core, gnb, ues, checks) starts, ends or fails.
     ssh_key = path to SND's private key (the worker's); without it ssh uses its default key."""
+    phases = _Phases(on_step or (lambda *_: None))
 
     def handler(event):
-        step = _step(event)
-        if on_step and step:
-            on_step(*step)
+        phases.event(event)
         return True  # keep the event for _result
 
     inventory = _inventory(hosts, ssh_key)
@@ -112,13 +131,25 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
         _write_files(files, tmp / "files")
         (tmp / "inventory.ini").write_text(inventory)
         (tmp / "runner").mkdir()
-        run = ansible_runner.run(
-            private_data_dir=str(tmp / "runner"),
-            project_dir=str(ANSIBLE_DIR),
-            playbook="site.yml",
-            inventory=str(tmp / "inventory.ini"),
-            extravars={"files_dir": str(tmp / "files")},
-            quiet=True,
-            event_handler=handler,
-        )
-        return _result(run.events)
+        try:
+            run = ansible_runner.run(
+                private_data_dir=str(tmp / "runner"),
+                project_dir=str(ANSIBLE_DIR),
+                playbook="site.yml",
+                inventory=str(tmp / "inventory.ini"),
+                extravars={"files_dir": str(tmp / "files")},
+                quiet=True,
+                event_handler=handler,
+                timeout=DEPLOY_TIMEOUT,
+            )
+            if run.status == "timeout":
+                result = DeployResult("deploy_failed", failed_step=_last_task(run.events),
+                                      error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
+            else:
+                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
+        except Exception:  # Ansible itself broke: don't leave the phase showing as running
+            phases.end("failed")
+            raise
+        # Closes the last phase; also when the run stopped early (timeout).
+        phases.end("failed" if result.status == "deploy_failed" else "succeeded")
+        return result

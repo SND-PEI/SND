@@ -6,6 +6,10 @@
 !backend/**
 !shared/
 !shared/**
+!worker/
+!worker/__init__.py
+!worker/config_generator/
+!worker/config_generator/**
 !frontend/
 !frontend/**
 !infrastructure/
