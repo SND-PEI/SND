@@ -1,10 +1,10 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "3.0",
   "name": "s3-two-dnns",
   "plmn": { "mcc": "001", "mnc": "01" },
   "tac": 1,
   "virtual_machines": [
-    { "id": "vm-1", "name": "snd-vm", "vcpu_count": 2, "memory_mb": 4096, "disk_gb": 30 }
+    { "id": "vm-1", "name": "snd-vm", "vcpu_count": 2, "memory_mib": 4096, "disk_mib": 41472 }
   ],
   "core": { "profile": "open5gs-5g-sa", "vm_id": "vm-1" },
   "slices": [

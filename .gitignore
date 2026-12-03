@@ -1,9 +1,17 @@
+# Segredos locais; apenas o exemplo sem credenciais pode ser publicado.
+.env
+.env.*
+!.env.example
+
+# Ambiente Python e ficheiros gerados localmente.
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Configuração local e credenciais
-.env
-.env.*
-!.env.example
+# Índice RAG gerado localmente.
+worker/rag/.rag_index.json
+worker/rag/.rag-*.tmp
+
+# Respostas inválidas do Planner: diagnóstico local opt-in.
+.planner-debug/

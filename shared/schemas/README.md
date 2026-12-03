@@ -44,5 +44,8 @@ as conversões de tipos ou o comportamento estrito do Pydantic.
 Gerar este ficheiro não o liga automaticamente ao Frontend ou ao Planner;
 essa integração deve ser feita pelo componente que o vai consumir.
 
-O contrato atual é a versão `2.0`. A migração dos campos `network_functions`
+O contrato atual é a versão `3.0`. A migração dos campos `network_functions`
 e `ues` está descrita em [models/README.md](../models/README.md).
+
+O contrato atual é v3: memory_mib e disk_mib substituem memory_mb e disk_gb.
+Payloads v2 são rejeitados; ver a migração de unidades no README dos modelos.

@@ -9,7 +9,7 @@
           "type": "string"
         },
         "vm_id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Vm Id",
           "type": "string"
         }
@@ -25,7 +25,8 @@
       "additionalProperties": false,
       "properties": {
         "name": {
-          "pattern": "^[a-z0-9-]+$",
+          "maxLength": 63,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Name",
           "type": "string"
         },
@@ -39,7 +40,7 @@
           "type": "boolean"
         },
         "slice_id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Slice Id",
           "type": "string"
         }
@@ -57,7 +58,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Id",
           "type": "string"
         },
@@ -67,13 +68,13 @@
           "type": "string"
         },
         "vm_id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Vm Id",
           "type": "string"
         },
         "slice_ids": {
           "items": {
-            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
           "minItems": 1,
@@ -115,7 +116,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Id",
           "type": "string"
         },
@@ -156,7 +157,8 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Id",
           "type": "string"
         },
@@ -167,17 +169,18 @@
         },
         "count": {
           "exclusiveMinimum": 0,
+          "maximum": 1024,
           "title": "Count",
           "type": "integer"
         },
         "vm_id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Vm Id",
           "type": "string"
         },
         "dnn_names": {
           "items": {
-            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
           "minItems": 1,
@@ -199,7 +202,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Id",
           "type": "string"
         },
@@ -213,14 +216,16 @@
           "title": "Vcpu Count",
           "type": "integer"
         },
-        "memory_mb": {
+        "memory_mib": {
+          "description": "Planned RAM in MiB (1 MiB = 1,048,576 bytes).",
           "exclusiveMinimum": 0,
-          "title": "Memory Mb",
+          "title": "Memory Mib",
           "type": "integer"
         },
-        "disk_gb": {
+        "disk_mib": {
+          "description": "Planned boot disk in MiB (1 MiB = 1,048,576 bytes).",
           "exclusiveMinimum": 0,
-          "title": "Disk Gb",
+          "title": "Disk Mib",
           "type": "integer"
         }
       },
@@ -228,8 +233,8 @@
         "id",
         "name",
         "vcpu_count",
-        "memory_mb",
-        "disk_gb"
+        "memory_mib",
+        "disk_mib"
       ],
       "title": "VirtualMachineSpec",
       "type": "object"
@@ -238,8 +243,8 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "const": "2.0",
-      "default": "2.0",
+      "const": "3.0",
+      "default": "3.0",
       "title": "Schema Version",
       "type": "string"
     },
@@ -295,6 +300,7 @@
       "items": {
         "$ref": "#/$defs/GnbSpec"
       },
+      "maxItems": 1,
       "minItems": 1,
       "title": "Gnbs",
       "type": "array"
