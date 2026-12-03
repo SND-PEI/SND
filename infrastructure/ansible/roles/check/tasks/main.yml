@@ -13,6 +13,13 @@
     dest: /usr/local/bin/snd-logs
     mode: "0755"
 
+# Only the core role makes it otherwise; on 3 VMs the gNB and UE VMs need it too.
+- name: Create SND folder
+  ansible.builtin.file:
+    path: /var/lib/snd
+    state: directory
+    mode: "0755"
+
 - name: Copy expected network
   ansible.builtin.copy:
     src: "{{ files_dir }}/var/lib/snd/expected.json"
@@ -21,8 +28,9 @@
 
 # Exit 0 = all passed, 1 = some check failed, anything else = the script itself broke.
 # A failed check is a result, not a deploy error: the playbook only fails if snd-check breaks.
+# Each VM checks the parts it runs (one VM: all three).
 - name: Check the network
-  ansible.builtin.command: snd-check
+  ansible.builtin.command: "snd-check --roles {{ group_names | intersect(['core', 'gnb', 'ue']) | join(',') }}"
   register: snd_check
   changed_when: false
   failed_when: snd_check.rc not in [0, 1]

@@ -13,7 +13,7 @@ upf:
     client:
   gtpu:
     server:
-      - address: 127.0.0.7
+      - address: {{ ip.upf }}
   session:
 {% for d in derived.dnns %}
     - subnet: {{ d.subnet }}

@@ -12,7 +12,7 @@ from pathlib import Path
 import ansible_runner
 
 from shared.models.statuses import DeploymentPhase as Phase
-from worker.config_generator.render import render
+from worker.config_generator.render import render, vm_count
 
 ANSIBLE_DIR = Path(__file__).parents[2] / "infrastructure/ansible"
 ROLES = ("core", "gnb", "ue")
@@ -59,10 +59,19 @@ def _error_lines(res: dict) -> list[str]:
     return lines[-MAX_ERROR_LINES:]
 
 
-def _result(events, stopped: str = "unknown") -> DeployResult:
-    """Reads the playbook events: the step that broke, or snd-check's JSON.
+def merge_reports(reports: list[dict]) -> dict:
+    """snd-check reports from several VMs -> one: ok only if every VM is ok (no reports = not ok)."""
+    return {
+        "ok": bool(reports) and all(r["ok"] for r in reports),
+        "checks": [c for r in reports for c in r["checks"]],
+        "error_lines": [line for r in reports for line in r["error_lines"]],
+    }
+
+
+def _result(events, stopped: str = "unknown", vms: int = 1) -> DeployResult:
+    """Reads the playbook events: the step that broke, or snd-check's JSON (one per VM).
     stopped = how Ansible ended (status, rc), for when neither is there."""
-    report = None
+    reports = []  # one snd-check report per VM
     for e in events:
         data = e.get("event_data", {})
         task = data.get("task")
@@ -70,14 +79,15 @@ def _result(events, stopped: str = "unknown") -> DeployResult:
         if e["event"] in FAILED_EVENTS and not data.get("ignore_errors"):
             return DeployResult("deploy_failed", failed_step=task, error_lines=_error_lines(res))
         if e["event"] == "runner_on_ok" and task == CHECK_TASK:
-            report = json.loads(res["stdout"])
-    if report is None:
+            reports.append(json.loads(res["stdout"]))
+    if not reports:
         return DeployResult("deploy_failed", error_lines=[f"Ansible stopped before snd-check ran: {stopped}"])
-    return DeployResult(
-        "ok" if report["ok"] else "not_working",
-        checks=report["checks"],
-        error_lines=report["error_lines"],
-    )
+    if len(reports) != vms:
+        return DeployResult("deploy_failed", error_lines=[
+            f"snd-check ran on {len(reports)} of {vms} VMs; Ansible stopped: {stopped}"])
+    report = merge_reports(reports)
+    return DeployResult("ok" if report["ok"] else "not_working", checks=report["checks"],
+                        error_lines=report["error_lines"])
 
 
 class _Phases:
@@ -125,7 +135,12 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
         return True  # keep the event for _result
 
     inventory = _inventory(hosts, ssh_key)
-    files = render(spec)
+    # Before anything is copied: the VMs must be the ones the spec asks for.
+    vms, ips = vm_count(spec), len(set(hosts.values()))
+    if ips != vms:
+        raise ValueError(f"The spec needs {vms} VM(s) but hosts has {ips} different IP(s)")
+    # One VM keeps the loopback addresses; on 3 VMs the files need each VM's IP.
+    files = render(spec) if len(set(hosts.values())) == 1 else render(spec, hosts)
     with tempfile.TemporaryDirectory(prefix="snd-deploy-") as tmp:
         tmp = Path(tmp)
         _write_files(files, tmp / "files")
@@ -146,7 +161,12 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
                 result = DeployResult("deploy_failed", failed_step=_last_task(run.events),
                                       error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
             else:
-                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}")
+                stopped = f"{run.status}, rc {run.rc}"
+                result = _result(run.events, stopped=stopped, vms=vms)
+                # Every report is there but Ansible still ended badly (e.g. it was killed).
+                if result.status != "deploy_failed" and (run.status != "successful" or run.rc != 0):
+                    result = DeployResult("deploy_failed", checks=result.checks,
+                                          error_lines=[f"Ansible did not end well: {stopped}"])
         except Exception:  # Ansible itself broke: don't leave the phase showing as running
             phases.end("failed")
             raise

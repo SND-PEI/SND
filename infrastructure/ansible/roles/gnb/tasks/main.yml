@@ -1,3 +1,11 @@
+# On 3 VMs the template's Open5GS and MongoDB also run here, unused: stop them for good.
+- name: Stop Open5GS on VMs without the core
+  ansible.builtin.shell: |
+    set -e
+    systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod
+  when: "'core' not in group_names"
+  changed_when: true
+
 - name: Create UERANSIM folder
   ansible.builtin.file:
     path: /etc/ueransim
