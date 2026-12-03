@@ -65,6 +65,8 @@ def run_deployment(spec, deployment_id, on_step=None, vms: list[dict] | None = N
                 except Exception as cleanup:
                     lines.append(f"could not delete VM {vm['vmid']}: {cleanup}")
                     left.append(vm)
+            if hasattr(e, "left_vmid"):  # the VM that failed, when create_vm couldn't delete it either
+                left.append({"role": role, "vmid": e.left_vmid, "ip": None})
             made = left
         else:
             made = [{"role": vm["role"], "vmid": vm["vmid"], "ip": None} for vm in vms]  # still the caller's

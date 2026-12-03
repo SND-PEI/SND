@@ -110,6 +110,17 @@ def test_ansible_stopped_without_check_says_how():
     assert result.error_lines == ["Ansible stopped before snd-check ran: canceled, rc 137"]
 
 
+def test_ansible_ending_badly_after_the_checks_is_a_failed_deploy(monkeypatch):
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", lambda **kw: SimpleNamespace(
+        status="failed", rc=137, events=[check_event(True, CHECK)]))
+
+    result = deploy_module.deploy(None, ONE_VM)
+
+    assert (result.status, result.error_lines) == ("deploy_failed", ["Ansible did not end well: failed, rc 137"])
+
+
 def play(name):
     return {"event": "playbook_on_play_start", "event_data": {"play": name}}
 

@@ -76,7 +76,9 @@ def test_run_deployment_half_made_set_is_deleted(monkeypatch):
 
     def create_vm(deployment_id, ssh_key):
         if deployment_id == "d1-ue":
-            raise TimeoutError("VM 133 has no IPv4 after 300 s")
+            error = TimeoutError("VM 133 has no IPv4 after 300 s")
+            error.left_vmid = 133  # create_vm couldn't delete it
+            raise error
         return fake_create(made)(deployment_id, ssh_key)
 
     def delete_vm(vmid, deployment_id):
@@ -89,9 +91,10 @@ def test_run_deployment_half_made_set_is_deleted(monkeypatch):
 
     result = run.run_deployment(S1_3VMS, "d1")
 
-    # core + gNB were made, the UE VM failed: no network ran, so both go; the gNB VM couldn't, so it is returned
+    # the UE VM failed: no network ran, so all go; the gNB and UE VMs couldn't be deleted, so they are returned
     assert deleted == [(131, "d1-core")]
-    assert result["vms"] == [{"role": "gnb", "vmid": 132, "ip": IPS["d1-gnb"]}] and result["failed_step"] == "Create VM"
+    assert result["vms"] == [{"role": "gnb", "vmid": 132, "ip": IPS["d1-gnb"]}, {"role": "ue", "vmid": 133, "ip": None}]
+    assert result["failed_step"] == "Create VM"
     assert result["error_lines"] == ["VM 133 has no IPv4 after 300 s", "could not delete VM 132: Proxmox unreachable"]
 
 

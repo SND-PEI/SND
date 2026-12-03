@@ -139,7 +139,8 @@ def create_vm(deployment_id, px: ProxmoxAPI | None = None, ssh_key: str | None =
         # same vmid at the same moment, the name check leaves that VM alone.
         try:
             delete_vm(vmid, deployment_id, px, settings)
-        except Exception as cleanup:  # keep the real cause; say the VM may be left behind
+        except Exception as cleanup:  # keep the real cause; say which VM may be left behind
+            e.left_vmid = vmid  # run_deployment returns it, so it can be deleted later
             e.add_note(f"could not delete VM {vmid} ({name}): {cleanup}")
         raise
     return vmid, ip

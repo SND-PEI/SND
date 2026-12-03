@@ -74,6 +74,7 @@ def test_create_vm_keeps_the_error_when_cleanup_fails():
     with pytest.raises(RuntimeError, match="clone timed out") as err:
         proxmox.create_vm("test-1", px, settings=settings())
     assert err.value.__notes__ == ["could not delete VM 130 (snd-test-1): VM is locked (clone)"]
+    assert err.value.left_vmid == 130
 
 
 def test_create_vm_adds_snd_key(monkeypatch, tmp_path):

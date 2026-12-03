@@ -161,7 +161,12 @@ def deploy(spec, hosts: dict[str, str], on_step=None, ssh_key: str | None = None
                 result = DeployResult("deploy_failed", failed_step=_last_task(run.events),
                                       error_lines=[f"deploy timed out after {DEPLOY_TIMEOUT} s"])
             else:
-                result = _result(run.events, stopped=f"{run.status}, rc {run.rc}", vms=vms)
+                stopped = f"{run.status}, rc {run.rc}"
+                result = _result(run.events, stopped=stopped, vms=vms)
+                # Every report is there but Ansible still ended badly (e.g. it was killed).
+                if result.status != "deploy_failed" and (run.status != "successful" or run.rc != 0):
+                    result = DeployResult("deploy_failed", checks=result.checks,
+                                          error_lines=[f"Ansible did not end well: {stopped}"])
         except Exception:  # Ansible itself broke: don't leave the phase showing as running
             phases.end("failed")
             raise
