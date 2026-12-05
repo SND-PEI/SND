@@ -1,4 +1,7 @@
 """Verify the proposed shared enums are enforced and exposed in OpenAPI."""
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -9,9 +12,19 @@ from app.schemas.jobs import JobResponse, JobStepResponse
 from shared.models.statuses import DeploymentStatus, FixProposalStatus, JobStatus, JobStepStatus
 
 
+PROPOSED_SPEC = json.loads(
+    (Path(__file__).resolve().parents[2] / 'shared/examples/scenarios/s1.json').read_text()
+)
+PROPOSED_SPEC['revision'] = 2
+FIX_CHANGES = {
+    'deployment_id': '00000000-0000-0000-0000-000000000001',
+    'spec_id': '00000000-0000-0000-0000-000000000002',
+    'base_version': 1, 'proposed_spec': PROPOSED_SPEC, 'reason': 'Correct the plan',
+}
+
 CONTRACTS = [
     (FixProposalResponse, FixProposalStatus, ['pending', 'approved', 'rejected'],
-     {'id': 'proposal-1', 'changes': {}, 'approved_by': None}),
+     {'id': 'proposal-1', 'changes': FIX_CHANGES, 'approved_by': None}),
     (JobResponse, JobStatus, ['pending', 'running', 'succeeded', 'failed'],
      {'id': 'job-1', 'type': 'deploy'}),
     (JobStepResponse, JobStepStatus, ['pending', 'running', 'succeeded', 'failed'],
