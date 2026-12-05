@@ -83,3 +83,60 @@ checks/log-based diagnosis. Tests in `tests/test_diagnosis_contracts.py` cover
 both failure statuses, VM layouts/partial failures, JSON round trips through
 the API proposal schema, traceability, stale/mismatched targets, invalid v3
 plans and unsupported correction payloads.
+
+## Evidence collection (iteration 2)
+
+`worker.diagnosis.evidence.EvidenceCollector` now implements the read-only
+collection boundary. Construct one session per diagnosis from a trusted,
+owned `DiagnosisRequest`; a model must never construct this request. The
+session copies it, so subsequent changes cannot redirect SSH to another VM.
+
+```python
+from worker.diagnosis.evidence import EvidenceCollector, LogQuery
+
+collector = EvidenceCollector(request)
+checks = collector.checks()  # one attributed report per VM
+logs = collector.logs(LogQuery(source="amf", contains="reject", limit=50))
+evidence = collector.evidence  # defensive copy, suitable for DiagnosisResult
+```
+
+The first evidence item contains the original deployment failure. `checks()`
+retains VM attribution instead of merging away failures; null addresses return
+error evidence without SSH. An empty deployment returns no fresh check reports,
+but keeps its original failure evidence. For logs, only known core functions,
+`gnb` and `ue:<group-id>` from this spec are accepted; the collector selects
+the VM, uses the current service invocation (`since=deploy`) and passes only
+validated query fields to the existing tools. Unsupported sources are rejected
+before consuming budget. Missing role/address produces explicit error evidence.
+
+Limits are fixed per session: 12 tool attempts (including failures/missing
+addresses), at most 100 log lines per query, 100 checks/error lines per VM,
+200 characters in a log filter and 16 KiB of UTF-8 JSON per evidence output.
+Checks reserve enough remaining calls for all VMs before starting the batch.
+Budget exhaustion raises `RuntimeError`; the future agent must catch it and
+finish using the existing evidence, potentially inconclusively. A query model
+validation error or unsupported source should be corrected without an SSH call.
+No automatic retries are performed. The existing SSH timeout is 30 seconds per
+VM call; collection is sequential and an instance must not be shared by threads.
+
+Invalid or oversized tool outputs become explicit error evidence, rather than
+silently dropping lines or treating an incomplete report as a successful check.
+Timeouts, invalid JSON and unavailable VMs do not prevent gathering evidence
+from the remaining VMs. Evidence IDs are unique within the session; returned
+objects cannot mutate the session's stored evidence.
+
+Known password/token/key assignments, Bearer tokens, private-key PEM blocks and
+sensitive JSON field names are redacted before returning/storing evidence.
+This is best-effort scrubbing, not a guarantee of anonymisation: free-form logs
+can contain other secrets or subscriber identifiers. The next agent integration
+must treat logs as untrusted data, never instructions, and must not send the
+raw request or raw tool responses to the model. There is no model invocation or
+new database write here.
+
+The evidence byte cap bounds the resulting context, not transport memory:
+existing `agent_tools._ssh` still uses `subprocess.run(capture_output=True)` and
+`snd-logs` reads its journal before applying the line limit. Streaming transport
+limits and journal-side bounded reads remain infrastructure follow-up work.
+No live Proxmox/SSH run is required by these tests; routing, failures, budgets,
+malformed/large responses, redaction and snapshot isolation are tested with
+mocked transport.

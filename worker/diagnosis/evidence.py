@@ -17,7 +17,8 @@ MAX_ITEMS = 100
 CORE_SOURCES = frozenset(('nrf', 'scp', 'ausf', 'udm', 'udr', 'pcf', 'nssf', 'bsf', 'amf', 'smf', 'upf'))
 SECRET_KEY = re.compile(r'password|passwd|secret|token|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
 SECRET_VALUE = re.compile(
-    r'(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\s"\x27]*[:=][\s"\x27]*[^\s,;"\x27}]+')
+    r"(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\"']?\s*[:=]\s*"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;\"'}]+)")
 BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\x27]+')
 PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----', re.S)
 
@@ -106,6 +107,8 @@ class EvidenceCollector:
                             or any(not isinstance(c, dict) or type(c.get('passed')) is not bool
                                    for c in report['checks'])
                             or any(not isinstance(line, str) for line in report['error_lines'])):
+                        report = {'error': 'invalid_tool_output'}
+                    elif report['ok'] and (report['error_lines'] or any(not c['passed'] for c in report['checks'])):
                         report = {'error': 'invalid_tool_output'}
                     elif len(report['checks']) > MAX_ITEMS or len(report['error_lines']) > MAX_ITEMS:
                         report = {'error': 'output_limit_exceeded'}
