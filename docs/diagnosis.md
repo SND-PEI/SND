@@ -1,0 +1,85 @@
+# Diagnosis contract v1
+
+This is the first iteration, based on `dev` after merged PRs #85 (backend),
+#86 (Planner / NetworkSpec v3) and #88 (one or three deployment VMs).
+It defines data only: no LLM invocation, SSH, persistence, approval or repair
+execution is introduced. Existing diagnosis/proposal routes still return 501.
+
+## Worker handoff
+
+`shared.models.diagnosis.DiagnosisRequest` carries backend UUIDs for the
+deployment, producing job and specification, the exact `spec_version`, its
+validated NetworkSpec v3 snapshot and `failure`. The snapshot's `revision`
+must equal `spec_version`. The caller must load these from an owned deployment,
+not accept arbitrary hosts or snapshots from a client or the model.
+
+`failure` accepts the result of `run_deployment` unchanged for `deploy_failed`
+and `not_working`: `status`, `failed_step`, `checks`, `error_lines`, and
+`vms: [{role, vmid, ip}]`. A successful `ok` result is not a diagnosis trigger.
+Roles are `all` for one VM or `core`, `gnb`, `ue` for split deployments.
+Empty or partial VM lists and null IPs are allowed because VM creation or
+lookup can fail. Duplicate VM IDs/roles and mixing `all` with split roles are
+rejected. Legacy top-level `vmid` / `ip` are rejected.
+
+Checks retain the existing snd-check JSON dictionaries. A failed check is
+not a proven root cause. Tools must resolve targets from the owned deployment's
+VM list, handle unreachable/null IPs and route logs by role as PR #88 does.
+Validation errors raised before `run_deployment` returns a result belong to
+the job's failure handling; do not fabricate VM state for them.
+
+## Agent output
+
+`DiagnosisResult` echoes deployment/job/spec identity and the exact revision.
+A `diagnosed` result requires a nonblank cause and references to existing,
+uniquely identified evidence. An `inconclusive` result carries a summary and
+may retain evidence, but has no cause, cause references or correction.
+Evidence records the tool (`deployment_result`, `get_checks`, `read_logs`),
+optional VM role/log source and JSON output. References establish traceability;
+validation does not establish that the model's reasoning is correct.
+
+A diagnosed result may omit its proposal when no supported repair exists.
+The workflow must compare all echoed IDs/version to the original request;
+structural validation cannot verify database ownership or prevent stale reads.
+Logs are untrusted data and must be bounded and scrubbed before model use or
+persistence by the evidence collection integration.
+
+## Corrections
+
+`FixChanges` is the typed representation of `FixProposal.changes` JSONB and
+`FixProposalResponse.changes`. Version 1 supports only
+`kind: replace_network_spec`: an entire validated `proposed_spec`, a nonblank
+`reason`, `deployment_id`, `spec_id` and `base_version`. Its revision must be
+exactly `base_version + 1`; the result validator also checks its target against
+the diagnosed deployment/spec/version. Shell commands and arbitrary patch keys
+are rejected. Infrastructure failures that cannot be repaired through a plan
+change must produce no proposal.
+
+A proposal is not an approved revision. The later approval/executor workflow
+must check ownership, ensure the deployment still uses the base revision,
+validate render/deployment feasibility (including supported one/three VM
+layouts), persist the new immutable revision, and enforce explicit approval
+before executing it. Approval status remains the existing pending/approved/
+rejected decision; repair job status records execution independently.
+No database migration or conversion of existing JSONB is performed here.
+Legacy arbitrary proposal payloads need an explicit migration policy before
+proposal read routes become operational.
+
+## Iterations and integration gates
+
+Each branch is created from updated `dev` after the preceding PR is merged.
+
+1. `feature/diagnosis-contracts`: this handoff, validators and boundary tests.
+2. `feature/diagnosis-evidence`: bounded checks/log collection with error handling.
+3. `feature/diagnosis-agent`: tool loop, structured results, call limits and inconclusive exit.
+4. `feature/diagnosis-persistence`: repositories and owned read API for results/evidence.
+5. `feature/diagnosis-workflow`: async jobs triggered by failures; deduplication.
+   Requires the deployment/job integration, whose API routes are currently stubs.
+6. `feature/diagnosis-proposal-review`: transactional approval/rejection and repair job creation.
+7. `feature/diagnosis-fix-execution`: Executor integration, rechecks and bounded retries.
+8. `feature/diagnosis-ui`: progress, evidence, review and repair outcome.
+
+RAG enrichment can follow separately; it is not required for the initial
+checks/log-based diagnosis. Tests in `tests/test_diagnosis_contracts.py` cover
+both failure statuses, VM layouts/partial failures, JSON round trips through
+the API proposal schema, traceability, stale/mismatched targets, invalid v3
+plans and unsupported correction payloads.
