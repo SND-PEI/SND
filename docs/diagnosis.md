@@ -140,3 +140,76 @@ limits and journal-side bounded reads remain infrastructure follow-up work.
 No live Proxmox/SSH run is required by these tests; routing, failures, budgets,
 malformed/large responses, redaction and snapshot isolation are tested with
 mocked transport.
+
+## Diagnosis agent (iteration 3)
+
+`worker.diagnosis.agent.DiagnosisAgent` implements the model/tool loop using
+the existing Skynet client protocol. It exposes only `get_checks` (no arguments)
+and `read_logs` (`LogQuery`). Targets always come from the owned request's
+snapshot; no shell, approval, deployment, deletion or repair tool is registered.
+RAG, database persistence and automatic deployment triggering remain separate
+iterations. The existing diagnosis API endpoints still return 501.
+
+Example worker integration (the caller must load an owned, exact-revision
+request; this does not add an authenticated API route):
+
+```python
+from worker.planner.client import SkynetClient, SkynetSettings
+from worker.diagnosis.agent import DiagnosisAgent
+
+client = SkynetClient(SkynetSettings.from_env())
+result = await DiagnosisAgent(client).run(request)
+```
+
+This reuses `SKYNET_API_KEY`, `SKYNET_API_URL`, `SKYNET_TIMEOUT_SECONDS`,
+`SKYNET_HTTP_ATTEMPTS` and `PLANNER_MODEL`. To use a separate model, explicitly
+construct `SkynetSettings(model=..., api_key=...)` and inject its client. The
+worker entrypoint is responsible for loading environment configuration; the
+agent does not read `.env`, contact a provider or run SSH merely on import.
+No new dependency or provider SDK is needed.
+
+Each `run()` has independent evidence, tool IDs, context and budgets. It sends
+the validated plan and the collector's scrubbed initial failure, then supplies
+only collected evidence as tool feedback. Oversized plans return inconclusive
+before contacting the model. Evidence, names and logs are explicitly labelled
+as untrusted data in the system prompt. Free-form assistant tool-call content
+and raw invalid answers are not replayed; feedback contains generic errors,
+not parser exceptions, provider bodies or input values.
+
+The model returns only outcome, summary, cause, supporting evidence IDs and an
+optional complete proposed plan/reason. Code attaches deployment/job/spec IDs,
+the exact base revision and the collector's actual evidence. Unknown/duplicate
+references and references to empty/error evidence are rejected. Diagnosed
+results need a cause and evidence; inconclusive results cannot claim a cause
+or proposal. A proposal must pass NetworkSpec v3 validation, increment the
+revision exactly once and change more than the revision number. Neither
+structural validation nor evidence references prove that a causal explanation
+is correct; model conclusions remain subject to review. Renderer feasibility,
+current-version and approval checks remain mandatory before future execution.
+
+Default ceilings are 8 model rounds, 12 tool invocations (in addition to the
+collector's 12 per-VM attempts), 2 invalid-final-answer correction attempts,
+64 KiB per model message, 256 KiB serialized message context and 300 seconds
+per run. Constructor overrides can lower the count limits; the wall timeout
+can be configured up to 600 seconds. Limits count malformed/unknown tool calls
+as well as successful calls. Duplicate or malformed tool IDs terminate the
+attempt before executing that batch. JSON duplicates, non-finite constants,
+Markdown and unknown fields are rejected locally.
+
+Budget exhaustion, timeout, context overflow, invalid final results and known
+Skynet failures return a locally constructed inconclusive result preserving
+collected evidence and a safe summary. Caller cancellation propagates as
+`CancelledError`; programming errors are not disguised as diagnoses. Blocking
+SSH collection runs in a worker thread to keep the event loop responsive.
+An in-flight thread cannot be forcibly cancelled by asyncio: after a deadline
+or cancellation, an already started read-only batch may finish under the
+existing 30-second per-VM SSH timeouts. Its private collector is never reused
+and later mutations cannot change the returned evidence snapshot. Applications
+must account for this when shutting down their thread executor.
+
+Credential scrubbing remains best-effort as described above, and is also
+applied to model-generated output. Tests use scripted clients and mocked SSH,
+covering tool round trips, unsupported operations, evidence/identity integrity,
+proposal validation, correction/round/call limits, timeout/cancellation,
+concurrent session isolation and credential handling. Real provider quality
+and real network root-cause accuracy have not been evaluated by these tests.

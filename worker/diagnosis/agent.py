@@ -103,7 +103,7 @@ class DiagnosisAgent:
         if (type(max_rounds) is not int or not 1 <= max_rounds <= MAX_ROUNDS
                 or type(max_tool_calls) is not int or not 1 <= max_tool_calls <= MAX_TOOL_CALLS
                 or type(max_corrections) is not int or not 0 <= max_corrections <= 2
-                or isinstance(timeout_seconds, bool) or not 0 < timeout_seconds <= 600):
+                or type(timeout_seconds) not in (int, float) or not 0 < timeout_seconds <= 600):
             raise ValueError('invalid diagnosis limits')
         self.client = client
         self.max_rounds = max_rounds
@@ -153,6 +153,10 @@ class DiagnosisAgent:
                                     raise ValueError('unsupported evidence reference')
                             proposal = None
                             if parsed.proposal is not None:
+                                before = request.spec.model_dump(mode='json', exclude={'revision'})
+                                after = parsed.proposal.proposed_spec.model_dump(mode='json', exclude={'revision'})
+                                if before == after:
+                                    raise ValueError('proposal does not change the plan')
                                 proposal = FixChanges(deployment_id=request.deployment_id,
                                                       spec_id=request.spec_id, base_version=request.spec_version,
                                                       **parsed.proposal.model_dump())
