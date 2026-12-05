@@ -1,0 +1,142 @@
+"""Bounded, read-only evidence session for one trusted deployment snapshot."""
+
+import json
+import re
+import subprocess
+from typing import Annotated
+
+from pydantic import Field, StrictInt
+
+from shared.models.diagnosis import DiagnosisEvidence, DiagnosisRequest, Text
+from shared.models.network_spec import ContractModel
+from worker.deployment import agent_tools
+
+MAX_CALLS = 12
+MAX_OUTPUT_BYTES = 16_384
+MAX_ITEMS = 100
+CORE_SOURCES = frozenset(('nrf', 'scp', 'ausf', 'udm', 'udr', 'pcf', 'nssf', 'bsf', 'amf', 'smf', 'upf'))
+SECRET_KEY = re.compile(r'password|passwd|secret|token|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
+SECRET_VALUE = re.compile(
+    r'(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\s"\x27]*[:=][\s"\x27]*[^\s,;"\x27}]+')
+BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\x27]+')
+PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----', re.S)
+
+
+class LogQuery(ContractModel):
+    source: Text
+    contains: Annotated[str, Field(max_length=200)] | None = None
+    limit: Annotated[StrictInt, Field(ge=1, le=MAX_ITEMS)] = 50
+
+
+def _scrub(value):
+    if isinstance(value, dict):
+        return {key: '[REDACTED]' if SECRET_KEY.search(key) else _scrub(item)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [_scrub(item) for item in value]
+    if isinstance(value, str):
+        return BEARER.sub('Bearer [REDACTED]', SECRET_VALUE.sub(r'\1=[REDACTED]', PEM.sub('[REDACTED]', value)))
+    return value
+
+
+def _bounded(value):
+    """Never return a partial JSON object that could masquerade as complete evidence."""
+    try:
+        raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
+        if len(raw.encode('utf-8')) > MAX_OUTPUT_BYTES:
+            return {'error': 'output_limit_exceeded'}
+        scrubbed = _scrub(value)
+        if len(json.dumps(scrubbed, ensure_ascii=False).encode('utf-8')) > MAX_OUTPUT_BYTES:
+            return {'error': 'output_limit_exceeded'}
+        return scrubbed
+    except (TypeError, ValueError, RecursionError):
+        return {'error': 'invalid_tool_output'}
+
+
+class EvidenceCollector:
+    """Caller supplies an owned request; the model can choose only a log query.
+
+    One instance per diagnosis attempt, used sequentially. Every attempted remote
+    call consumes budget, including failed calls. Rejected queries do not use SSH.
+    """
+
+    def __init__(self, request: DiagnosisRequest):
+        # Copy to prevent later caller/model mutation from changing trusted targets.
+        self._request = DiagnosisRequest.model_validate_json(request.model_dump_json())
+        self._vms = [vm.model_dump(mode='json') for vm in self._request.failure.vms]
+        self._calls = 0
+        self._evidence: list[DiagnosisEvidence] = []
+        self._record('deployment_result', self._request.failure.model_dump(mode='json'))
+
+    @property
+    def evidence(self) -> list[DiagnosisEvidence]:
+        return [item.model_copy(deep=True) for item in self._evidence]
+
+    @property
+    def remaining_calls(self) -> int:
+        return MAX_CALLS - self._calls
+
+    def _record(self, tool, output, role=None, source=None):
+        item = DiagnosisEvidence(id=f'e{len(self._evidence) + 1}', tool=tool,
+                                 vm_role=role, source=source, output=_bounded(output))
+        self._evidence.append(item)
+        return item.model_copy(deep=True)
+
+    def _consume(self):
+        if not self.remaining_calls:
+            raise RuntimeError('evidence call budget exhausted')
+        self._calls += 1
+
+    def checks(self) -> list[DiagnosisEvidence]:
+        """Keep one report per VM, so a connection failure does not hide other VMs."""
+        # Reserve enough budget before doing any work, avoiding partial batches.
+        if len(self._vms) > self.remaining_calls:
+            raise RuntimeError('insufficient evidence call budget for checks')
+        out = []
+        for vm in self._vms:
+            self._consume()
+            if vm['ip'] is None:
+                report = {'error': 'vm_address_unavailable'}
+            else:
+                try:
+                    report = agent_tools.get_checks([dict(vm)])
+                    if (not isinstance(report, dict) or type(report.get('ok')) is not bool
+                            or not isinstance(report.get('checks'), list)
+                            or not isinstance(report.get('error_lines'), list)
+                            or any(not isinstance(c, dict) or type(c.get('passed')) is not bool
+                                   for c in report['checks'])
+                            or any(not isinstance(line, str) for line in report['error_lines'])):
+                        report = {'error': 'invalid_tool_output'}
+                    elif len(report['checks']) > MAX_ITEMS or len(report['error_lines']) > MAX_ITEMS:
+                        report = {'error': 'output_limit_exceeded'}
+                except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                    report = {'error': 'checks_unavailable'}
+            out.append(self._record('get_checks', report, vm['role']))
+        return out
+
+    def logs(self, query: LogQuery) -> DiagnosisEvidence:
+        query = LogQuery.model_validate(query.model_dump())
+        allowed = CORE_SOURCES | {'gnb'} | {f'ue:{g.id}' for g in self._request.spec.ue_groups}
+        if query.source not in allowed:
+            raise ValueError('log source is not part of this deployment')
+        role = 'gnb' if query.source == 'gnb' else 'ue' if query.source.startswith('ue:') else 'core'
+        vm = next((v for v in self._vms if v['role'] in (role, 'all')), None)
+        self._consume()
+        if vm is None or vm['ip'] is None:
+            result = {'error': 'vm_address_unavailable'}
+        else:
+            try:
+                result = agent_tools.read_logs([dict(vm)], query.source, contains=query.contains,
+                                               since='deploy', limit=query.limit)
+                if isinstance(result, list):
+                    if len(result) > query.limit:
+                        result = {'error': 'output_limit_exceeded'}
+                    elif any(not isinstance(line, dict) or line.get('source') != query.source
+                             or not isinstance(line.get('time'), str)
+                             or not isinstance(line.get('line'), str) for line in result):
+                        result = {'error': 'invalid_tool_output'}
+                elif not (isinstance(result, dict) and isinstance(result.get('error'), str)):
+                    result = {'error': 'invalid_tool_output'}
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                result = {'error': 'logs_unavailable'}
+        return self._record('read_logs', result, vm['role'] if vm else role, query.source)
