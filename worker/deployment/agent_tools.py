@@ -122,3 +122,17 @@ def run_ue_iperf(vms: list[dict], **arguments) -> dict:
         return json.loads(output)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {'error': 'could not collect iperf'}
+
+
+def get_diagnosis_runtime(vm: dict) -> dict:
+    """Operator-only fixed pre/post laboratory observation; never exposed as a model tool."""
+    if vm.get('ip') is None:
+        return {'error': 'vm_address_unavailable'}
+    try:
+        code, output = _ssh(vm['ip'], 'sudo snd-check --runtime-info')
+        if code != 0 or len(output.encode()) > 16384:
+            return {'error': 'runtime_info_unavailable'}
+        value = json.loads(output)
+        return value if isinstance(value, dict) else {'error': 'invalid_runtime_info'}
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {'error': 'runtime_info_unavailable'}
