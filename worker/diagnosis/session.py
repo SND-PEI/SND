@@ -1,0 +1,65 @@
+"""A fresh deployment-bound registry shared by the model loop and operator CLI."""
+import asyncio
+from shared.models.diagnosis import DiagnosisRequest
+from shared.models.plugin import PluginMetadata
+from .health import observed_health
+from .plugins import create_registry, InMemoryPluginRepository
+
+
+# Local installed-plugin metadata only. Handlers always use production SSH tools.
+def default_repository():
+    return InMemoryPluginRepository([
+        PluginMetadata(plugin_id=name, name=name, description=description, version='1.0.0', enabled=True)
+        for name, description in [('checks', 'Deployment VM checks'), ('logs', 'Deployment component logs'),
+                                  ('ping', 'Measured same-DNN UE ICMP'), ('iperf', 'Bounded same-DNN UE TCP/UDP')]])
+
+
+class DiagnosisSession:
+    def __init__(self, request, repository=None, *, allow_active_probes=False):
+        self.request = DiagnosisRequest.model_validate_json(request.model_dump_json())
+        self.registry = create_registry(default_repository() if repository is None else repository,
+                                        self.request, allow_active_probes=allow_active_probes)
+        self.missing_initial = set()
+        self.pending_probes = set()
+        self.descriptors = {}
+
+    @property
+    def evidence(self):
+        return self.registry.evidence
+
+    @property
+    def health(self):
+        value = observed_health(self.request, self.evidence)
+        return 'unknown' if value == 'healthy' and (self.missing_initial or self.pending_probes) else value
+
+    @property
+    def tools(self):
+        return [{'type': 'function', 'function': {'name': item['name'], 'description': item['description'],
+                'parameters': item['input_schema']}} for item in self.descriptors.values()]
+
+    async def start(self):
+        await self.registry.load()
+        self.descriptors = {item['name']: item for item in self.registry.list_tools()}
+        for name in ['checks__get_checks'] + (['ping__run'] if self.request.include_peer_checks else []):
+            if name in self.descriptors:
+                await self.execute(name, {})
+            else:
+                self.missing_initial.add(name)
+
+    async def execute(self, name, arguments):
+        active = self.descriptors.get(name, {}).get('effect') == 'active_probe'
+        if active:
+            self.pending_probes.add(name)
+        try:
+            result = await self.registry.execute(name, arguments)
+        except asyncio.CancelledError:
+            # A cancelled SSH thread can still finish; never certify an in-flight probe.
+            raise
+        except Exception:
+            if active:
+                self.pending_probes.discard(name)
+            raise
+        if active:
+            self.pending_probes.discard(name)
+        return {**result, 'observed_health': self.health,
+                'scope': 'executed checks and selected probes only; no performance acceptance thresholds'}

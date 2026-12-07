@@ -22,12 +22,15 @@ def test_checks_only_executes_production_tools_without_model(monkeypatch):
     calls = []
     def ssh(host, cmd):
         calls.append((host, cmd))
-        name = 'ue_peer_coverage' if '--ue-peers-only' in cmd else 'pdu_session'
+        if '--ping-json' in cmd:
+            return 0, json.dumps(dict(schema_version='1.0', groups=[dict(dnn='internet',
+                coverage=dict(strategy='ring', requested=0, executed=0))], probes=[]))
+        name = 'pdu_session'
         return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     result = asyncio.run(cli.execute(live_request(), checks_only=True))
     assert calls == [('10.0.0.5', 'sudo snd-check --timeout 5'),
-                     ('10.0.0.5', 'sudo snd-check --ue-peers-only')]
+                     ('10.0.0.5', 'sudo snd-check --ping-json --packets 3 --max-pairs 16')]
     assert result['health'] == 'healthy'
 
 
@@ -35,13 +38,16 @@ def test_default_cli_path_uses_skynet_client_and_real_tool_adapters(monkeypatch)
     monkeypatch.setenv('SKYNET_API_KEY', 'unit-test-key')
     monkeypatch.setenv('DIAGNOSIS_MODEL', 'diagnosis-test-model')
     def ssh(host, cmd):
-        name = 'ue_peer_coverage' if '--ue-peers-only' in cmd else 'pdu_session'
+        if '--ping-json' in cmd:
+            return 0, json.dumps(dict(schema_version='1.0', groups=[dict(dnn='internet',
+                coverage=dict(strategy='ring', requested=0, executed=0))], probes=[]))
+        name = 'pdu_session'
         return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     def handler(request):
         payload = json.loads(request.content)
         assert payload['model'] == 'diagnosis-test-model'
-        assert 'ue_peer_coverage' in payload['messages'][1]['content']
+        assert 'ping' in payload['messages'][1]['content']
         assert 'observed_health' in payload['messages'][1]['content']
         return httpx.Response(200, json=dict(choices=[dict(finish_reason='stop', message=dict(
             role='assistant', content=json.dumps(dict(outcome='healthy', summary='Checks passed'))))]))
