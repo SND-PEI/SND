@@ -18,9 +18,9 @@ class DeploymentVM(ContractModel):
 
 
 class DeploymentFailure(ContractModel):
-    """The failure subset of run_deployment's result, including partial VM creation."""
+    """Previous run_deployment observation; the legacy class/field name is retained."""
 
-    status: Literal["deploy_failed", "not_working"]
+    status: Literal["ok", "deploy_failed", "not_working"]
     failed_step: Text | None = None
     # Preserve snd-check fields without inventing a different check protocol.
     checks: list[dict[str, JsonValue]] = Field(default_factory=list)
@@ -39,6 +39,7 @@ class DeploymentFailure(ContractModel):
 
 class DiagnosisRequest(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
+    purpose: Literal["investigate", "health_check"] = "investigate"
     deployment_id: UUID
     job_id: UUID
     spec_id: UUID
@@ -48,6 +49,8 @@ class DiagnosisRequest(ContractModel):
 
     @model_validator(mode="after")
     def matching_revision(self) -> Self:
+        if self.purpose == "investigate" and self.failure.status == "ok":
+            raise ValueError("a successful previous deployment requires health_check purpose")
         if self.spec.revision != self.spec_version:
             raise ValueError("spec_version must match spec.revision")
         return self
@@ -55,7 +58,7 @@ class DiagnosisRequest(ContractModel):
 
 class DiagnosisEvidence(ContractModel):
     id: Text
-    tool: Literal["deployment_result", "get_checks", "read_logs"]
+    tool: Literal["deployment_result", "get_checks", "read_logs", "ue_connectivity"]
     # VM attribution is optional for merged checks or deployment-level failures.
     vm_role: Role | None = None
     source: Text | None = None
@@ -86,7 +89,8 @@ class DiagnosisResult(ContractModel):
     job_id: UUID
     spec_id: UUID
     spec_version: PositiveInteger
-    outcome: Literal["diagnosed", "inconclusive"]
+    health: Literal["healthy", "unhealthy", "unknown"] = "unknown"
+    outcome: Literal["healthy", "diagnosed", "inconclusive"]
     summary: Text
     cause: Text | None = None
     evidence: list[DiagnosisEvidence] = Field(default_factory=list)
@@ -101,9 +105,13 @@ class DiagnosisResult(ContractModel):
             raise ValueError("evidence IDs must be unique")
         if len(set(refs)) != len(refs) or not set(refs) <= set(ids):
             raise ValueError("cause evidence references must be unique and exist")
-        if self.outcome == "inconclusive":
+        if self.outcome == "healthy" and self.health != "healthy":
+            raise ValueError("healthy outcome requires healthy observed checks")
+        if self.health == "healthy" and self.outcome != "healthy":
+            raise ValueError("healthy observations require healthy outcome")
+        if self.outcome in ("healthy", "inconclusive"):
             if self.cause is not None or refs or self.proposal is not None:
-                raise ValueError("inconclusive results cannot claim a cause or propose a fix")
+                raise ValueError("healthy/inconclusive results cannot claim a cause or propose a fix")
         elif self.cause is None or not refs:
             raise ValueError("diagnosed results require a cause and supporting evidence")
         if self.proposal is not None:

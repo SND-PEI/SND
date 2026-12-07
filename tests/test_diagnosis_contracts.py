@@ -105,3 +105,21 @@ def test_replacement_uses_full_v3_validation(request_data):
     data['proposed_spec']['gnbs'][0]['vm_id'] = 'missing-vm'
     with pytest.raises(ValidationError):
         FixChanges.model_validate(data)
+
+
+def test_health_check_can_start_from_successful_deployment(request_data):
+    request_data.update(purpose='health_check')
+    request_data['failure']['status'] = 'ok'
+    assert DiagnosisRequest.model_validate(request_data).purpose == 'health_check'
+
+
+def test_healthy_result_is_explicit_and_has_no_correction(request_data):
+    data = diagnosed(request_data)
+    data.update(health='healthy', outcome='healthy', cause=None, cause_evidence_ids=[], proposal=None)
+    assert DiagnosisResult.model_validate(data).health == 'healthy'
+    data['proposal'] = diagnosed(request_data)['proposal']
+    with pytest.raises(ValidationError):
+        DiagnosisResult.model_validate(data)
+    data.update(proposal=None, health='unknown')
+    with pytest.raises(ValidationError):
+        DiagnosisResult.model_validate(data)
