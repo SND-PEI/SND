@@ -175,3 +175,18 @@ def test_contradictory_check_success_is_rejected(diagnosis_request, monkeypatch)
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
         ok=True, checks=[dict(passed=False)], error_lines=[]))
     assert EvidenceCollector(diagnosis_request).checks()[0].output == {'error': 'invalid_tool_output'}
+
+
+def test_peer_evidence_is_attributed_and_budgeted(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda vms: dict(
+        ok=True, checks=[dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
+    collector = EvidenceCollector(diagnosis_request)
+    item = collector.ue_connectivity()
+    assert item.tool == 'ue_connectivity' and item.vm_role == 'all'
+    assert collector.remaining_calls == MAX_CALLS - 1
+    assert item.output['ok'] is True
+
+
+def test_peer_error_does_not_look_healthy(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda vms: {'error': 'old checker'})
+    assert 'error' in EvidenceCollector(diagnosis_request).ue_connectivity().output

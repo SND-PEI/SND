@@ -101,3 +101,19 @@ def test_ssh_uses_snd_key(monkeypatch):
     monkeypatch.setattr(agent_tools, "ssh_key", lambda: None)
     agent_tools.read_logs(ONE_VM, "amf")
     assert "-i" not in sent[-1]
+
+
+def test_peer_tool_uses_ue_vm_and_fixed_command(monkeypatch):
+    sent = []
+    def ssh(host, cmd):
+        sent.append((host, cmd))
+        return 0, json.dumps(dict(ok=True, checks=[], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    agent_tools.get_ue_connectivity(THREE_VMS)
+    assert sent == [('10.0.0.7', 'sudo snd-check --ue-peers-only')]
+    assert 'error' in agent_tools.get_ue_connectivity([])
+
+
+def test_old_checker_does_not_look_healthy(monkeypatch):
+    monkeypatch.setattr(agent_tools, '_ssh', lambda *a: (2, 'old checker'))
+    assert 'error' in agent_tools.get_ue_connectivity(ONE_VM)

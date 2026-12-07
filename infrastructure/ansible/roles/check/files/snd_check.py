@@ -26,7 +26,7 @@ NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
 def run(*cmd: str) -> tuple[int, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
     return p.returncode, p.stdout + p.stderr
 
 
@@ -233,11 +233,81 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     return results
 
 
+def check_peers(expected: dict, max_probes: int = 64) -> list[dict]:
+    """Probe a directed ring in each DNN using live PDU addresses, never guessed IPs.
+
+    This is connectivity sampling, not all-pairs or cross-slice policy validation.
+    Missing sessions, duplicate addresses and incomplete coverage are explicit failures.
+    """
+    results, groups = [], {}
+    deadline = time.monotonic() + 12
+
+    def add(name, target, passed, detail):
+        results.append(dict(name=name, target=target, passed=bool(passed), detail=detail))
+
+    for ue in expected['ues']:
+        for dnn in ue['dnns']:
+            groups.setdefault(dnn['name'], []).append((ue['imsi'], dnn))
+    remaining = max_probes
+    for name, members in groups.items():
+        sessions, used_ips = [], set()
+        for imsi, dnn in members:
+            if time.monotonic() >= deadline or len(sessions) >= max_probes:
+                break
+            target = f'{imsi}/{name}'
+            try:
+                ns = namespace_for(imsi, name)
+                ip = tun_ip(ns) if ns else None
+                if not ip or ipaddress.ip_address(ip) not in ipaddress.ip_network(dnn['subnet']):
+                    add('ue_peer_session', target, False, 'missing session or address outside DNN pool')
+                    continue
+                if ip in used_ips:
+                    add('ue_address_unique', target, False, f'duplicate live PDU address {ip} in DNN {name}')
+                    continue
+                used_ips.add(ip)
+                sessions.append((imsi, ns, ip))
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                add('ue_peer_session', target, False, 'could not discover live PDU session')
+        complete = len(sessions) == len(members)
+        wanted = len(members) if len(members) > 1 else 0
+        pairs = list(zip(sessions, sessions[1:] + sessions[:1])) if len(sessions) > 1 else []
+        selected = pairs[:remaining] if time.monotonic() < deadline + 10 else []
+        remaining -= len(selected)
+        complete = complete and len(selected) == wanted
+        add('ue_peer_coverage', name, complete,
+            f'directed ring: {len(selected)}/{wanted} probes; {len(sessions)}/{len(members)} sessions'
+            if wanted else f'not applicable: one expected UE; {len(sessions)}/1 sessions')
+        running = []
+        try:
+            for source, dest in selected:
+                target = f'{source[0]}/{name}->{dest[0]}/{name}'
+                try:
+                    running.append((target, dest[2], start_ping(source[1], dest[2])))
+                except OSError:
+                    add('ue_peer_ping', target, False, 'could not start ICMP probe')
+            ping_deadline = deadline + 10
+            for target, ip, process in running:
+                try:
+                    ok = process.wait(timeout=max(.01, ping_deadline - time.monotonic())) == 0
+                    add('ue_peer_ping', target, ok, f'{ip} reachable' if ok else f'{ip} unreachable')
+                except subprocess.TimeoutExpired:
+                    add('ue_peer_ping', target, False, 'ICMP probe timed out')
+        finally:
+            for _, _, process in running:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+    if not groups:
+        add('ue_peer_coverage', None, False, 'no expected UE sessions')
+    return results
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check the deployed 5G network.")
     parser.add_argument("--expected", default=EXPECTED)
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for the network")
     parser.add_argument("--roles", default=",".join(ROLES), help="parts on this VM, e.g. core or gnb,ue")
+    parser.add_argument("--ue-peers-only", action="store_true", help="probe a directed ring of live UEs in each DNN")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -247,7 +317,7 @@ def main() -> int:
     with open(args.expected) as f:
         expected = json.load(f)
 
-    checks = check(expected, args.timeout, args.roles.split(","))
+    checks = check_peers(expected) if args.ue_peers_only else check(expected, args.timeout, args.roles.split(","))
     ok = all(c["passed"] for c in checks)
     print(json.dumps({"ok": ok, "checks": checks, "error_lines": []}, indent=2))
     return 0 if ok else 1

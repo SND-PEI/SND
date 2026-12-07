@@ -160,3 +160,27 @@ observation, not that every possible functional/performance property is proven.
 ICMP is a connectivity check; throughput/jitter testing with iperf is a separate
 future capability. Expected communication across DNNs/slices must be defined
 explicitly before introducing cross-domain success/isolation tests.
+
+## Live UE connectivity probes (updated iteration 2)
+
+The deployed checker now supports `sudo snd-check --ue-peers-only`. Ansible's
+existing check role installs this updated script on both one/three-VM deployments.
+Existing VMs must receive the updated script through deployment before use;
+an old checker returns an explicit unavailable report, never a healthy result.
+
+The script discovers each expected UE's current network namespace and TUN IPv4
+address from the VM. For each DNN it probes a directed ring (A to B, B to C,
+C to A; two UEs are probed in both directions). There are no fixture IPs or
+simulated replies in production code. Cross-DNN/slice connectivity is not
+assumed. Missing sessions, addresses outside the pool, duplicate live addresses,
+failed ICMP and incomplete sampling are reported explicitly. A single UE is
+reported as not applicable for peer traffic, without inventing a ping result.
+
+`agent_tools.get_ue_connectivity` invokes only that fixed command over real SSH
+on the deployment's UE VM. `EvidenceCollector.ue_connectivity()` records the
+attributed, bounded report and consumes the shared evidence-call budget. Probe
+selection is bounded to 64 directed pairs and a discovery/probe time window;
+coverage records identify sampling limits instead of presenting untested UEs
+as verified. Baseline `snd-check` remains the deployment's existing service,
+registration, PDU, NAT, Internet/gateway and slice verification. Peer probing
+is an additional diagnostic operation; it does not change firewall or routing.
