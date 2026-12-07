@@ -2,7 +2,7 @@
 import asyncio
 
 from shared.interfaces.plugin_repository import PluginRepository
-from shared.models.diagnosis import DiagnosisRequest
+from shared.models.diagnosis import DiagnosisRequest, DiagnosisEvidence
 from worker.plugins import PluginRegistry, RegistryError
 from worker.diagnosis.evidence import EvidenceCollector
 from .builtin import ChecksPlugin, LogsPlugin
@@ -22,7 +22,7 @@ class DiagnosisPluginRegistry(PluginRegistry):
         }, allowed_effects=effects)
 
     @property
-    def evidence(self):
+    def evidence(self) -> list[DiagnosisEvidence]:
         return self._collector.evidence
 
     @property

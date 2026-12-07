@@ -118,3 +118,21 @@ integration before real one/three-VM acceptance, persistence, jobs/API and UI.
 Automated mocks are confined to tests; they validate code paths but do not
 replace live acceptance. Diagnosis API endpoints remain 501. No database or
 approval workflow is activated here.
+
+
+## Shared registry (iteration 4)
+
+`worker.diagnosis.plugins.create_registry` now discovers `checks__get_checks`
+and `logs__read_logs` and executes the real evidence collector, sharing its
+session budget. The common registry lives in `worker/plugins`; existing Planner
+imports retain an observation-only facade. Checks include ICMP and are explicitly
+active probes, disabled unless the application passes `allow_active_probes=True`.
+Mutation tools cannot be enabled through that policy. Calls/reloads are serialized
+per deployment session; cancellation retires the session rather than reusing a
+collector while an old SSH thread might still finish.
+
+See [the plugin usage and policies](../worker/diagnosis/plugins/README.md).
+Discovery performs no network calls, metadata selects only installed local
+handlers, and strict schemas exclude caller-selected hosts/commands. Ping/iperf
+plugins and agent/CLI discovery integration remain later steps. Earlier references
+to the registry as future work describe the agent connection, not this new library.
