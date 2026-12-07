@@ -3,7 +3,7 @@ import asyncio
 from shared.models.diagnosis import DiagnosisRequest
 from shared.models.plugin import PluginMetadata
 from .health import observed_health
-from .plugins import create_registry, InMemoryPluginRepository
+from .plugins import create_registry, InMemoryPluginRepository, RegistryError
 
 
 # Local installed-plugin metadata only. Handlers always use production SSH tools.
@@ -22,6 +22,7 @@ class DiagnosisSession:
         self.missing_initial = set()
         self.pending_probes = set()
         self.descriptors = {}
+        self._execution_lock = asyncio.Lock()
 
     @property
     def evidence(self):
@@ -47,6 +48,10 @@ class DiagnosisSession:
                 self.missing_initial.add(name)
 
     async def execute(self, name, arguments):
+        async with self._execution_lock:
+            return await self._execute(name, arguments)
+
+    async def _execute(self, name, arguments):
         active = self.descriptors.get(name, {}).get('effect') == 'active_probe'
         if active:
             self.pending_probes.add(name)
@@ -54,6 +59,10 @@ class DiagnosisSession:
             result = await self.registry.execute(name, arguments)
         except asyncio.CancelledError:
             # A cancelled SSH thread can still finish; never certify an in-flight probe.
+            raise
+        except RegistryError:
+            # Execution did not produce evidence for this selected active probe.
+            # Keep it unresolved until an authorized retry completes.
             raise
         except Exception:
             if active:

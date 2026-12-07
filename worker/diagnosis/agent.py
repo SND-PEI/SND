@@ -120,9 +120,9 @@ class DiagnosisAgent:
         health = 'unknown'
 
         def inconclusive(summary):
-            current_health = session.health
+            current_health = 'unhealthy' if session.health == 'unhealthy' else 'unknown'
             return DiagnosisResult(**identity, health=current_health,
-                                   outcome='healthy' if current_health == 'healthy' else 'inconclusive', summary=summary,
+                                   outcome='inconclusive', summary=summary,
                                    evidence=session.evidence)
 
         spec = _bounded(request.spec.model_dump(mode='json'))
@@ -149,6 +149,7 @@ class DiagnosisAgent:
                         return inconclusive('O modelo devolveu uma resposta demasiado extensa.')
                     calls = answer.tool_calls or []
                     if not calls:
+                        health = session.health
                         try:
                             data = _json_object(answer.content or '')
                             # Validate strict numeric/boolean rules using Pydantic's JSON mode.

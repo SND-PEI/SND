@@ -35,7 +35,7 @@ laboratório continua pendente.
 ## Branches criadas e implementações por etapa
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração do agente continua na próxima branch; iperf está implementado na etapa 6. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração agente/CLI está implementada na etapa 7; a próxima etapa é validação real. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
@@ -46,9 +46,8 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
 | 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
-
 | 6 | `feature/diagnosis-iperf-plugin` | `iperf__run` TCP/UDP com par dirigido, taxas/duração limitadas, sessões reais, métricas validadas, lock por VM e processos temporários com watchdog/limpeza. | Integração do agente na etapa 7 e validação em VMs na etapa 8. |
-| 7 | `feature/diagnosis-plugin-integration` | Branch criada, sem implementação própria. | Ligar agente/CLI ao registry e aos plugins disponíveis. |
+| 7 | `feature/diagnosis-plugin-integration` | Agente/CLI descobrem e executam checks/logs/ping/iperf no registry; política de probes, schemas, orçamento e sessão por deployment; saúde determinística e testes explícitos sem modelo. | Aceitação com VMs/modelo reais na etapa 8. |
 
 
 ## Próximas branches — ordem de implementação
@@ -115,7 +114,16 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Critério: tráfego real, resultados estruturados e limpeza verificável dos
   processos temporários, em sucesso, erro e cancelamento.
 
-### 7. feature/diagnosis-plugin-integration
+### 7. feature/diagnosis-plugin-integration — implementada
+
+- Implementada a sessão comum de plugins no agente e CLI, sem lista fixa de
+  ferramentas no ciclo do modelo. Catálogo local ou repository fornecido pelo
+  chamador; a CLI aceita metadados e testes explícitos por ficheiros confiáveis.
+- A biblioteca exige autorização explícita de probes; a CLI conserva os checks
+  por omissão e permite `--no-active-probes`. Sem critérios de desempenho
+  configurados, o iperf devolve medições sem veredicto de qualidade.
+- A validação automatizada inclui cliente Skynet com transporte controlado,
+  registry e adaptadores SSH de produção. Aceitação real pertence à etapa 8.
 
 - Ligar o agente e a CLI ao registry em vez da lista fixa de ferramentas.
 - Usar checks existentes do deployment como contexto e refrescá-los quando a
@@ -128,8 +136,9 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Manter cálculos/critério de saúde no código. Um teste não realizado não passa
   por omissão; o modelo não pode declarar verificação de toda a rede a partir
   de uma amostra ou inventar desempenho.
-- Critério: escolhe e usa os plugins disponíveis com o modelo real, sem qualquer
-  campo, ferramenta ou texto que proponha uma correção.
+- Critério de código: descobre e executa os plugins disponíveis através do cliente
+  real do modelo, mantendo o contrato informativo. Verificação com Skynet/VMs
+  efetivamente acessíveis e avaliação da interpretação ficam na etapa 8.
 
 ### 8. feature/diagnosis-live-validation
 

@@ -1,12 +1,13 @@
 # Diagnosis plugin registry
 
-This iteration provides discovery and execution for three installed plugins:
+This iteration provides discovery and execution for four installed plugins:
 
 | Tool | Effect | Behaviour |
 | --- | --- | --- |
 | `checks__get_checks` | `active_probe` (`read_only=False`) | Refresh checks on owned deployment VMs, including existing Internet/gateway ICMP. |
 | `logs__read_logs` | `observation` (`read_only=True`) | Read bounded current-run logs of known components in the deployment. |
 | `ping__run` | `active_probe` (`read_only=False`) | Measure a same-DNN directed UE pair or bounded ring using live addresses. |
+| `iperf__run` | `active_probe` (`read_only=False`) | Measure bounded TCP/UDP throughput and UDP jitter/loss for one same-DNN UE pair. |
 
 It reuses the provider-independent registry in `worker/plugins`. Existing
 Planner imports remain compatible through its observation-only facade. The
@@ -87,12 +88,14 @@ The ping and iperf plugins are installed. Locally installed probes declare
 never label iperf as read-only to bypass the filter. Probe-specific duration,
 rate, concurrency and process-cleanup controls belong to those implementations.
 
-The Diagnosis agent/CLI still use the existing explicit tool list. Connecting
-them to discovery is the planned plugin-integration branch, after ping/iperf.
-This registry can already be invoked directly as above with actual VMs, but the
-automated tests use controlled transport and no live laboratory run is claimed.
-No remediation, model invocation, authenticated API or new database writes are
-introduced by registry discovery.
+The Diagnosis agent/CLI now use this registry through a fresh DiagnosisSession.
+The model sees only enabled tools permitted by application policy. The agent
+requires explicit `allow_active_probes=True`; the trusted operator CLI authorizes
+probes by default, with `--no-active-probes` to disable them. `--plugins` replaces
+the local metadata catalog, and `--checks-only --tests` runs explicit measured
+ping/iperf requests without the model. See [operator usage](../../../docs/diagnosis.md).
+Automated tests control I/O; no live laboratory run is claimed.
+No remediation, authenticated API or database writes are introduced.
 
 
 ## Measured ping plugin
@@ -148,8 +151,8 @@ route change, firewall edit, service restart or remedial action is used.
 Existing VMs require the updated checker installed by the Ansible check role.
 The new flag returns a versioned report; unsupported versions/flags fail as
 unavailable. The old `--ue-peers-only` and baseline check behaviours are preserved.
-SSH capture still buffers before the 16 KiB evidence cap. The agent/CLI continue
-to use the old explicit tools until the planned registry-integration step.
+SSH capture still buffers before the 16 KiB evidence cap. The agent/CLI now
+use the measured ping plugin through the registry; `--ue-peers` selects its initial ring.
 
 
 ## Bounded iperf3 plugin
@@ -183,5 +186,5 @@ timeouts and invalid reports are `unavailable`, with no invented zero metrics.
 See [upstream options](https://software.es.net/iperf/invoking.html) and
 [iperf3 3.9 JSON implementation](https://github.com/esnet/iperf/blob/3.9/src/iperf_api.c).
 
-The Diagnosis agent/CLI will discover this plugin in the next integration branch.
+The Diagnosis agent/CLI discover this plugin when enabled and probes are authorized.
 No live iperf/Skynet acceptance is claimed here.
