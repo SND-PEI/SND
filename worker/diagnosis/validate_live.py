@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -143,7 +144,8 @@ def expectation(case, evidence):
     return 'met' if met else 'unmet'
 
 
-async def validate(request, *, case='healthy', with_model=False, selection=None):
+async def validate(request, *, case='healthy', with_model=False, selection=None, progress=None):
+    progress = progress or (lambda stage: None)
     report = dict(schema_version='1.0', recorded_at=datetime.now(timezone.utc).isoformat(), git_commit=_version(),
                   case=case, status='blocked', acceptance='pending_live_execution_and_manual_review',
                   preflight=local_preflight(request, with_model=with_model), evidence=[], model_result=None)
@@ -159,6 +161,7 @@ async def validate(request, *, case='healthy', with_model=False, selection=None)
                                 spec_version=request.spec_version, vm_count=len(request.spec.virtual_machines))
     report['selection'] = pair
     session = DiagnosisSession(request, allow_active_probes=True)
+    progress('runtime_before')
     before = await snapshots(request)
     report['runtime_before'] = before
     gate = runtime_gate(request, before)
@@ -170,15 +173,21 @@ async def validate(request, *, case='healthy', with_model=False, selection=None)
         return report
     try:
         async with asyncio.timeout(300):
+            progress('initial_checks')
             await session.start()
+            progress('logs')
             await session.execute('logs__read_logs', {'source': 'amf'})
+            progress('ping_forward')
             await session.execute('ping__run', pair)
+            progress('ping_reverse')
             await session.execute('ping__run', dict(dnn=pair['dnn'], source_imsi=pair['destination_imsi'], destination_imsi=pair['source_imsi']))
             for protocol in ('tcp', 'udp'):
+                progress('iperf_' + protocol)
                 await session.execute('iperf__run', pair | dict(protocol=protocol))
         report['status'] = 'observed'
         report['expectation'] = expectation(case, session.evidence)
         if with_model:
+            progress('model')
             settings = SkynetSettings.from_env()
             model = os.getenv('DIAGNOSIS_MODEL', '').strip()
             if model:
@@ -188,17 +197,20 @@ async def validate(request, *, case='healthy', with_model=False, selection=None)
             report['model_result'] = result.model_dump(mode='json')
     except TimeoutError:
         report.update(status='incomplete', expectation='not_evaluated')
+        progress('waiting_for_probe_shutdown')
         await asyncio.sleep(agent_tools.SSH_TIMEOUT + 2)
     except (RuntimeError, ValueError):
         report.update(status='incomplete', expectation='not_evaluated')
     except asyncio.CancelledError:
         report.update(status='interrupted', expectation='not_evaluated')
         # SSH threads cannot be forcibly cancelled. Independent remote watchdogs bound them.
+        progress('waiting_for_probe_shutdown')
         await asyncio.sleep(agent_tools.SSH_TIMEOUT + 2)
     finally:
         report['evidence'] = [e.model_dump(mode='json') for e in session.evidence]
         report['observed_health'] = (session.health if report['status'] == 'observed' or session.health == 'unhealthy'
                                      else 'unknown')
+        progress('runtime_after')
         after = await snapshots(request)
         report['runtime_after'] = after
         report['cleanup'] = cleanup_observation(before, after)
@@ -243,7 +255,8 @@ def main(argv=None):
             select_pair(request, selection)
         report = (dict(schema_version='1.0', status='not_run', acceptance='pending_live_execution_and_manual_review',
                        preflight=local_preflight(request, with_model=args.model)) if args.preflight else
-                  asyncio.run(validate(request, case=args.case, with_model=args.model, selection=selection)))
+                  asyncio.run(validate(request, case=args.case, with_model=args.model, selection=selection,
+                                       progress=lambda stage: print('Live validation: ' + stage, file=sys.stderr, flush=True))))
         save_report(args.output, report)
     except (OSError, ValueError, ValidationError, PlannerError):
         print('Live validation could not run or save its report; check local inputs and configuration.')
@@ -251,6 +264,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     print(json.dumps(dict(status=report['status'], acceptance=report['acceptance'], report=str(args.output))))
+    if args.preflight:
+        return 0 if report['preflight']['status'] == 'ready' else 2
     if report['status'] == 'interrupted':
         return 130
     return 0 if report['status'] == 'observed' and report.get('expectation') == 'met' and report['cleanup']['status'] == 'no_new_processes_observed' else 2
