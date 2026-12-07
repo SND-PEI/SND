@@ -147,6 +147,7 @@ class DiagnosisEvidence(Base):
         UniqueConstraint("diagnosis_id", "position", name="uq_diagnosis_evidence_position"),
         CheckConstraint("""(payload IS NULL AND evidence_key IS NULL AND position IS NULL)
 OR (payload IS NOT NULL AND jsonb_typeof(payload) = 'object' AND payload ? 'id' AND payload ? 'tool'
+AND jsonb_typeof(payload -> 'id') = 'string' AND jsonb_typeof(payload -> 'tool') = 'string'
 AND evidence_key IS NOT NULL AND length(btrim(evidence_key)) > 0 AND position IS NOT NULL AND position BETWEEN 0 AND 12
 AND payload ->> 'id' = evidence_key AND payload ->> 'tool' = tool AND command IS NULL AND output IS NULL
 AND tool IN ('deployment_result','get_checks','read_logs','ue_connectivity','ping','iperf'))""", name="ck_diagnosis_evidence_payload"),

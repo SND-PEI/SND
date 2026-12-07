@@ -3,7 +3,7 @@ import json
 import re
 
 MAX_OUTPUT_BYTES = 16_384
-SECRET_KEY = re.compile(r'password|passwd|secret|token|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
+SECRET_KEY = re.compile(r'password|passwd|secret|token|api[_-]?key|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
 SECRET_VALUE = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\"']?\s*[:=]\s*"
     r"(?:\"[^\"]*\"|'[^']*'|[^\s,;\"'}]+)")
