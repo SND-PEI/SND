@@ -70,3 +70,17 @@ def read_logs(vms: list[dict], source: str, contains: str | None = None,
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         return {"error": f"could not read logs on {vm['ip']}: {e}"}
+
+
+def get_ue_connectivity(vms: list[dict]) -> dict:
+    """Actual ICMP between dynamically discovered UEs on the UE VM (one/three-VM layout)."""
+    vm = next((v for v in vms if v['role'] in ('all', 'ue')), None)
+    if vm is None or vm.get('ip') is None:
+        return {'error': 'UE VM address unavailable'}
+    try:
+        code, out = _ssh(vm['ip'], 'sudo snd-check --ue-peers-only')
+        if code not in (0, 1):
+            return {'error': 'UE connectivity probe unavailable; update snd-check on the VM'}
+        return json.loads(out)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {'error': 'could not collect UE connectivity'}

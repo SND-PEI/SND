@@ -143,3 +143,23 @@ class EvidenceCollector:
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 result = {'error': 'logs_unavailable'}
         return self._record('read_logs', result, vm['role'] if vm else role, query.source)
+
+
+    def ue_connectivity(self) -> DiagnosisEvidence:
+        """Real runtime probes selected by the installed checker, never by model IPs."""
+        self._consume()
+        vm = next((v for v in self._vms if v['role'] in ('all', 'ue')), None)
+        if vm is None or vm['ip'] is None:
+            result = {'error': 'vm_address_unavailable'}
+        else:
+            try:
+                result = agent_tools.get_ue_connectivity([dict(vm)])
+                if (not isinstance(result, dict) or type(result.get('ok')) is not bool
+                        or not isinstance(result.get('checks'), list) or not result['checks']
+                        or not isinstance(result.get('error_lines'), list)
+                        or any(not isinstance(c, dict) or type(c.get('passed')) is not bool for c in result['checks'])
+                        or (result['ok'] and (result['error_lines'] or any(not c['passed'] for c in result['checks'])))):
+                    result = {'error': 'invalid_or_unavailable_peer_report'}
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                result = {'error': 'ue_connectivity_unavailable'}
+        return self._record('ue_connectivity', result, vm['role'] if vm else 'ue')

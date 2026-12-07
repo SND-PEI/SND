@@ -213,3 +213,47 @@ covering tool round trips, unsupported operations, evidence/identity integrity,
 proposal validation, correction/round/call limits, timeout/cancellation,
 concurrent session isolation and credential handling. Real provider quality
 and real network root-cause accuracy have not been evaluated by these tests.
+## Revised scope: operational health, not only failure investigation
+
+The request now distinguishes `purpose: health_check` from the default
+`investigate`. A health check may start from a previous successful deployment
+(`failure.status: ok`). The legacy `failure` field/class name is retained for
+compatibility: it is the previous deployment observation, never a fabricated
+failure and never proof of current health.
+
+Results include `health: healthy|unhealthy|unknown` (default unknown for existing
+consumers) independently of explaining a cause. `outcome: healthy` is added;
+it requires healthy observations and has no cause or correction. A known failed
+check can yield unhealthy health with inconclusive cause. Only fresh, complete
+checks may establish health in the agent integration. Evidence additionally
+supports `tool: ue_connectivity` for measured UE-to-UE ICMP probes.
+
+The supported health claim means that the defined checks passed during this
+observation, not that every possible functional/performance property is proven.
+ICMP is a connectivity check; throughput/jitter testing with iperf is a separate
+future capability. Expected communication across DNNs/slices must be defined
+explicitly before introducing cross-domain success/isolation tests.
+
+## Live UE connectivity probes (updated iteration 2)
+
+The deployed checker now supports `sudo snd-check --ue-peers-only`. Ansible's
+existing check role installs this updated script on both one/three-VM deployments.
+Existing VMs must receive the updated script through deployment before use;
+an old checker returns an explicit unavailable report, never a healthy result.
+
+The script discovers each expected UE's current network namespace and TUN IPv4
+address from the VM. For each DNN it probes a directed ring (A to B, B to C,
+C to A; two UEs are probed in both directions). There are no fixture IPs or
+simulated replies in production code. Cross-DNN/slice connectivity is not
+assumed. Missing sessions, addresses outside the pool, duplicate live addresses,
+failed ICMP and incomplete sampling are reported explicitly. A single UE is
+reported as not applicable for peer traffic, without inventing a ping result.
+
+`agent_tools.get_ue_connectivity` invokes only that fixed command over real SSH
+on the deployment's UE VM. `EvidenceCollector.ue_connectivity()` records the
+attributed, bounded report and consumes the shared evidence-call budget. Probe
+selection is bounded to 64 directed pairs and a discovery/probe time window;
+coverage records identify sampling limits instead of presenting untested UEs
+as verified. Baseline `snd-check` remains the deployment's existing service,
+registration, PDU, NAT, Internet/gateway and slice verification. Peer probing
+is an additional diagnostic operation; it does not change firewall or routing.
