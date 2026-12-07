@@ -213,3 +213,9 @@ def test_normalized_actual_failure_retains_original_checks(diagnosis_request, mo
     item = EvidenceCollector(diagnosis_request).checks()[0]
     assert item.result.status == 'fail' and item.output == report(False)
     assert item.result.measurements == []
+
+
+def test_normalized_non_success_report_does_not_pass(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
+        ok=False, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+    assert EvidenceCollector(diagnosis_request).checks()[0].result.status == 'unavailable'

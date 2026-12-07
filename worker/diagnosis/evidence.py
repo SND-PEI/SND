@@ -75,6 +75,8 @@ def _normalise(tool, output) -> DiagnosticTestResult:
         elif tool == 'ue_connectivity' and all(c.get('name') == 'ue_peer_coverage' and
                                               str(c.get('detail', '')).startswith('not applicable:') for c in checks):
             status, detail = 'not_applicable', 'No UE peers to probe in these DNNs'
+        elif output.get('ok') is not True:
+            status, detail = 'unavailable', 'Report did not establish a successful observation'
         else:
             status, detail = 'pass', 'Returned checks passed; see output for actual coverage'
         return DiagnosticTestResult(status=status, targets=targets, detail=detail)
