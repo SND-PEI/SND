@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import Field, StrictInt
 
-from shared.models.diagnosis import DiagnosisEvidence, DiagnosisRequest, Text
+from shared.models.diagnosis import DiagnosisEvidence, DiagnosisRequest, DiagnosticTestResult, Text
 from shared.models.network_spec import ContractModel
 from worker.deployment import agent_tools
 
@@ -54,6 +54,33 @@ def _bounded(value):
         return {'error': 'invalid_tool_output'}
 
 
+def _normalise(tool, output) -> DiagnosticTestResult:
+    if tool == 'deployment_result':
+        return DiagnosticTestResult(status='not_run', detail='Previous deployment observation; not a fresh probe')
+    if isinstance(output, dict) and 'error' in output:
+        return DiagnosticTestResult(status='unavailable', detail='Tool observation unavailable')
+    if tool == 'read_logs' and isinstance(output, list):
+        return DiagnosticTestResult(status='pass', detail='Log read completed; an empty log is not proof of health')
+    if isinstance(output, dict) and isinstance(output.get('checks'), list):
+        checks = output['checks']
+        targets = sorted({c['target'] for c in checks if isinstance(c, dict) and isinstance(c.get('target'), str) and c['target'].strip()})
+        if not checks:
+            status, detail = 'unavailable', 'No checks were returned'
+        elif any(c.get('passed') is False and c.get('name') != 'ue_peer_coverage' for c in checks):
+            status, detail = 'fail', 'One or more measured checks failed'
+        elif output.get('error_lines'):
+            status, detail = 'unavailable', 'Some observations could not be collected'
+        elif any(c.get('passed') is False for c in checks):
+            status, detail = 'partial', 'Requested coverage was not completed'
+        elif tool == 'ue_connectivity' and all(c.get('name') == 'ue_peer_coverage' and
+                                              str(c.get('detail', '')).startswith('not applicable:') for c in checks):
+            status, detail = 'not_applicable', 'No UE peers to probe in these DNNs'
+        else:
+            status, detail = 'pass', 'Returned checks passed; see output for actual coverage'
+        return DiagnosticTestResult(status=status, targets=targets, detail=detail)
+    return DiagnosticTestResult(status='unavailable', detail='No usable tool observation')
+
+
 class EvidenceCollector:
     """Caller supplies an owned request; the model can choose only a log query.
 
@@ -78,8 +105,9 @@ class EvidenceCollector:
         return MAX_CALLS - self._calls
 
     def _record(self, tool, output, role=None, source=None):
+        output = _bounded(output)
         item = DiagnosisEvidence(id=f'e{len(self._evidence) + 1}', tool=tool,
-                                 vm_role=role, source=source, output=_bounded(output))
+                                 vm_role=role, source=source, output=output, result=_normalise(tool, output))
         self._evidence.append(item)
         return item.model_copy(deep=True)
 
