@@ -105,8 +105,9 @@ def validate_report(request, query: PingQuery, raw: dict):
     report = PingReport.model_validate_json(json.dumps(raw, allow_nan=False), strict=True)
     if len(report.groups) != len(planned) or {g.dnn for g in report.groups} != set(planned):
         raise ValueError('reported DNNs do not match request')
-    allowed = {d: {ue.imsi for ue in derive(request.spec).ues if d in ue.dnns} for d in planned}
-    used = set()
+    derived = derive(request.spec)
+    allowed = {d: {ue.imsi for ue in derived.ues if d in ue.dnns} for d in planned}
+    used, address_owners, ue_addresses = set(), {}, {}
     executed = {d: 0 for d in planned}
     for probe in report.probes:
         key = (probe.dnn, probe.source_imsi, probe.destination_imsi)
@@ -115,17 +116,26 @@ def validate_report(request, query: PingQuery, raw: dict):
         used.add(key)
         if any(m.name == 'transmitted' and m.value > query.packets for m in probe.measurements):
             raise ValueError('packet count exceeds query')
+        subnet = next(d.subnet for d in request.spec.dnns if d.name == probe.dnn)
+        for imsi, address in ((probe.source_imsi, probe.source_ip), (probe.destination_imsi, probe.destination_ip)):
+            if address is not None:
+                if address not in subnet:
+                    raise ValueError('reported address outside DNN')
+                owner_key, ue_key = (probe.dnn, address), (probe.dnn, imsi)
+                if address_owners.get(owner_key, imsi) != imsi or ue_addresses.get(ue_key, address) != address:
+                    raise ValueError('inconsistent or duplicate live addresses')
+                address_owners[owner_key], ue_addresses[ue_key] = imsi, address
         if probe.status != 'unavailable':
-            subnet = next(d.subnet for d in request.spec.dnns if d.name == probe.dnn)
-            if probe.source_ip not in subnet or probe.destination_ip not in subnet:
-                raise ValueError('reported address outside DNN')
             executed[probe.dnn] += 1
     if len(report.probes) > query.max_pairs:
         raise ValueError('pair count exceeds query')
     for group in report.groups:
         if (group.coverage.requested != len(planned[group.dnn]) or group.coverage.executed != executed[group.dnn]
                 or group.coverage.strategy != ('single' if query.source_imsi else 'ring')
-                or not set(group.missing_sessions) <= allowed[group.dnn]):
+                or not set(group.missing_sessions) <= allowed[group.dnn]
+                or len(set(group.missing_sessions)) != len(group.missing_sessions)
+                or any(p.status != 'unavailable' and p.dnn == group.dnn and
+                       {p.source_imsi, p.destination_imsi} & set(group.missing_sessions) for p in report.probes)):
             raise ValueError('invalid coverage or session identity')
     requested, measured = sum(len(p) for p in planned.values()), sum(executed.values())
     if any(p.status == 'fail' for p in report.probes):

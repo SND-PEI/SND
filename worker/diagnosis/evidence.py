@@ -207,7 +207,7 @@ class EvidenceCollector:
             output = {'error': 'vm_address_unavailable'}
         else:
             try:
-                output = agent_tools.run_ue_ping([dict(vm)], **query.model_dump())
+                output = _bounded(agent_tools.run_ue_ping([dict(vm)], **query.model_dump()))
                 if isinstance(output, dict) and 'error' in output:
                     output = {'error': 'ping_unavailable'}
                 else:

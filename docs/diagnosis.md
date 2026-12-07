@@ -136,3 +136,16 @@ Discovery performs no network calls, metadata selects only installed local
 handlers, and strict schemas exclude caller-selected hosts/commands. Ping/iperf
 plugins and agent/CLI discovery integration remain later steps. Earlier references
 to the registry as future work describe the agent connection, not this new library.
+
+
+## Measured ping plugin (iteration 5)
+
+The registry now installs `ping__run` as an explicitly authorized active probe.
+It chooses a directed UE pair or bounded same-DNN ring, discovering live IPs on
+the UE VM. Per-pair output includes packet counts/loss and RTT when observed;
+coverage counts measured pairs, and missing sessions/unavailable tools do not
+become invented loss measurements. The aggregate is attributed evidence, with
+host-side validation of targets, units, counters and coverage. See the plugin
+README for arguments, semantics and installation requirements. The old baseline
+and peer commands are preserved. iperf and agent/CLI registry integration are
+still the next steps; no live laboratory acceptance is claimed here.

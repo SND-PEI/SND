@@ -10,6 +10,7 @@ Standard library only: runs on a clean Ubuntu.
 import argparse
 import ipaddress
 import json
+import math
 import os
 import re
 import subprocess
@@ -308,15 +309,21 @@ def ping_measurements(output: str, returncode: int) -> tuple[str, list[dict]]:
     if returncode not in (0, 1) or not summary:
         return 'unavailable', []
     tx, rx = int(summary[1]), int(summary[2])
-    loss = float(summary[3])
+    try:
+        loss = float(summary[3])
+    except ValueError:
+        return 'unavailable', []
     if not 1 <= tx <= 5 or not 0 <= rx <= tx or abs(loss - 100 * (tx-rx)/tx) > .11:
         return 'unavailable', []
     metrics = [dict(name='transmitted', value=tx, unit='count'),
                dict(name='received', value=rx, unit='count'), dict(name='loss', value=loss, unit='percent')]
     rtt = re.search(r'(?:rtt|round-trip) min/avg/max/(?:mdev|stddev) = ([\d.]+)/([\d.]+)/([\d.]+)/[\d.]+ ms', output)
     if rx and rtt:
-        values = [float(rtt[i]) for i in range(1, 4)]
-        if values[0] <= values[1] <= values[2]:
+        try:
+            values = [float(rtt[i]) for i in range(1, 4)]
+        except ValueError:
+            values = []
+        if len(values) == 3 and all(math.isfinite(v) for v in values) and values[0] <= values[1] <= values[2]:
             metrics.extend(dict(name=name, value=value, unit='ms')
                            for name, value in zip(('rtt_min', 'rtt_avg', 'rtt_max'), values))
     return 'pass' if rx else 'fail', metrics

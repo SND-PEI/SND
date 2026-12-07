@@ -28,15 +28,16 @@ Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
 
 Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
 namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Já existem plugins Diagnosis de checks e logs no
-registry comum; os plugins de ping e iperf3 ainda não estão implementados. A suite automatizada
+registry comum; o plugin de ping já mede pares UE–UE. O plugin iperf3 ainda
+não está implementado. A suite automatizada
 usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
 laboratório continua pendente.
 
 ## Branches criadas: três PRs anteriores e registry
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; os plugins de
-ping/iperf e a integração do agente continuam nas próximas branches. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. iperf e a integração do agente
+continuam nas próximas branches. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
@@ -46,6 +47,7 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
 | 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
+| 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
 
 
 ## Próximas branches — ordem de implementação
@@ -68,7 +70,7 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   Logs são observação; checks já incluem ICMP e exigem autorização de probe ativo.
   A ligação do agente ao registry continua deliberadamente na etapa 7.
 
-### 5. feature/diagnosis-ping-plugin
+### 5. feature/diagnosis-ping-plugin — implementada
 
 - Expor o ping UE–UE existente como plugin através do registry.
 - Descobrir alvos pelos UEs/sessões instanciados e executar no namespace correto.
@@ -77,9 +79,9 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   um ping entre pares bem-sucedido: declarar não aplicável.
 - Reportar conectividade e, quando extraídos do ping, perda e RTT com unidades;
   limitar quantidade de pares/pacotes, concorrência e tempo.
-- Parametrizar destinos externos apenas através da política do deployment.
-  Não assumir conectividade ou isolamento entre DNNs/slices sem expectativa
-  explícita. Não alterar rotas/firewall para conseguir um resultado positivo.
+- Não expor destinos externos nem comunicação entre DNNs/slices neste plugin.
+  Uma futura parametrização externa exige política explícita do deployment; o
+  destino legado do baseline não passa a ser argumento livre do modelo. Não alterar rotas/firewall para conseguir um resultado positivo.
 - Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
   falha de tráfego, ausência de sessão e teste indisponível.
 
