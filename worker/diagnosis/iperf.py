@@ -69,6 +69,7 @@ def validate_report(request, query, raw):
                 raise ValueError('inconsistent UDP loss')
     return report.model_dump(mode='json'), DiagnosticTestResult(
         status=report.status, targets=[f'{query.source_imsi}->{query.destination_imsi}/{query.dnn}'],
-        detail='Bounded iperf measurement; no performance acceptance threshold configured',
+        detail=('Bounded iperf measurement; no performance acceptance threshold configured'
+                if report.status == 'pass' else 'No complete iperf measurement is available'),
         measurements=report.measurements,
         coverage=TestCoverage(strategy='single', requested=1, executed=int(report.status == 'pass')))

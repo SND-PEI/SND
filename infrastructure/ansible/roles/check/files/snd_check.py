@@ -424,19 +424,19 @@ def ping_ues(expected: dict, *, dnn=None, source_imsi=None, destination_imsi=Non
 
 def iperf_measurements(raw: dict, protocol: str) -> list[dict]:
     """Use receiver-side UDP loss/jitter; never turn execution errors into zero throughput."""
-    if raw.get('error'):
+    if not isinstance(raw, dict) or raw.get('error'):
         raise ValueError('iperf execution error')
     end = raw['end']
-    if raw['start']['test_start']['protocol'].lower() != protocol:
+    if raw['start']['test_start']['protocol'] != protocol.upper():
         raise ValueError('wrong iperf protocol')
     if protocol == 'udp' and 'sum_received' not in end:
         sender = end['sum']
         receiver = raw['server_output_json']['end']['sum']
-        if sender.get('sender') is not True or receiver.get('sender') is not False:
+        if not isinstance(sender, dict) or not isinstance(receiver, dict) or sender.get('sender') is not True or receiver.get('sender') is not False:
             raise ValueError('UDP receiver statistics unavailable')
     else:
         sender, receiver = end['sum_sent'], end['sum_received']
-    if any(type(total.get('seconds')) not in (int, float) or not math.isfinite(total['seconds'])
+    if any(not isinstance(total, dict) or type(total.get('seconds')) not in (int, float) or not math.isfinite(total['seconds'])
            or total['seconds'] <= 0 for total in (sender, receiver)):
         raise ValueError('missing measurement duration')
     values = [('sent_bitrate', sender['bits_per_second'], 'bps'),
@@ -451,6 +451,8 @@ def iperf_measurements(raw: dict, protocol: str) -> list[dict]:
     if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for _, value, _ in values):
         raise ValueError('invalid iperf measurement')
     metrics = {name: value for name, value, _ in values}
+    if any(metrics[name] != int(metrics[name]) for name in ('retransmits', 'packets', 'lost_packets') if name in metrics):
+        raise ValueError('invalid integer counter')
     if protocol == 'udp' and (metrics['packets'] <= 0 or metrics['lost_packets'] > metrics['packets']
             or abs(metrics['loss'] - 100*metrics['lost_packets']/metrics['packets']) > .11):
         raise ValueError('invalid UDP counters')
@@ -504,7 +506,7 @@ def iperf_ues(expected, *, dnn, source_imsi, destination_imsi, protocol='tcp', d
             # External watchdogs survive SSH loss and bound every process even if Python is killed.
             server = subprocess.Popen(['timeout', '--kill-after=1', '14', 'ip', 'netns', 'exec', dst_ns,
                 'iperf3', '-s', '-1', '-J', '-B', dst_ip, '-p', port],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(lock.fileno(),))
             processes.append(server)
             deadline = time.monotonic() + 2
             ready = False
@@ -531,7 +533,7 @@ def iperf_ues(expected, *, dnn, source_imsi, destination_imsi, protocol='tcp', d
             if protocol == 'udp':
                 command.append('-u')
             client = subprocess.Popen(command, stdout=client_output, stderr=subprocess.DEVNULL,
-                                      start_new_session=True)
+                                      start_new_session=True, pass_fds=(lock.fileno(),))
             processes.append(client)
             client.wait(timeout=duration + 4)
             if client.returncode != 0:

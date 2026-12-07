@@ -21,7 +21,7 @@ must be attached by code, not accepted from model assertions. Traceability alone
 does not prove that a causal explanation is correct.
 
 `DiagnosticTestResult` prepares a common result format for existing tools and
-future ping/iperf plugins: pass, fail, unavailable, not_applicable, not_run or
+the ping/iperf plugins: pass, fail, unavailable, not_applicable, not_run or
 partial; targets; detail; optional coverage and measurements with explicit
 units. Incomplete/empty coverage cannot pass. Unexecuted tests cannot claim
 measurements. Non-finite/negative values and invalid percentages are rejected.
@@ -86,9 +86,10 @@ Fresh baseline checks run at the start. Initial peer traffic is opt-in via
 model may also request the available peer tool when relevant. Health describes
 executed baseline checks and any selected peer probes; it never claims iperf or
 all-pairs coverage. A selected probe that is missing/partial cannot establish
-healthy coverage. The tool list is still explicit; the shared plugin registry,
-ping plugin and iperf plugin remain the next implementation steps, not completed
-features. No iperf invocation or throughput measurement exists in this branch.
+healthy coverage. The agent tool list is still explicit. The shared registry and
+ping/iperf plugins are implemented and callable directly; connecting the model
+loop and CLI to plugin discovery is the next integration step. The current CLI
+does not invoke the new measured ping/iperf tools.
 
 The CLI uses actual SSH and, by default, actual Skynet, loading the root `.env`
 like Planner without overriding exported variables:
@@ -149,3 +150,17 @@ host-side validation of targets, units, counters and coverage. See the plugin
 README for arguments, semantics and installation requirements. The old baseline
 and peer commands are preserved. iperf and agent/CLI registry integration are
 still the next steps; no live laboratory acceptance is claimed here.
+
+
+### iperf3 plugin
+
+The deployment-bound registry also exposes `iperf__run` when enabled and active
+probes are authorized. Supply an explicit same-DNN UE pair, TCP/UDP, 1–5 seconds
+and a target rate capped at 10 Mbit/s (one stream). It discovers actual PDU
+addresses, starts a temporary server, collects throughput/UDP jitter and loss,
+and cleans only its own processes. Missing tools/sessions and interrupted tests
+are unavailable, without fabricated measurements. There are no performance
+acceptance thresholds or repair recommendations. See
+[plugin configuration and lifecycle](../worker/diagnosis/plugins/README.md).
+The existing CLI/model loop still uses its previous tools until the integration
+branch; use the registry directly for this plugin. Live VM acceptance is pending.

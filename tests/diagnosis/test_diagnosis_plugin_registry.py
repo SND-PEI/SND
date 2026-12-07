@@ -117,7 +117,7 @@ def test_uninstalled_or_mutation_tools_are_unavailable(deployment_request, name)
         asyncio.run(registry.execute(name, {}))
 
 
-@pytest.mark.parametrize('plugin_id', ['iperf', 'unknown'])
+@pytest.mark.parametrize('plugin_id', ['unknown'])
 def test_enabled_uninstalled_plugin_fails_closed(deployment_request, plugin_id):
     registry = create_registry(repository(metadata(plugin_id)), deployment_request)
     with pytest.raises(RegistryError):

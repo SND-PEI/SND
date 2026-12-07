@@ -82,8 +82,7 @@ buffering limits remain unchanged.
 
 ## Remaining steps
 
-The ping plugin is installed. No iperf plugin is registered yet; enabled iperf
-metadata remains an error until its implementation is installed. Future locally installed probes declare
+The ping and iperf plugins are installed. Locally installed probes declare
 `effect='active_probe', read_only=False` and require explicit application policy;
 never label iperf as read-only to bypass the filter. Probe-specific duration,
 rate, concurrency and process-cleanup controls belong to those implementations.
@@ -151,3 +150,38 @@ The new flag returns a versioned report; unsupported versions/flags fail as
 unavailable. The old `--ue-peers-only` and baseline check behaviours are preserved.
 SSH capture still buffers before the 16 KiB evidence cap. The agent/CLI continue
 to use the old explicit tools until the planned registry-integration step.
+
+
+## Bounded iperf3 plugin
+
+Enable `plugin_id=iperf`, `version=1.0.0` and `allow_active_probes=True`.
+`iperf__run` requires `dnn`, `source_imsi`, `destination_imsi` for distinct UEs
+in the same deployed DNN. Optional `protocol` is tcp (default) or udp;
+`duration` is 1–5 seconds (default 3); `bitrate` is a target rate of
+1,000–10,000,000 bps (default 1,000,000), including TCP pacing. One stream,
+one direction, one pair per call; no reverse, unlimited-rate, host, port,
+namespace, shell, or repair arguments. The shared 12-call collector budget applies.
+
+The check role provisions iperf3 on UE hosts with automatic daemon setup disabled.
+Existing VMs require an operator deployment update; the agent never installs it.
+The executor discovers live PDU addresses, rejects missing/duplicate/out-of-pool
+sessions, and serializes iperf sessions with a VM-wide nonblocking file lock.
+It chooses a high port and confirms the listening process belongs to its own
+server process group before connecting; collisions return unavailable. A one-off
+server and client have independent watchdogs and inherit the lock descriptor,
+so a surviving probe keeps the lock if its Python parent exits. Finally blocks kill/reap only owned
+groups. The entire remote command also has a 24-second watchdog below SSH's
+30-second timeout. Cancellation of a worker thread may finish privately under
+these bounds; process cleanup on a real VM remains part of lab acceptance.
+
+TCP reports sent/received bitrate and retransmissions when provided. UDP reports
+sent/received bitrate, receiver jitter, packets/loss; older iperf3 uses server JSON
+for receiver statistics. JSON is capped at 16 KiB before parsing. A completed
+measurement is `pass` for execution, not a performance certification. No throughput
+threshold is assumed. Tool errors, absent sessions/binary, busy ports/locks,
+timeouts and invalid reports are `unavailable`, with no invented zero metrics.
+See [upstream options](https://software.es.net/iperf/invoking.html) and
+[iperf3 3.9 JSON implementation](https://github.com/esnet/iperf/blob/3.9/src/iperf_api.c).
+
+The Diagnosis agent/CLI will discover this plugin in the next integration branch.
+No live iperf/Skynet acceptance is claimed here.

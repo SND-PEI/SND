@@ -28,16 +28,14 @@ Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
 
 Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
 namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Já existem plugins Diagnosis de checks e logs no
-registry comum; o plugin de ping já mede pares UE–UE. O plugin iperf3 ainda
-não está implementado. A suite automatizada
+registry comum; o plugin de ping já mede pares UE–UE. O plugin iperf3 está implementado na etapa 6, com TCP/UDP limitados e execução SSH. A suite automatizada
 usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
 laboratório continua pendente.
 
-## Branches criadas: três PRs anteriores e registry
+## Branches criadas e implementações por etapa
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. iperf e a integração do agente
-continuam nas próximas branches. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração do agente continua na próxima branch; iperf está implementado na etapa 6. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
@@ -48,6 +46,9 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
 | 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
+
+| 6 | `feature/diagnosis-iperf-plugin` | `iperf__run` TCP/UDP com par dirigido, taxas/duração limitadas, sessões reais, métricas validadas, lock por VM e processos temporários com watchdog/limpeza. | Integração do agente na etapa 7 e validação em VMs na etapa 8. |
+| 7 | `feature/diagnosis-plugin-integration` | Branch criada, sem implementação própria. | Ligar agente/CLI ao registry e aos plugins disponíveis. |
 
 
 ## Próximas branches — ordem de implementação
@@ -85,7 +86,15 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
   falha de tráfego, ausência de sessão e teste indisponível.
 
-### 6. feature/diagnosis-iperf-plugin
+### 6. feature/diagnosis-iperf-plugin — implementada
+
+- Implementado `iperf__run`: par dirigido explícito na mesma DNN, TCP/UDP,
+  duração 1–5 s, taxa alvo 1 kbit/s–10 Mbit/s, um stream. Cada chamada
+  consome o orçamento comum. Porta efémera escolhida pelo executor, lock por
+  VM, descoberta de sessões e validação de métricas no worker.
+- Provisionamento do binário no deployment UE; servidor temporário one-off,
+  watchdogs, verificação do processo que escuta e limpeza dos grupos próprios.
+- Testes automatizados não substituem a aceitação real da etapa 8.
 
 - Incluir iperf3 já no MVP. Provisionar o binário pelas receitas de infraestrutura,
   sem autorizar o agente a instalar pacotes ou alterar serviços.

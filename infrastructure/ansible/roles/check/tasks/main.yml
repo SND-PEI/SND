@@ -12,6 +12,7 @@
     name: iperf3
     state: present
     update_cache: true
+    cache_valid_time: 3600
   when: "'ue' in group_names"
 
 # After the network is up: is it working? snd-check compares it with expected.json.

@@ -1,0 +1,152 @@
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+spec=importlib.util.spec_from_file_location('iperf_snd_check',Path('infrastructure/ansible/roles/check/files/snd_check.py'))
+checker=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checker)
+A,B='001010000000001','001010000000002'
+ARGS=dict(dnn='internet',source_imsi=A,destination_imsi=B)
+EXPECTED=dict(ues=[dict(imsi=i,dnns=[dict(name='internet',subnet='192.168.100.0/24')]) for i in (A,B)])
+
+
+def raw(protocol='tcp',legacy=False):
+    sender=dict(seconds=3,bits_per_second=1000000,retransmits=2,sender=True)
+    receiver=dict(seconds=3,bits_per_second=950000,jitter_ms=.5,packets=100,lost_packets=5,lost_percent=5,sender=False)
+    if legacy:
+        return dict(start=dict(test_start=dict(protocol='UDP')),end=dict(sum=sender),server_output_json=dict(end=dict(sum=receiver)))
+    return dict(start=dict(test_start=dict(protocol=protocol.upper())),end=dict(sum_sent=sender,sum_received=receiver))
+
+
+@pytest.mark.parametrize('protocol,legacy',[('tcp',False),('udp',False),('udp',True)])
+def test_parse_sender_and_receiver_separately(protocol,legacy):
+    metrics=checker.iperf_measurements(raw(protocol,legacy),protocol)
+    values={m['name']:m['value'] for m in metrics}
+    assert values['sent_bitrate']==1000000 and values['received_bitrate']==950000
+    if protocol=='udp': assert values['jitter']==.5 and values['loss']==5
+    else: assert values['retransmits']==2
+
+
+@pytest.mark.parametrize('field,value',[('bits_per_second',float('nan')),('seconds',0),('bits_per_second',-1),('packets',0),('lost_percent',99),('packets',100.5)])
+def test_invalid_measurement_is_not_zero_throughput(field,value):
+    data=raw('udp');data['end']['sum_received'][field]=value
+    with pytest.raises(ValueError): checker.iperf_measurements(data,'udp')
+
+
+def runtime(monkeypatch,tmp_path,*,failure=None,protocol='tcp',legacy=False):
+    real_open=open
+    monkeypatch.setattr(checker,'open',lambda path,*a,**kw:real_open(tmp_path/'lock' if path=='/run/snd-iperf.lock' else path,*a,**kw),raising=False)
+    monkeypatch.setattr(checker,'namespace_for',lambda imsi,dnn:'ns-'+imsi)
+    monkeypatch.setattr(checker,'tun_ip',lambda ns:'192.168.100.'+('21' if ns.endswith('1') else '42'))
+    processes=[];killed=[];commands=[]
+    class Process:
+        def __init__(self,command,**kw):
+            commands.append(command);self.pid=80000+len(processes);self.returncode=None;self.server='-s' in command
+            self.output=kw.get('stdout');processes.append(self)
+            if failure=='start':raise OSError('missing binary')
+            if not self.server:
+                payload = raw(protocol,legacy)
+                if failure == 'invalid': payload['end'] = {}
+                self.output.write('x'*20000 if failure == 'output_limit' else json.dumps(payload))
+                self.output.flush()
+        def poll(self):return 1 if failure=='server' else self.returncode
+        def wait(self,timeout=None):
+            if timeout is not None and failure=='timeout':raise subprocess.TimeoutExpired('iperf',timeout)
+            if timeout is not None and failure=='interrupted':raise TimeoutError('cancelled')
+            self.returncode=1 if failure=='client' else 0
+            return self.returncode
+    monkeypatch.setattr(checker.subprocess,'Popen',Process)
+    monkeypatch.setattr(checker,'run',lambda *cmd:(0,'iperf3 pid=12345,fd=3'))
+    monkeypatch.setattr(checker.os,'getpgid',lambda pid:processes[0].pid if failure!='collision' else 77)
+    monkeypatch.setattr(checker.os,'killpg',lambda pid,sig:killed.append(pid))
+    if failure=='collision':
+        ticks=iter(range(100));monkeypatch.setattr(checker.time,'monotonic',lambda:next(ticks))
+    return commands,processes,killed
+
+
+@pytest.mark.parametrize('protocol,legacy',[('tcp',False),('udp',False),('udp',True)])
+def test_runtime_dynamic_pair_limits_and_cleanup(monkeypatch,tmp_path,protocol,legacy):
+    commands,processes,killed=runtime(monkeypatch,tmp_path,protocol=protocol,legacy=legacy)
+    report=checker.iperf_ues(EXPECTED,**ARGS,protocol=protocol)
+    assert report['status']=='pass' and len(commands)==2
+    server,client=commands
+    assert server[:5]==['timeout','--kill-after=1','14','ip','netns']
+    assert 'ns-'+B in server and 'ns-'+A in client
+    assert client[client.index('-c')+1]=='192.168.100.42'
+    assert client[client.index('-B')+1]=='192.168.100.21'
+    assert client[client.index('-b')+1]=='1000000' and client[client.index('-P')+1]=='1'
+    assert ('-u' in client)==(protocol=='udp')
+    assert killed==[p.pid for p in reversed(processes)]
+
+
+@pytest.mark.parametrize('failure',['server','collision','client','timeout','interrupted','start','invalid','output_limit'])
+def test_failures_clean_only_owned_processes_without_metrics(monkeypatch,tmp_path,failure):
+    _,processes,killed=runtime(monkeypatch,tmp_path,failure=failure)
+    report=checker.iperf_ues(EXPECTED,**ARGS)
+    assert report['status']=='unavailable' and report['measurements']==[]
+    expected=[] if failure=='start' else [p.pid for p in reversed(processes)]
+    assert killed==expected
+
+
+@pytest.mark.parametrize('address',[None,'1.2.3.4','192.168.100.21'])
+def test_missing_out_of_pool_or_duplicate_session_does_not_start_traffic(monkeypatch,tmp_path,address):
+    commands,_,_=runtime(monkeypatch,tmp_path)
+    monkeypatch.setattr(checker,'tun_ip',lambda ns:address)
+    assert checker.iperf_ues(EXPECTED,**ARGS)['status']=='unavailable'
+    assert commands==[]
+
+
+@pytest.mark.parametrize('changes',[dict(duration=6),dict(duration=True),dict(bitrate=0),dict(bitrate=10000001),dict(destination_imsi=A),dict(dnn='foreign')])
+def test_invalid_selection_rejected_before_processes(monkeypatch,tmp_path,changes):
+    commands,_,_=runtime(monkeypatch,tmp_path)
+    with pytest.raises(ValueError):checker.iperf_ues(EXPECTED,**(ARGS|changes))
+    assert commands==[]
+
+
+def test_busy_vm_lock_refuses_second_session(monkeypatch,tmp_path):
+    import fcntl
+    commands,_,_=runtime(monkeypatch,tmp_path)
+    with open(tmp_path/'lock','a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        result=checker.iperf_ues(EXPECTED,**ARGS)
+    assert result['status']=='unavailable' and 'another' in result['detail']
+    assert commands==[]
+
+
+def test_owned_watchdog_groups_cleanup_with_real_processes(monkeypatch, tmp_path):
+    """Exercise real process creation/group signals without network or root privileges."""
+    import os
+    import sys
+    real_popen = subprocess.Popen
+    real_getpgid = os.getpgid
+    real_killpg = os.killpg
+    commands, _, _ = runtime(monkeypatch, tmp_path)
+    children = []
+    def start(command, **kwargs):
+        if '-s' in command:
+            child = real_popen([sys.executable, '-c', 'import time; time.sleep(20)'], **kwargs)
+        else:
+            child = real_popen([sys.executable, '-c', 'import sys; sys.stdout.write('+repr(json.dumps(raw()))+')'], **kwargs)
+        children.append(child)
+        return child
+    monkeypatch.setattr(checker.subprocess, 'Popen', start)
+    monkeypatch.setattr(checker.os, 'getpgid', real_getpgid)
+    monkeypatch.setattr(checker.os, 'killpg', real_killpg)
+    monkeypatch.setattr(checker, 'run', lambda *args: (0, f'iperf3 pid={children[0].pid},fd=3'))
+    try:
+        report = checker.iperf_ues(EXPECTED, **ARGS)
+        assert report['status'] == 'pass'
+        assert len(children) == 2 and all(p.poll() is not None for p in children)
+        assert children[0].returncode == -9
+    finally:
+        for child in children:
+            if child.poll() is None: child.kill()
+            child.wait()
+
+
+@pytest.mark.parametrize('payload', [[], None, {'error': 'connection refused'}])
+def test_invalid_json_shape_is_unavailable(payload):
+    with pytest.raises(ValueError): checker.iperf_measurements(payload, 'tcp')
