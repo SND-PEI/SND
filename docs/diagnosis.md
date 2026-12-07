@@ -70,3 +70,51 @@ is retained as evidence. Measurements are not invented from exit codes.
 This collector is the executor boundary for later registry adapters, not the
 plugin registry itself. Live acceptance, plugin integration, persistence and
 API execution remain separate work; no correction operations are introduced.
+
+## Informational agent and operator CLI
+
+`DiagnosisAgent` uses the existing async Skynet client and a bounded tool loop.
+Its output schema exposes only outcome, summary, optional cause and supporting
+evidence references. There is no proposal/repair field or correction generator.
+The prompt explicitly excludes repair suggestions and instructions; unexpected
+fields such as proposal/remediation/commands are rejected. Cause references and
+identity are checked locally against the collector's actual records. Model text
+is not proof of causal correctness; live model acceptance remains necessary.
+
+Fresh baseline checks run at the start. Initial peer traffic is opt-in via
+`DiagnosisRequest.include_peer_checks` (strict boolean, default false). The
+model may also request the available peer tool when relevant. Health describes
+executed baseline checks and any selected peer probes; it never claims iperf or
+all-pairs coverage. A selected probe that is missing/partial cannot establish
+healthy coverage. The tool list is still explicit; the shared plugin registry,
+ping plugin and iperf plugin remain the next implementation steps, not completed
+features. No iperf invocation or throughput measurement exists in this branch.
+
+The CLI uses actual SSH and, by default, actual Skynet, loading the root `.env`
+like Planner without overriding exported variables:
+
+```bash
+python -m worker.diagnosis --request /private/request.json --checks-only
+python -m worker.diagnosis --request /private/request.json --checks-only --ue-peers
+python -m worker.diagnosis --request /private/request.json
+```
+
+Prepare the trusted operator-owned request from the exact deployed NetworkSpec,
+its IDs/revision and saved run_deployment result, never fixture IPs. Configure
+SND_SSH_KEY and the existing SKYNET_* variables; DIAGNOSIS_MODEL optionally
+overrides PLANNER_MODEL. Checks-only needs no model credentials. Help/import do
+not contact the network. The CLI trusts the request file; authenticated backend
+ownership checks will be implemented in the dedicated integration branch.
+
+Limits remain 8 model rounds, 12 model tool invocations and 12 remote attempts,
+2 invalid-answer correction attempts, 64 KiB per model message, 256 KiB serialized
+context and 300 seconds overall (configurable to 600). Known model failures and
+budget/time limits preserve evidence with safe explanations. Caller cancellation
+propagates; an in-flight read-only SSH thread may finish under the per-VM SSH
+timeout. It cannot change a returned snapshot. No automatic repair runs.
+
+The [current plan](diagnosis-plan.md) adds registry, ping/iperf plugins and agent
+integration before real one/three-VM acceptance, persistence, jobs/API and UI.
+Automated mocks are confined to tests; they validate code paths but do not
+replace live acceptance. Diagnosis API endpoints remain 501. No database or
+approval workflow is activated here.

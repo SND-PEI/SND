@@ -14,7 +14,7 @@ from worker.planner.client import AssistantMessage, PlannerError
 
 @pytest.fixture
 def diagnosis_request():
-    return DiagnosisRequest(deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(), spec_version=1,
+    return DiagnosisRequest(deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(), spec_version=1, include_peer_checks=True,
                             spec=json.loads(Path('shared/examples/scenarios/s1.json').read_text()),
                             failure=dict(status='deploy_failed', failed_step='Core', checks=[],
                                          error_lines=['configuration failed'],
@@ -88,14 +88,12 @@ def test_checks_tool(diagnosis_request, monkeypatch):
     assert result.evidence[1].tool == 'get_checks'
 
 
-def test_proposal_attaches_exact_base_and_validates_revision(diagnosis_request):
-    spec = diagnosis_request.spec.model_dump(mode='json')
-    spec['revision'] = 2
-    spec['tac'] += 1
-    result = run(FakeClient(final(proposal=dict(proposed_spec=spec, reason='Corrigir TAC'))), diagnosis_request)
-    assert result.proposal.base_version == 1
-    assert result.proposal.deployment_id == diagnosis_request.deployment_id
-    assert result.proposal.proposed_spec.revision == 2
+def test_repair_fields_are_rejected(diagnosis_request):
+    for key in ('proposal', 'recommendations', 'remediation', 'command'):
+        result = run(FakeClient(final(**{key: 'restart the service'})), diagnosis_request, max_corrections=0)
+        assert result.outcome == 'inconclusive'
+        assert key not in result.model_dump()
+
 
 
 @pytest.mark.parametrize('bad', [dict(cause_evidence_ids=['invented']), dict(cause_evidence_ids=['e1', 'e1']),
@@ -113,7 +111,7 @@ def test_invalid_final_is_corrected_without_echoing_raw_output(diagnosis_request
                                    '{"summary": NaN}', '[]', 'not json', 'x'*(MAX_MESSAGE_BYTES+1)])
 def test_malformed_or_oversized_final_terminates(diagnosis_request, content):
     result = run(FakeClient(AssistantMessage(role='assistant', content=content)), diagnosis_request, max_corrections=0)
-    assert result.outcome == 'inconclusive' and not result.proposal
+    assert result.outcome == 'inconclusive' and 'proposal' not in result.model_dump()
 
 
 @pytest.mark.parametrize('name,args', [('shell', {'command': 'reboot'}), ('get_checks', {'host': '1.2.3.4'}),
@@ -197,18 +195,6 @@ def test_runs_do_not_share_evidence(diagnosis_request):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('kind', ['wrong_revision', 'unchanged', 'invalid_reference'])
-def test_invalid_repair_is_not_returned(diagnosis_request, kind):
-    spec = diagnosis_request.spec.model_dump(mode='json')
-    if kind != 'wrong_revision':
-        spec['revision'] = 2
-    if kind == 'invalid_reference':
-        spec['gnbs'][0]['vm_id'] = 'missing-vm'
-    answer = final(proposal=dict(proposed_spec=spec, reason='Corrigir configuração'))
-    result = run(FakeClient(answer), diagnosis_request, max_corrections=0)
-    assert result.outcome == 'inconclusive' and result.proposal is None
-
-
 def test_duplicate_ids_in_same_batch_do_not_execute_tools(diagnosis_request):
     answer = call('get_checks')
     answer.tool_calls *= 2
@@ -258,7 +244,7 @@ def test_healthy_requires_fresh_complete_reports(diagnosis_request, monkeypatch)
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
         ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
     result = run(FakeClient(final(outcome='healthy', cause=None, cause_evidence_ids=[])), diagnosis_request)
-    assert result.health == result.outcome == 'healthy' and result.proposal is None
+    assert result.health == result.outcome == 'healthy' and 'proposal' not in result.model_dump()
 
 
 @pytest.mark.parametrize('report', [
@@ -278,3 +264,25 @@ def test_missing_or_incomplete_peer_evidence_cannot_be_healthy(diagnosis_request
 def test_failed_checks_are_unhealthy_even_without_a_known_cause(diagnosis_request):
     result = run(FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[])), diagnosis_request)
     assert result.health == 'unhealthy' and result.outcome == 'inconclusive'
+
+
+def test_peer_traffic_is_not_mandatory(diagnosis_request, monkeypatch):
+    diagnosis_request.include_peer_checks = False
+    def no_peers(*args):
+        pytest.fail('unexpected peer traffic')
+    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', no_peers)
+    client = FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[]))
+    result = run(client, diagnosis_request)
+    assert len(result.evidence) == 2
+    assert {e.tool for e in result.evidence} == {'deployment_result', 'get_checks'}
+
+
+def test_prompt_and_schema_are_strictly_informative(diagnosis_request):
+    client = FakeClient(final())
+    result = run(client, diagnosis_request)
+    prompt = client.sent[0][0][0]['content']
+    assert 'NEVER propose fixes' in prompt
+    assert '"proposal"' not in prompt
+    assert '"proposed_spec"' not in prompt
+    assert 'proposal' not in result.model_dump()
+    assert result.evidence[1].result.status == 'fail'

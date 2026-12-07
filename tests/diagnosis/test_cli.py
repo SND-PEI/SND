@@ -12,7 +12,7 @@ from worker.planner.client import SkynetClient
 
 
 def live_request():
-    return DiagnosisRequest(purpose='health_check', deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(),
+    return DiagnosisRequest(purpose='health_check', include_peer_checks=True, deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(),
                             spec_version=1,
                             spec=json.loads(Path('shared/examples/scenarios/s1.json').read_text()),
                             failure=dict(status='ok', vms=[dict(role='all', vmid=130, ip='10.0.0.5')]))
@@ -55,3 +55,17 @@ def test_invalid_operator_input_is_safe(tmp_path, capsys):
     assert cli.main(['--request', str(path)]) == 2
     captured = capsys.readouterr()
     assert 'do not print' not in captured.err + captured.out
+
+
+def test_default_probe_selection_does_not_send_peer_traffic(monkeypatch):
+    request = live_request()
+    request.include_peer_checks = False
+    commands = []
+    def ssh(host, cmd):
+        commands.append(cmd)
+        return 0, json.dumps(dict(ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    result = asyncio.run(cli.execute(request, checks_only=True))
+    assert commands == ['sudo snd-check --timeout 5']
+    assert result['health'] == 'healthy'
+    assert all(e['tool'] != 'ue_connectivity' for e in result['evidence'])

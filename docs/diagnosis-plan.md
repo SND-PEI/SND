@@ -32,17 +32,19 @@ há plugins Diagnosis registados nem iperf3 implementado. A suite automatizada
 usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
 laboratório continua pendente.
 
-## Branches criadas: implementação existente e ajustes necessários
+## Branches criadas: âmbito já ajustado nos PRs
 
-Os estados abaixo descrevem o código existente, não alterações já feitas por
-esta revisão do plano. Os PRs estavam abertos na última consulta remota.
+Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
+e os plugins continuam por implementar nas próximas branches. Os PRs estavam
+abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
-| Etapa | Branch / PR | Já implementado | Ajuste antes de fechar o âmbito |
+| Etapa | Branch / PR | Já implementado | Limite / trabalho seguinte |
 | --- | --- | --- | --- |
-| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde e outcome; evidências; contrato de propostas. | Retirar propostas do contrato ativo de saída Diagnosis. Preparar resultados de ferramentas com estado, medições, unidades, alvos e cobertura. Não eliminar modelos legados de outras funcionalidades por arrasto. |
-| 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos. | Preservar os executores existentes e expô-los por adaptadores de plugins nas próximas branches. Manter alvos derivados do deployment, nunca IPs livres escolhidos pelo modelo. |
-| 3 | `feature/diagnosis-agent` / #92 | Skynet, CLI, recolha inicial, saúde calculada pelo código, ciclo limitado e propostas validadas. | Remover geração/validação de propostas e qualquer instrução de reparação. Produzir só diagnóstico informativo. Não obrigar a correr ping/iperf em todas as análises; seleção e cobertura seguem o pedido/política. A ligação ao registry será concluída na etapa 7. |
+| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; seleção explícita de probes UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
+| 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
+| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
+
 
 ## Próximas branches — ordem de implementação
 
