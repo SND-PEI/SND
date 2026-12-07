@@ -83,3 +83,24 @@ checks/log-based diagnosis. Tests in `tests/test_diagnosis_contracts.py` cover
 both failure statuses, VM layouts/partial failures, JSON round trips through
 the API proposal schema, traceability, stale/mismatched targets, invalid v3
 plans and unsupported correction payloads.
+
+## Revised scope: operational health, not only failure investigation
+
+The request now distinguishes `purpose: health_check` from the default
+`investigate`. A health check may start from a previous successful deployment
+(`failure.status: ok`). The legacy `failure` field/class name is retained for
+compatibility: it is the previous deployment observation, never a fabricated
+failure and never proof of current health.
+
+Results include `health: healthy|unhealthy|unknown` (default unknown for existing
+consumers) independently of explaining a cause. `outcome: healthy` is added;
+it requires healthy observations and has no cause or correction. A known failed
+check can yield unhealthy health with inconclusive cause. Only fresh, complete
+checks may establish health in the agent integration. Evidence additionally
+supports `tool: ue_connectivity` for measured UE-to-UE ICMP probes.
+
+The supported health claim means that the defined checks passed during this
+observation, not that every possible functional/performance property is proven.
+ICMP is a connectivity check; throughput/jitter testing with iperf is a separate
+future capability. Expected communication across DNNs/slices must be defined
+explicitly before introducing cross-domain success/isolation tests.
