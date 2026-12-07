@@ -1,3 +1,19 @@
+# Provision the probe binary, never a permanent iperf service. Applies to existing templates too.
+- name: Disable automatic iperf3 daemon setup
+  ansible.builtin.debconf:
+    name: iperf3
+    question: iperf3/start_daemon
+    value: "false"
+    vtype: boolean
+  when: "'ue' in group_names"
+
+- name: Install bounded throughput probe dependency
+  ansible.builtin.apt:
+    name: iperf3
+    state: present
+    update_cache: true
+  when: "'ue' in group_names"
+
 # After the network is up: is it working? snd-check compares it with expected.json.
 
 - name: Install snd-check

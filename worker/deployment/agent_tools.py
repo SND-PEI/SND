@@ -103,3 +103,22 @@ def run_ue_ping(vms: list[dict], *, dnn=None, source_imsi=None, destination_imsi
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {'error': 'could not collect measured ping'}
+
+
+def run_ue_iperf(vms: list[dict], **arguments) -> dict:
+    """Fixed remote command. Revalidate even direct calls outside the plugin registry."""
+    from worker.diagnosis.iperf import IperfQuery
+    query = IperfQuery.model_validate(arguments, strict=True)
+    vm = next((v for v in vms if v['role'] in ('all', 'ue')), None)
+    if vm is None or vm.get('ip') is None:
+        return {'error': 'UE VM address unavailable'}
+    command = ['sudo', 'timeout', '--signal=TERM', '--kill-after=2', '24', 'snd-check', '--iperf-json']
+    for key, value in query.model_dump().items():
+        command.extend(['--' + key.replace('_', '-'), str(value)])
+    try:
+        code, output = _ssh(vm['ip'], shlex.join(command))
+        if code != 0 or len(output.encode()) > 16384:
+            return {'error': 'iperf unavailable'}
+        return json.loads(output)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {'error': 'could not collect iperf'}

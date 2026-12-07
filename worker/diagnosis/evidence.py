@@ -215,3 +215,24 @@ class EvidenceCollector:
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 output = {'error': 'invalid_or_unavailable_ping_report'}
         return self._record('ping', output, vm['role'] if vm else 'ue', result=normalized)
+
+
+    def iperf(self, query) -> DiagnosisEvidence:
+        from .iperf import IperfQuery, authorize, validate_report
+        query = IperfQuery.model_validate(query.model_dump(), strict=True)
+        authorize(self._request, query)  # Reject foreign targets before any remote attempt.
+        self._consume()
+        vm = next((v for v in self._vms if v['role'] in ('all', 'ue')), None)
+        normalized = None
+        if vm is None or vm['ip'] is None:
+            output = {'error': 'vm_address_unavailable'}
+        else:
+            try:
+                output = _bounded(agent_tools.run_ue_iperf([dict(vm)], **query.model_dump()))
+                if isinstance(output, dict) and 'error' in output:
+                    output = {'error': 'iperf_unavailable'}
+                else:
+                    output, normalized = validate_report(self._request, query, output)
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                output = {'error': 'invalid_or_unavailable_iperf_report'}
+        return self._record('iperf', output, vm['role'] if vm else 'ue', result=normalized)
