@@ -106,10 +106,11 @@ class EvidenceCollector:
     def remaining_calls(self) -> int:
         return MAX_CALLS - self._calls
 
-    def _record(self, tool, output, role=None, source=None):
+    def _record(self, tool, output, role=None, source=None, result=None):
         output = _bounded(output)
         item = DiagnosisEvidence(id=f'e{len(self._evidence) + 1}', tool=tool,
-                                 vm_role=role, source=source, output=output, result=_normalise(tool, output))
+                                 vm_role=role, source=source, output=output, result=(result if result is not None and not (isinstance(output, dict) and 'error' in output)
+                                                       else _normalise(tool, output)))
         self._evidence.append(item)
         return item.model_copy(deep=True)
 
@@ -193,3 +194,24 @@ class EvidenceCollector:
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 result = {'error': 'ue_connectivity_unavailable'}
         return self._record('ue_connectivity', result, vm['role'] if vm else 'ue')
+
+
+    def ping(self, query) -> DiagnosisEvidence:
+        from .ping import PingQuery, authorized_pairs, validate_report
+        query = PingQuery.model_validate(query.model_dump(), strict=True)
+        authorized_pairs(self._request, query)  # Reject foreign targets before any remote attempt.
+        self._consume()
+        vm = next((v for v in self._vms if v['role'] in ('all', 'ue')), None)
+        normalized = None
+        if vm is None or vm['ip'] is None:
+            output = {'error': 'vm_address_unavailable'}
+        else:
+            try:
+                output = agent_tools.run_ue_ping([dict(vm)], **query.model_dump())
+                if isinstance(output, dict) and 'error' in output:
+                    output = {'error': 'ping_unavailable'}
+                else:
+                    output, normalized = validate_report(self._request, query, output)
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                output = {'error': 'invalid_or_unavailable_ping_report'}
+        return self._record('ping', output, vm['role'] if vm else 'ue', result=normalized)
