@@ -103,3 +103,11 @@ def test_incomplete_coverage_cannot_pass():
     with pytest.raises(ValidationError): Coverage(strategy='ring', requested=2, executed=3)
     with pytest.raises(ValidationError):
         DiagnosticTestResult(status='pass', detail='Incomplete', coverage=Coverage(strategy='ring', requested=3, executed=2))
+
+
+def test_peer_probing_is_opt_in_and_strict(request_data):
+    assert DiagnosisRequest.model_validate(request_data).include_peer_checks is False
+    request_data['include_peer_checks'] = True
+    assert DiagnosisRequest.model_validate(request_data).include_peer_checks is True
+    request_data['include_peer_checks'] = 'true'
+    with pytest.raises(ValidationError): DiagnosisRequest.model_validate(request_data)
