@@ -1,5 +1,10 @@
 # Diagnosis: live assessment and investigation
 
+> Scope update: [the revised plan](diagnosis-plan.md) now includes ping and iperf3
+> plugins in the MVP and excludes all correction proposals/execution. The
+> implementation described below still contains proposal support and fixed tools;
+> its removal and registry integration are pending work, not completed changes.
+
 See [the updated branch plan](diagnosis-plan.md) for scope, existing deployment
 checks, live acceptance gates and the remaining implementation sequence.
 

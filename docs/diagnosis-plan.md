@@ -1,84 +1,170 @@
-# Plano Diagnosis — atualizado em 7 de dezembro de 2026
+# Plano Diagnosis — âmbito revisto em 7 de dezembro de 2026
 
-## Objetivo
+## Objetivo e limites do MVP
 
-Avaliar se as VMs e a rede instanciada passam as verificações definidas e,
-quando existirem falhas, investigar a causa e propor uma correção para revisão.
-O diagnóstico deve poder ser pedido mesmo após um deployment bem-sucedido.
-Saúde observada e identificação da causa são resultados diferentes: pode haver
-um check falhado sem ser possível concluir a causa.
+O agente usa ferramentas para fazer um diagnóstico simples da rede/VMs e dizer
+ao utilizador o que foi observado e o que está mal. Checks, logs, ping e iperf3
+fazem parte deste MVP através de plugins. O agente escolhe as ferramentas
+adequadas e interpreta resultados reais, sem inventar medições.
 
-## O que já existe no deployment
+Não propõe correções, planos NetworkSpec alternativos, comandos de reparação
+ou ações de remediação. Não aplica alterações, reinicia serviços nem aprova
+propostas. A saída apresenta estado observado, checks/testes executados,
+problemas, evidências e incerteza sobre a causa. Resolver problemas fica fora
+deste plano, sem branches de aprovação ou execução de correções.
 
-O Ansible instala e executa `snd-check` em cada VM, com as roles dessa VM.
-O resultado é agregado pelo Worker. Não se limita à validação de IPs.
+Cada resultado distingue sucesso, falha, indisponibilidade, não aplicabilidade
+e não execução. Falha de uma ferramenta não prova falha da rede. Sem critérios
+de desempenho configurados, reportam-se medições sem inventar um limiar para
+classificar a rede como lenta. Saúde é relativa aos testes realizados e à sua
+cobertura, nunca uma garantia de todas as funcionalidades.
 
-- Estado dos serviços Open5GS e subscritores MongoDB esperados.
-- Ligação gNB–AMF, registo de cada UE e sessão PDU com endereço no pool da DNN.
-- Slice por UE a partir do log da AMF.
-- Forwarding IPv4, regras NAT e ping da VM do core para a Internet, quando há DNNs com NAT.
-- Ping de cada namespace UE para 8.8.8.8 nas DNNs com NAT.
-- Gateway alcançável e Internet bloqueada nas DNNs sem NAT.
+## Base já existente
 
-A verificação de layout/endereço das VMs também existe, mas é distinta dos
-pings funcionais. O destino 8.8.8.8 é atualmente fixo no checker herdado;
-parametrizar destinos externos e expectativas de acesso deve fazer parte da
-política de testes, sem atribuir uma falha externa automaticamente ao core 5G.
-Não existe iperf neste fluxo. Estes checks também não comprovam consumo de
-recursos, capacidade, todos os pares UE–UE ou todas as políticas de isolamento.
+O deployment já instala/executa snd-check por role e agrega os resultados:
+serviços Open5GS, subscritores MongoDB, ligação gNB–AMF, registo UE, sessão PDU,
+endereço no pool, slice, forwarding/NAT e pings reais para Internet/gateway.
+Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
 
-## Três PRs existentes: revisão do âmbito
+Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
+namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Ainda não
+há plugins Diagnosis registados nem iperf3 implementado. A suite automatizada
+usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
+laboratório continua pendente.
 
-Os PRs #90, #91 e #92 continuam abertos. Estão implementados, não integrados.
-Atualizam-se os mesmos PRs, preservando a sequência de dependências:
+## Branches criadas: implementação existente e ajustes necessários
 
-| Etapa | Branch / PR | Entrega atualizada |
-| --- | --- | --- |
-| 1 | `feature/diagnosis-contracts` / #90 | `purpose=health_check`, aceitação de observação anterior `ok`, saúde `healthy/unhealthy/unknown`, resultado saudável sem causa/correção e evidência UE–UE. |
-| 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs e ICMP UE–UE com descoberta dos namespaces/IPs reais, limites e cobertura explícita. |
-| 3 | `feature/diagnosis-agent` / #92 | Recolha inicial obrigatória, saúde calculada pelo código, análise Skynet, ferramentas de leitura e CLI real, com ou sem modelo. |
+Os estados abaixo descrevem o código existente, não alterações já feitas por
+esta revisão do plano. Os PRs estavam abertos na última consulta remota.
+Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
-A conectividade UE–UE inicialmente esperada é dentro da mesma DNN. Os pares
-são escolhidos dinamicamente num anel dirigido; com dois UEs testam-se ambas
-as direções. Não é uma malha de todos os pares. Uma DNN com um UE declara
-não aplicabilidade do ping entre pares; não inventa um teste bem-sucedido.
-Falta de sessões, IP duplicado, ICMP falhado e cobertura incompleta são visíveis.
-Os limites não transformam os UEs não testados em UEs confirmados.
+| Etapa | Branch / PR | Já implementado | Ajuste antes de fechar o âmbito |
+| --- | --- | --- | --- |
+| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde e outcome; evidências; contrato de propostas. | Retirar propostas do contrato ativo de saída Diagnosis. Preparar resultados de ferramentas com estado, medições, unidades, alvos e cobertura. Não eliminar modelos legados de outras funcionalidades por arrasto. |
+| 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos. | Preservar os executores existentes e expô-los por adaptadores de plugins nas próximas branches. Manter alvos derivados do deployment, nunca IPs livres escolhidos pelo modelo. |
+| 3 | `feature/diagnosis-agent` / #92 | Skynet, CLI, recolha inicial, saúde calculada pelo código, ciclo limitado e propostas validadas. | Remover geração/validação de propostas e qualquer instrução de reparação. Produzir só diagnóstico informativo. Não obrigar a correr ping/iperf em todas as análises; seleção e cobertura seguem o pedido/política. A ligação ao registry será concluída na etapa 7. |
 
-Checks funcionais de produção não são respostas de teste: executam comandos
-reais nas VMs. Os mocks ficam exclusivamente na suite automatizada, para
-validar código/repetir falhas sem criar VMs ou consumir o modelo. A validação
-em laboratório continua a ser uma etapa obrigatória e separada.
+## Próximas branches — ordem de implementação
 
-## Próximas branches e gates
+### 4. feature/diagnosis-plugin-registry
 
-4. `feature/diagnosis-live-validation`: validar o caminho real de CLI/SSH/Skynet
-   em uma e três VMs, com pelo menos dois UEs na mesma DNN. Guardar resultados
-   e versões usados, sem credenciais. Confirmar caso saudável, serviço parado,
-   UE sem sessão, comunicação UE–UE bloqueada e recuperação. Acrescentar estado
-   Proxmox da VM e métricas/limiares de recursos acordados se forem necessários
-   para o âmbito de saúde das VMs; SSH e serviços não medem capacidade.
-   Definir política configurável de conectividade/isolamento e destinos externos
-   antes de avaliar comunicação entre DNNs/slices. Não declarar esta etapa
-   concluída com base apenas nos testes simulados.
-5. `feature/diagnosis-persistence`: guardar saúde, outcome, resumo, causa,
-   evidências, cobertura e revisão exata; migrações e consultas com ownership.
-6. `feature/diagnosis-workflow`: jobs de diagnóstico manual de deployments
-   existentes e diagnóstico após deployment, incluindo sucesso. Endpoint
-   autenticado por deployment, deduplicação, progresso e retoma; integrar a API
-   de deployments ainda incompleta. Reutilizar o mesmo Worker/CLI, sem lógica
-   paralela ou resultados simulados. Recorrência só quando for pedida.
-7. `feature/diagnosis-proposal-review`: consulta e decisão transacional de
-   propostas, ownership, revisão alvo atual e job de correção aprovado.
-8. `feature/diagnosis-fix-execution`: Executor aplica apenas alterações aprovadas,
-   repete os mesmos checks e probes UE–UE e regista antes/depois, sem ciclos
-   ilimitados nem destruir VMs automaticamente.
-9. `feature/diagnosis-ui`: saúde por VM/rede, checks/pares/cobertura, causa provável,
-   evidências, limitações, propostas e resultado da correção.
-10. `feature/diagnosis-performance` (posterior, âmbito a definir): iperf3,
-    throughput/jitter/perda com limites e expectativas explícitas. Ping não
-    substitui medições de desempenho. RAG pode enriquecer a investigação em
-    branch própria sem substituir observações da rede.
+- Reutilizar os contratos/descoberta do registry do Planner; extrair apenas a
+  parte comum necessária, preservando o comportamento do Planner.
+- Registar plugins Diagnosis de checks e logs com schemas e handlers locais.
+  Preparar registo independente de ping e iperf3, ativação por configuração e
+  metadados/versionamento; não carregar código arbitrário da base de dados.
+- Ligar cada execução ao contexto autorizado do deployment. O modelo escolhe
+  ferramentas e parâmetros limitados, não hosts, comandos SSH ou credenciais.
+- Tratar probes ativos explicitamente: o registry atual do Planner filtra
+  ferramentas read_only. iperf gera tráfego e inicia um processo temporário;
+  não o marcar como read_only apenas para contornar esse filtro. Acrescentar
+  uma política de probes controlados sem permitir ferramentas de remediação.
+- Critério: descoberta e execução dos plugins autorizados; rejeição de plugins
+  desativados, parâmetros inválidos e operações fora do deployment.
 
-Após integrar os três PRs atuais, as novas branches partem de `dev` atualizada.
-Enquanto estiverem pendentes, a pilha deve manter as dependências explícitas.
+### 5. feature/diagnosis-ping-plugin
+
+- Expor o ping UE–UE existente como plugin através do registry.
+- Descobrir alvos pelos UEs/sessões instanciados e executar no namespace correto.
+- Começar por UEs da mesma DNN; usar pares pedidos/autorizados ou amostragem em
+  anel, apresentando exatamente pares, direções e cobertura. Um UE não significa
+  um ping entre pares bem-sucedido: declarar não aplicável.
+- Reportar conectividade e, quando extraídos do ping, perda e RTT com unidades;
+  limitar quantidade de pares/pacotes, concorrência e tempo.
+- Parametrizar destinos externos apenas através da política do deployment.
+  Não assumir conectividade ou isolamento entre DNNs/slices sem expectativa
+  explícita. Não alterar rotas/firewall para conseguir um resultado positivo.
+- Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
+  falha de tráfego, ausência de sessão e teste indisponível.
+
+### 6. feature/diagnosis-iperf-plugin
+
+- Incluir iperf3 já no MVP. Provisionar o binário pelas receitas de infraestrutura,
+  sem autorizar o agente a instalar pacotes ou alterar serviços.
+- Selecionar cliente e servidor a partir de sessões reais e autorizadas; começar
+  com dois UEs na mesma DNN, cada processo no namespace respetivo.
+- Gerir servidor temporário, porta e sessão do teste, arrancar cliente, recolher
+  JSON e terminar apenas os processos pertencentes ao teste, incluindo em erro
+  ou timeout. Tratar colisões e testes simultâneos sem killall.
+- Começar com TCP; incluir UDP limitado para jitter/perda. Limitar duração,
+  taxa configurável (incluindo teto/ritmo TCP suportado), streams, concorrência
+  e volume de saída. Não gerar carga ilimitada por decisão do modelo.
+- Normalizar débito e unidades; retransmissões quando disponíveis; jitter e
+  perda para UDP. Ligação recusada, sessão ausente ou iperf não instalado são
+  resultados de disponibilidade/execução, não medições de débito zero.
+- Comparar com critérios explícitos quando existirem; caso contrário apresentar
+  os valores sem inventar que são bons ou maus. Não confundir RTT do ping com
+  jitter UDP ou débito do iperf.
+- Critério: tráfego real, resultados estruturados e limpeza verificável dos
+  processos temporários, em sucesso, erro e cancelamento.
+
+### 7. feature/diagnosis-plugin-integration
+
+- Ligar o agente e a CLI ao registry em vez da lista fixa de ferramentas.
+- Usar checks existentes do deployment como contexto e refrescá-los quando a
+  avaliação pedir observações atuais; consultar logs/ping/iperf conforme o
+  problema, disponibilidade dos plugins e política de custo/cobertura.
+- Expor parâmetros de ferramentas por schema, com budgets partilhados de
+  chamadas/tempo/tráfego e contexto por execução; nunca shell livre.
+- Devolver resumo simples, testes executados, problemas e evidências. Distinguir
+  sintoma de causa provável e dizer quando não foi possível concluir.
+- Manter cálculos/critério de saúde no código. Um teste não realizado não passa
+  por omissão; o modelo não pode declarar verificação de toda a rede a partir
+  de uma amostra ou inventar desempenho.
+- Critério: escolhe e usa os plugins disponíveis com o modelo real, sem qualquer
+  campo, ferramenta ou texto que proponha uma correção.
+
+### 8. feature/diagnosis-live-validation
+
+- Validar CLI → registry → SSH → VMs → Skynet em uma e três VMs, com pelo menos
+  dois UEs na mesma DNN. Primeiro confirmar ferramentas sem modelo; depois a
+  interpretação pelo modelo. Guardar versões/resultados sem credenciais.
+- Exercitar checks/logs, ping e iperf TCP/UDP; caso saudável, serviço parado,
+  UE sem sessão, ICMP bloqueado, iperf indisponível, teste interrompido e
+  recuperação manual pelo operador. Confirmar limpeza dos processos iperf.
+- Verificar que o agente descreve os problemas e não propõe reparações.
+- Corrigir problemas encontrados antes de persistência/API. Acrescentar estado
+  Proxmox/métricas de recursos apenas com âmbito e limiares definidos; SSH e
+  serviços, por si só, não comprovam capacidade das VMs.
+- Critério: evidência de execução real; testes simulados não fecham esta etapa.
+
+### 9. feature/diagnosis-persistence
+
+- Guardar diagnóstico, saúde, incerteza, checks, medições, unidades, pares,
+  cobertura e erros de ferramentas, ligados ao deployment e revisão exata.
+- Acrescentar migrações e consultas com ownership, sem dar SQL livre ao modelo.
+- Guardar apenas evidência tratada; não criar propostas de correção.
+- Critério: consulta fiel do que foi executado e medido, pelo proprietário.
+
+### 10. feature/diagnosis-workflow
+
+- Jobs de diagnóstico manual de deployments existentes e investigação de falhas
+  após deployment. Sucesso do deployment não obriga a iperf ou análise LLM.
+- Permitir pedir testes adicionais explicitamente; usar o mesmo registry/Worker
+  da CLI. Acrescentar endpoints autenticados, progresso, cancelamento e
+  prevenção de execuções duplicadas; definir recuperação de jobs interrompidos.
+- Validar ownership e alvos antes de construir o contexto do agente. Diagnóstico
+  periódico só quando for pedido; não acrescentar um ciclo de carga contínua.
+- Critério: fluxo real por API, sem resultados simulados e sem job de reparação.
+
+### 11. feature/diagnosis-ui
+
+- Mostrar estado observado, resumo, problemas, evidências e incerteza.
+- Apresentar checks, pares/direções, ping, débito, jitter/perda, unidades,
+  critérios e testes não executados/indisponíveis/não aplicáveis.
+- Permitir pedir diagnóstico/testes dentro das políticas e acompanhar o job.
+- Sem botões de aprovar/aplicar correção nem planos alternativos.
+- Critério: o utilizador compreende o que foi medido e o que está mal, sem
+  interpretar falta de cobertura como uma verificação bem-sucedida.
+
+## Dependências e conclusão
+
+As novas branches partem de dev atualizada após integração das dependências.
+Se for necessário continuar com PRs pendentes, declarar a pilha e não fazer
+merge automático. Aprovação/execução de correções e uma branch separada futura
+para introduzir iperf deixam de fazer parte do plano: iperf entra nas etapas
+6–8. RAG não é dependência deste diagnóstico simples.
+
+Concluir o MVP exige plugins reais, agente apenas informativo e aceitação em
+laboratório. Testes automatizados com mocks continuam necessários para validar
+falhas de forma reproduzível; não substituem nem simulam a execução de produção.
