@@ -124,3 +124,8 @@ Ansible scripts/packages; the agent does not install dependencies or alter route
 See the [current branch plan](diagnosis-plan.md). Automated tests control SSH and
 HTTP I/O, exercising real production adapters; they do not establish acceptance
 on a real UE network. That is the next live-validation stage.
+
+
+The [live acceptance procedure](diagnosis-live-validation.md) provides the
+operator-only runner, deployment/version gates, private reports and manual review
+matrix. Preparing this runner does not establish live acceptance.

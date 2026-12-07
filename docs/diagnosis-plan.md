@@ -48,6 +48,7 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
 | 6 | `feature/diagnosis-iperf-plugin` | `iperf__run` TCP/UDP com par dirigido, taxas/duração limitadas, sessões reais, métricas validadas, lock por VM e processos temporários com watchdog/limpeza. | Integração do agente na etapa 7 e validação em VMs na etapa 8. |
 | 7 | `feature/diagnosis-plugin-integration` | Agente/CLI descobrem e executam checks/logs/ping/iperf no registry; política de probes, schemas, orçamento e sessão por deployment; saúde determinística e testes explícitos sem modelo. | Aceitação com VMs/modelo reais na etapa 8. |
+| 8 | `feature/diagnosis-live-validation` | Executor de aceitação, metadados de runtime e guião/matriz preparados; preflight local realizado. | Bloqueada a execução real por falta do pedido do deployment e configuração Skynet; aceitação não concluída. |
 
 
 ## Próximas branches — ordem de implementação
@@ -140,7 +141,16 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   real do modelo, mantendo o contrato informativo. Verificação com Skynet/VMs
   efetivamente acessíveis e avaliação da interpretação ficam na etapa 8.
 
-### 8. feature/diagnosis-live-validation
+### 8. feature/diagnosis-live-validation — preparação implementada; aceitação real pendente
+
+- Branch criada sobre a dependência da etapa 7. Executor operacional com
+  preflight local, comparação do checker/spec instalado, testes pelos plugins,
+  passagem independente pelo modelo, relatórios privados e observação de limpeza.
+- Neste workspace faltam o DiagnosisRequest do deployment e configuração
+  Skynet; não foram contactadas VMs nem o modelo. O preflight real ficou
+  `not_run`/`blocked`. Isto não conclui a etapa de aceitação.
+- Procedimento, cenários e matriz de evidências em
+  [diagnosis-live-validation.md](diagnosis-live-validation.md).
 
 - Validar CLI → registry → SSH → VMs → Skynet em uma e três VMs, com pelo menos
   dois UEs na mesma DNN. Primeiro confirmar ferramentas sem modelo; depois a
