@@ -190,3 +190,26 @@ def test_peer_evidence_is_attributed_and_budgeted(diagnosis_request, monkeypatch
 def test_peer_error_does_not_look_healthy(diagnosis_request, monkeypatch):
     monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda vms: {'error': 'old checker'})
     assert 'error' in EvidenceCollector(diagnosis_request).ue_connectivity().output
+
+
+def test_normalized_unavailable_is_not_a_failed_measurement(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: {'bad': 'shape'})
+    result = EvidenceCollector(diagnosis_request).checks()[0].result
+    assert result.status == 'unavailable' and result.measurements == []
+
+
+def test_normalized_peer_partial_and_not_applicable(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda _: dict(ok=False, error_lines=[],
+                        checks=[dict(name='ue_peer_coverage', target='internet', passed=False)]))
+    assert EvidenceCollector(diagnosis_request).ue_connectivity().result.status == 'partial'
+    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda _: dict(ok=True, error_lines=[],
+                        checks=[dict(name='ue_peer_coverage', target='internet', passed=True,
+                                     detail='not applicable: one expected UE; 1/1 sessions')]))
+    assert EvidenceCollector(diagnosis_request).ue_connectivity().result.status == 'not_applicable'
+
+
+def test_normalized_actual_failure_retains_original_checks(diagnosis_request, monkeypatch):
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: report(False))
+    item = EvidenceCollector(diagnosis_request).checks()[0]
+    assert item.result.status == 'fail' and item.output == report(False)
+    assert item.result.measurements == []

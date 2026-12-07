@@ -1,155 +1,72 @@
-# Diagnosis: live assessment and investigation
+# Diagnosis contracts — informative assessment
 
-> Scope update: [the revised plan](diagnosis-plan.md) now includes ping and iperf3
-> plugins in the MVP and excludes all correction proposals/execution. The
-> implementation described below still contains proposal support and fixed tools;
-> its removal and registry integration are pending work, not completed changes.
+This iteration defines the shared handoff for a Diagnosis agent that explains
+observations and problems. Diagnosis does not propose replacement plans,
+commands or repairs. Plugin implementations and agent integration follow in
+separate branches.
 
-See [the updated branch plan](diagnosis-plan.md) for scope, existing deployment
-checks, live acceptance gates and the remaining implementation sequence.
+`DiagnosisRequest` binds a validated NetworkSpec v3 and exact revision to
+backend deployment/job/spec IDs. The trusted caller supplies the deployment's
+VM list, supporting one `all` VM or split `core`, `gnb`, `ue` roles, including
+partial failures and null addresses. Duplicate roles/VM IDs are rejected.
+`purpose=health_check` accepts a previously successful deployment; the legacy
+`failure` field holds the previous observation, not proof of present health.
 
-## Contracts
+`DiagnosisResult` contains health (`healthy`, `unhealthy`, `unknown`), outcome
+(`healthy`, `diagnosed`, `inconclusive`), summary, optional probable cause and
+actual evidence. Diagnosed causes need unique valid evidence references.
+Healthy/inconclusive results cannot claim a cause. Unknown extra fields,
+including correction proposals and commands, are rejected. Identity and evidence
+must be attached by code, not accepted from model assertions. Traceability alone
+does not prove that a causal explanation is correct.
 
-`shared.models.diagnosis.DiagnosisRequest` contains the exact NetworkSpec v3,
-its backend ID/version and deployment/job IDs, plus `purpose` (`investigate`
-by default or `health_check`). The legacy `failure` field carries the previous
-`run_deployment` result. In health-check mode it accepts `status: ok`; a
-successful previous deployment is not proof of present health. Its `vms` list
-supports one `all` VM or split `core`, `gnb`, `ue` roles, including partial
-creation and null IPs. The backend/operator must supply trusted owned targets.
+`DiagnosticTestResult` prepares a common result format for existing tools and
+future ping/iperf plugins: pass, fail, unavailable, not_applicable, not_run or
+partial; targets; detail; optional coverage and measurements with explicit
+units. Incomplete/empty coverage cannot pass. Unexecuted tests cannot claim
+measurements. Non-finite/negative values and invalid percentages are rejected.
+This schema does not implement iperf or judge unconfigured throughput thresholds.
+`DiagnosisEvidence.result` may hold this normalized result alongside bounded
+raw output, and tool identity includes future ping/iperf evidence names.
 
-`DiagnosisResult.health` is `healthy`, `unhealthy` or `unknown`, independently
-of whether a root cause could be established. `outcome` is `healthy`,
-`diagnosed` or `inconclusive`. Healthy results have no cause or correction.
-Diagnosed results need a cause and valid evidence references; inconclusive
-results can retain failed checks without claiming a cause. Code attaches the
-original identity and actual evidence; the model cannot replace either.
+Legacy fix-proposal database models/API stubs predate Diagnosis and remain
+outside this flow. Their placeholder schemas are not connected to the agent;
+no unrelated history or table is deleted here. Existing diagnosis routes still
+return 501. No ownership enforcement, persistence, network calls, approval or
+repair execution is introduced by this contract branch.
 
-`FixChanges` supports only a complete replacement NetworkSpec, bound to the
-same deployment/spec/base revision. The new revision must equal base + 1 and
-the agent rejects changes to the revision alone. Plan validity and traceability
-do not prove root-cause accuracy or renderer feasibility. Before executing a
-proposal the later workflow must check current revision, ownership, feasibility
-and explicit approval, then persist an immutable revision. Arbitrary shell
-commands/patches are not correction payloads. Existing arbitrary proposal JSONB
-is not migrated by these PRs; read-route activation needs an explicit policy.
+Runtime integration must distinguish unavailable observations from network
+failures and report actual coverage. A healthy claim requires the expected
+fresh checks to pass, not an earlier deployment's success or absent evidence.
+The next branches retain real SSH probes and make the agent strictly informative;
+then add a shared plugin registry, ping and iperf plugins, agent integration,
+live acceptance, persistence, jobs/API and UI. Correction review/execution is
+outside the current plan. Real laboratory acceptance remains mandatory; schema
+unit tests do not establish live network/model accuracy.
 
-## Real probes
+## Evidence implementation
 
-The existing Ansible check role installs `snd-check` and `snd-logs`. Its baseline
-checks already test core services, subscribers, gNB registration, UE registration,
-PDU sessions, slices, NAT/forwarding and real Internet/gateway ICMP. It runs each
-VM's roles and merges the reports. `get_checks` reruns these measurements over
-SSH; `read_logs` reads the current service invocation on the appropriate VM.
+`EvidenceCollector` copies the trusted request, calls existing tools over real
+SSH, attributes records to VM roles and returns defensive copies. Checks query
+each VM separately; logs are restricted to known core functions, gNB and UE
+groups in the spec. Missing targets, timeouts, malformed JSON and oversized
+reports become explicit errors. Twelve attempts and 16 KiB per output bound a
+session; logs accept at most 100 lines and a 200-character filter. Credential
+scrubbing is best-effort; raw SSH/journal capture still buffers before this cap.
 
-The new fixed command `sudo snd-check --ue-peers-only` discovers expected UEs'
-live namespaces and TUN addresses and sends ICMP between them within each DNN.
-It uses a directed ring, not an all-pairs mesh; two UEs are checked in both
-directions. IPs come from the deployed sessions, not fixtures, the model or
-assumed sequential addresses. Reports include missing sessions, duplicate live
-addresses, invalid pool membership, actual ping results and per-DNN coverage.
-With one expected UE, peer traffic is explicitly not applicable. A ring samples
-connectivity and does not prove all pairs or cross-DNN/slice policy.
+`snd-check --ue-peers-only`, installed by the existing Ansible check role,
+discovers UE namespaces/current TUN IPs and probes a directed ring in each
+DNN. With two UEs it tests both directions; with one, peer traffic is explicitly
+not applicable. Missing/out-of-pool/duplicate addresses, failed pings and
+incomplete sampling are reported. The command does not change routes or
+firewalls. Existing VMs need the updated script. Baseline deployment checks
+already test services, subscribers, gNB/UE registration, PDU sessions, slices,
+NAT/forwarding and Internet/gateway ICMP. No iperf or registry is installed here.
 
-Probing uses up to 64 directed pairs and bounded discovery/ping waits. Reaching
-a limit reports incomplete coverage; it cannot establish healthy status. Existing
-VMs need the updated script installed through the deployment check role first.
-An old checker lacking the flag produces unavailable evidence. The operation
-does not change routing, firewall rules, services or VM lifecycle. ICMP success
-means reachability, not an iperf throughput/jitter measurement.
-
-## Evidence and health computation
-
-`EvidenceCollector` snapshots the trusted request. It offers `checks()`,
-`ue_connectivity()` and `logs(LogQuery(...))`; only sources in the spec and
-known core functions are permitted. VM selection is internal, never a model
-argument. Returned evidence is copied, attributed by role and uniquely numbered.
-Null/missing targets, malformed output, timeouts and size limits become explicit
-errors. Budget exhaustion raises `RuntimeError` and ends the bounded attempt.
-
-One session permits 12 remote attempts including failures. Each evidence output
-is limited to 16 KiB UTF-8 JSON. Logs allow 100 lines and 200 filter characters;
-baseline reports allow 100 checks/error lines. Oversized evidence is replaced
-by an error, never silently truncated into an apparently complete report.
-
-The agent always gathers baseline checks for the deployment VMs and peer
-connectivity before contacting the model. `observed_health()` uses the latest
-fresh reports: a failed functional check establishes unhealthy observations;
-missing/unavailable reports or incomplete coverage leave health unknown.
-Healthy requires successful nonempty reports for the expected VM roles and
-successful coverage for every configured DNN. Past deployment `ok`, missing
-VMs, absence of evidence and a model assertion cannot establish health.
-Healthy means the defined checks passed during this observation; it is not a
-guarantee of resource capacity, every endpoint pair or all application traffic.
-VM responsiveness/services are observed; explicit Proxmox status and resource
-thresholds belong to the next live-validation/VM-health increment.
-
-Known secret fields, password/token/key assignments (including quoted values),
-Bearer tokens and private-key blocks are scrubbed in evidence/model output.
-This is best-effort, not complete anonymisation; logs can contain subscriber
-identifiers or unfamiliar secret formats. Logs and plan names are untrusted
-data, never instructions. SSH still buffers stdout/stderr and the log reader
-buffers the journal before the context cap; streaming transport and journal-side
-limits remain follow-up infrastructure work.
-
-## Real operator entrypoint
-
-The CLI uses actual SSH and the same Skynet client as the Planner, without demo
-mode or built-in mocked replies:
-
-```bash
-# Real VM probes only, useful for checking SSH/script installation first:
-python -m worker.diagnosis --request /private/diagnosis-request.json --checks-only
-
-# Same real probes followed by real model analysis:
-python -m worker.diagnosis --request /private/diagnosis-request.json
-```
-
-Prepare that file from the exact spec used and the saved `run_deployment`
-result, with the actual deployment/job/spec UUIDs and `spec_version`. Use
-`purpose: health_check` to assess an existing deployment, even when its previous
-result was `ok`. `failure.vms` must be its actual returned VM list. There are
-no example VM IPs that should be used as live targets. This operator-only CLI
-trusts the input file; it is not an authenticated user-facing API. Ownership
-must be enforced by the later backend integration before building the request.
-
-Run from the repository root with its Python dependencies and network access
-to the deployment's VMs and Skynet. Like Planner, the CLI loads the root `.env`
-without overriding exported variables. Configure `SND_SSH_KEY`, `SKYNET_API_KEY`,
-`SKYNET_API_URL`, `SKYNET_TIMEOUT_SECONDS` and `SKYNET_HTTP_ATTEMPTS`.
-`DIAGNOSIS_MODEL` optionally overrides the shared `PLANNER_MODEL`. `--checks-only`
-does not require or contact Skynet. Help/import do not contact VMs or the model.
-Diagnostics produce JSON on stdout and safe startup errors on stderr.
-
-Library integration reuses exactly the same implementation:
-
-```python
-from worker.diagnosis.agent import DiagnosisAgent
-from worker.planner.client import SkynetClient, SkynetSettings
-
-result = await DiagnosisAgent(SkynetClient(SkynetSettings.from_env())).run(request)
-```
-
-Limits: 8 model rounds, 12 model tool invocations as well as the collector's
-12 per-VM attempts, 2 final-answer correction attempts, 64 KiB per model message,
-256 KiB serialized context and 300 seconds overall (configurable up to 600).
-Duplicate call IDs, unknown tools, invalid JSON and fabricated evidence are
-rejected. Only read-only checks, peer connectivity and logs are registered.
-Blocking SSH runs off the event loop. Caller cancellation propagates; an already
-running read-only thread may finish under existing per-VM SSH timeouts. Its
-private state cannot change a returned result. Budget/provider errors preserve
-evidence; observed health is kept independently of model availability.
-
-## Validation and remaining integration
-
-Automated tests use controlled clients/SSH results to exercise failures safely.
-They include the actual Skynet HTTP client with mock transport, production tool
-adapters, dynamic target discovery, CLI paths, health/evidence integrity and
-proposal validation. Mocks are exclusively test code. They do not establish
-live model quality, firewall behaviour or laboratory acceptance.
-
-The next gate is a real one/three-VM deployment with at least two UEs in one
-DNN, testing success, a controlled fault and recovery. No live run is claimed
-by the automated test counts. These PRs do not add persistence, authentication,
-API execution, background jobs, scheduling, RAG or repair execution; existing
-diagnosis routes remain 501 until their dedicated integrations.
+Each record additionally exposes a normalized `DiagnosticTestResult`. Absent
+or invalid reports are unavailable; actual failed checks fail; limited coverage
+is partial; a single-UE peer test is not applicable. Original scrubbed output
+is retained as evidence. Measurements are not invented from exit codes.
+This collector is the executor boundary for later registry adapters, not the
+plugin registry itself. Live acceptance, plugin integration, persistence and
+API execution remain separate work; no correction operations are introduced.

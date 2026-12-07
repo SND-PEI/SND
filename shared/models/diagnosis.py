@@ -40,6 +40,7 @@ class DeploymentFailure(ContractModel):
 class DiagnosisRequest(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     purpose: Literal["investigate", "health_check"] = "investigate"
+    include_peer_checks: Annotated[bool, Field(strict=True)] = False
     deployment_id: UUID
     job_id: UUID
     spec_id: UUID
@@ -56,31 +57,59 @@ class DiagnosisRequest(ContractModel):
         return self
 
 
+class Measurement(ContractModel):
+    """An observed value with explicit units, not an invented quality threshold."""
+
+    name: Text
+    value: Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
+    unit: Literal["bps", "ms", "percent", "count"]
+
+    @model_validator(mode="after")
+    def valid_percent(self) -> Self:
+        if self.unit == "percent" and self.value > 100:
+            raise ValueError("percentage must not exceed 100")
+        return self
+
+
+class TestCoverage(ContractModel):
+    strategy: Literal["single", "ring", "all_pairs", "none"]
+    requested: Annotated[int, Field(strict=True, ge=0)]
+    executed: Annotated[int, Field(strict=True, ge=0)]
+
+    @model_validator(mode="after")
+    def valid_counts(self) -> Self:
+        if self.executed > self.requested:
+            raise ValueError("executed cannot exceed requested")
+        return self
+
+
+class DiagnosticTestResult(ContractModel):
+    """Common result boundary for existing tools and future ping/iperf plugins."""
+
+    status: Literal["pass", "fail", "unavailable", "not_applicable", "not_run", "partial"]
+    targets: list[Text] = Field(default_factory=list)
+    detail: Text
+    measurements: list[Measurement] = Field(default_factory=list)
+    coverage: TestCoverage | None = None
+
+    @model_validator(mode="after")
+    def consistent_observation(self) -> Self:
+        if self.status in ("unavailable", "not_applicable", "not_run") and self.measurements:
+            raise ValueError("unexecuted tests cannot claim measurements")
+        if self.status == "pass" and self.coverage is not None:
+            if not self.coverage.requested or self.coverage.executed != self.coverage.requested:
+                raise ValueError("pass requires nonempty complete coverage")
+        return self
+
+
 class DiagnosisEvidence(ContractModel):
     id: Text
-    tool: Literal["deployment_result", "get_checks", "read_logs", "ue_connectivity"]
+    tool: Literal["deployment_result", "get_checks", "read_logs", "ue_connectivity", "ping", "iperf"]
     # VM attribution is optional for merged checks or deployment-level failures.
     vm_role: Role | None = None
     source: Text | None = None
     output: JsonValue
-
-
-class FixChanges(ContractModel):
-    """A complete replacement plan, never a shell command or an implicit patch."""
-
-    schema_version: Literal["1.0"] = "1.0"
-    kind: Literal["replace_network_spec"] = "replace_network_spec"
-    deployment_id: UUID
-    spec_id: UUID
-    base_version: PositiveInteger
-    proposed_spec: NetworkSpec
-    reason: Text
-
-    @model_validator(mode="after")
-    def next_revision(self) -> Self:
-        if self.proposed_spec.revision != self.base_version + 1:
-            raise ValueError("proposed_spec.revision must be base_version + 1")
-        return self
+    result: DiagnosticTestResult | None = None
 
 
 class DiagnosisResult(ContractModel):
@@ -95,7 +124,6 @@ class DiagnosisResult(ContractModel):
     cause: Text | None = None
     evidence: list[DiagnosisEvidence] = Field(default_factory=list)
     cause_evidence_ids: list[Text] = Field(default_factory=list)
-    proposal: FixChanges | None = None
 
     @model_validator(mode="after")
     def consistent_result(self) -> Self:
@@ -110,12 +138,8 @@ class DiagnosisResult(ContractModel):
         if self.health == "healthy" and self.outcome != "healthy":
             raise ValueError("healthy observations require healthy outcome")
         if self.outcome in ("healthy", "inconclusive"):
-            if self.cause is not None or refs or self.proposal is not None:
-                raise ValueError("healthy/inconclusive results cannot claim a cause or propose a fix")
+            if self.cause is not None or refs:
+                raise ValueError("healthy/inconclusive results cannot claim a cause")
         elif self.cause is None or not refs:
             raise ValueError("diagnosed results require a cause and supporting evidence")
-        if self.proposal is not None:
-            p = self.proposal
-            if (p.deployment_id, p.spec_id, p.base_version) != (self.deployment_id, self.spec_id, self.spec_version):
-                raise ValueError("proposal must target the diagnosed deployment and exact spec revision")
         return self
