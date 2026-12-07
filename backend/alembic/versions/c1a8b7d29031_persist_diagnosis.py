@@ -65,6 +65,7 @@ OR (status = 'cancelled' AND error_code IS NOT NULL AND error_code = 'cancelled'
     op.create_unique_constraint("uq_diagnosis_evidence_position", "diagnosis_evidence", ["diagnosis_id", "position"])
     op.create_check_constraint("ck_diagnosis_evidence_payload", "diagnosis_evidence", """(payload IS NULL AND evidence_key IS NULL AND position IS NULL)
 OR (payload IS NOT NULL AND jsonb_typeof(payload) = 'object' AND payload ? 'id' AND payload ? 'tool'
+AND jsonb_typeof(payload -> 'id') = 'string' AND jsonb_typeof(payload -> 'tool') = 'string'
 AND evidence_key IS NOT NULL AND length(btrim(evidence_key)) > 0 AND position IS NOT NULL AND position BETWEEN 0 AND 12
 AND payload ->> 'id' = evidence_key AND payload ->> 'tool' = tool AND command IS NULL AND output IS NULL
 AND tool IN ('deployment_result','get_checks','read_logs','ue_connectivity','ping','iperf'))""")
@@ -72,7 +73,7 @@ AND tool IN ('deployment_result','get_checks','read_logs','ue_connectivity','pin
 
 def downgrade():
     # Downgrade would discard structured results. Require explicit archival/removal first.
-    op.execute("DO $$ BEGIN IF EXISTS (SELECT 1 FROM diagnoses WHERE schema_version IS NOT NULL) THEN RAISE EXCEPTION 'Archive structured diagnoses before downgrade'; END IF; END $$")
+    op.execute("DO $$ BEGIN IF EXISTS (SELECT 1 FROM diagnoses WHERE schema_version IS NOT NULL) OR EXISTS (SELECT 1 FROM diagnosis_evidence WHERE payload IS NOT NULL) THEN RAISE EXCEPTION 'Archive structured diagnoses before downgrade'; END IF; END $$")
     op.drop_constraint("ck_diagnosis_evidence_payload", "diagnosis_evidence", type_="check")
     op.drop_constraint("uq_diagnosis_evidence_position", "diagnosis_evidence", type_="unique")
     op.drop_constraint("uq_diagnosis_evidence_key", "diagnosis_evidence", type_="unique")

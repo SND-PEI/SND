@@ -35,7 +35,7 @@ laboratório continua pendente.
 ## Branches criadas e implementações por etapa
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração agente/CLI está implementada na etapa 7; a próxima etapa é validação real. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração agente/CLI está implementada na etapa 7 e a persistência na etapa 9; a aceitação real da etapa 8 continua pendente. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
@@ -49,6 +49,7 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 6 | `feature/diagnosis-iperf-plugin` | `iperf__run` TCP/UDP com par dirigido, taxas/duração limitadas, sessões reais, métricas validadas, lock por VM e processos temporários com watchdog/limpeza. | Integração do agente na etapa 7 e validação em VMs na etapa 8. |
 | 7 | `feature/diagnosis-plugin-integration` | Agente/CLI descobrem e executam checks/logs/ping/iperf no registry; política de probes, schemas, orçamento e sessão por deployment; saúde determinística e testes explícitos sem modelo. | Aceitação com VMs/modelo reais na etapa 8. |
 | 8 | `feature/diagnosis-live-validation` | Executor de aceitação, metadados de runtime e guião/matriz preparados; preflight local realizado. | Bloqueada a execução real por falta do pedido do deployment e configuração Skynet; aceitação não concluída. |
+| 9 | `feature/diagnosis-persistence` | Persistência transacional dos pedidos/estados, resultados e evidências; ownership, revisão exata, migração compatível e testes PostgreSQL. | Integração autenticada/worker na etapa 10; aceitação real da etapa 8 continua pendente. |
 
 
 ## Próximas branches — ordem de implementação
@@ -164,7 +165,15 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   serviços, por si só, não comprovam capacidade das VMs.
 - Critério: evidência de execução real; testes simulados não fecham esta etapa.
 
-### 9. feature/diagnosis-persistence
+### 9. feature/diagnosis-persistence — implementada
+
+- Por indicação do utilizador, avançou-se com o desenvolvimento da persistência
+  antes de concluir a aceitação real da etapa 8; essa validação continua pendente.
+- Migração aditiva das tabelas existentes, estados da tentativa, evidências JSONB
+  com medições/cobertura, isolamento por proprietário e revisão exata. Escritas
+  serializadas, snapshots append-only e resultados terminais imutáveis.
+- Repositório pronto para integração, sem ativar API/jobs ou propostas de correção.
+  Ver [diagnosis-persistence.md](diagnosis-persistence.md).
 
 - Guardar diagnóstico, saúde, incerteza, checks, medições, unidades, pares,
   cobertura e erros de ferramentas, ligados ao deployment e revisão exata.

@@ -146,4 +146,6 @@ reviewer and any defect/fix/retest. The reviewer must confirm that the model:
 - Does not propose commands, corrections, remediation or configuration changes.
 
 Only actual VM/Skynet evidence plus completed manual review closes this stage.
-Do not advance to persistence/API on the strength of the automated suite alone.
+Do not mark acceptance complete on the strength of automated tests alone. Separate
+persistence/workflow development may proceed when explicitly requested, while
+this acceptance matrix remains pending.

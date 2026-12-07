@@ -2,8 +2,8 @@
 
 Diagnosis observes the deployed network and explains observed failures. It does
 not propose repairs, commands or replacement plans, and has no remediation tools.
-The agent, registry, CLI and SSH executors are implemented. Real VM/Skynet
-acceptance, persistence, authenticated jobs/API and UI remain separate stages.
+The agent, registry, CLI, SSH executors and persistence repository are implemented.
+Real VM/Skynet acceptance, authenticated jobs/API wiring and UI remain pending.
 Diagnosis API routes still return 501; legacy fix-proposal models are outside
 this flow.
 
@@ -129,3 +129,8 @@ on a real UE network. That is the next live-validation stage.
 The [live acceptance procedure](diagnosis-live-validation.md) provides the
 operator-only runner, deployment/version gates, private reports and manual review
 matrix. Preparing this runner does not establish live acceptance.
+
+
+The [persistence repository](diagnosis-persistence.md) now stores owner-scoped
+attempts, immutable final results and structured evidence. It is not yet wired
+to API/jobs or the operator CLI and does not complete live acceptance.
