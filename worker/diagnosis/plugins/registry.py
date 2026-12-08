@@ -8,6 +8,7 @@ from worker.diagnosis.evidence import EvidenceCollector
 from .builtin import ChecksPlugin, LogsPlugin
 from .ping import PingPlugin
 from .iperf import IperfPlugin
+from .rag import DiagnosisRagPlugin
 
 
 class DiagnosisPluginRegistry(PluginRegistry):
@@ -23,6 +24,7 @@ class DiagnosisPluginRegistry(PluginRegistry):
             'logs': lambda metadata: LogsPlugin(metadata, self._collector),
             'ping': lambda metadata: PingPlugin(metadata, self._collector),
             'iperf': lambda metadata: IperfPlugin(metadata, self._collector),
+            'rag': DiagnosisRagPlugin,
         }, allowed_effects=effects)
 
     @property

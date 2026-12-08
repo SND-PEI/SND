@@ -1,5 +1,6 @@
 """A fresh deployment-bound registry shared by the model loop and operator CLI."""
 import asyncio
+import os
 from shared.models.diagnosis import DiagnosisRequest
 from shared.models.plugin import PluginMetadata
 from .health import observed_health
@@ -8,10 +9,13 @@ from .plugins import create_registry, InMemoryPluginRepository, RegistryError
 
 # Local installed-plugin metadata only. Handlers always use production SSH tools.
 def default_repository():
-    return InMemoryPluginRepository([
+    records = [
         PluginMetadata(plugin_id=name, name=name, description=description, version='1.0.0', enabled=True)
         for name, description in [('checks', 'Deployment VM checks'), ('logs', 'Deployment component logs'),
-                                  ('ping', 'Measured same-DNN UE ICMP'), ('iperf', 'Bounded same-DNN UE TCP/UDP')]])
+                                  ('ping', 'Measured same-DNN UE ICMP'), ('iperf', 'Bounded same-DNN UE TCP/UDP')]]
+    if os.getenv('DIAGNOSIS_RAG_ENABLED', '').lower() == 'true':
+        records.append(PluginMetadata(plugin_id='rag', name='Knowledge', description='Technical references', version='1.0.0', enabled=True))
+    return InMemoryPluginRepository(records)
 
 
 class DiagnosisSession:
