@@ -129,7 +129,7 @@ class DiagnosisAgent:
             current_health = 'unhealthy' if session.health == 'unhealthy' else 'unknown'
             return DiagnosisResult(**identity, health=current_health,
                                    outcome='inconclusive', summary=summary,
-                                   evidence=session.evidence)
+                                   evidence=session.evidence, knowledge_sources=list(session.knowledge_sources.values()))
 
         spec = _bounded(request.spec.model_dump(mode='json'))
         if 'error' in spec:
@@ -164,11 +164,14 @@ class DiagnosisAgent:
                             # Validate strict numeric/boolean rules using Pydantic's JSON mode.
                             parsed = AgentAnswer.model_validate_json(json.dumps(data), strict=True)
                             evidence = session.evidence
+                            if not set(parsed.knowledge_reference_ids) <= set(session.knowledge_sources):
+                                raise ValueError('Unknown documentary reference')
                             if health == 'healthy':
                                 return DiagnosisResult(**identity, health=health, outcome='healthy',
                                                        summary='Os checks executados passaram nesta observação; a cobertura limita-se aos testes realizados. '
                                                        'Medições de desempenho não têm critérios de aceitação configurados.',
-                                                       evidence=evidence)
+                                                       evidence=evidence, knowledge_sources=list(session.knowledge_sources.values()),
+                                                       knowledge_reference_ids=parsed.knowledge_reference_ids)
                             if parsed.outcome == 'healthy':
                                 raise ValueError('healthy requires complete successful observations')
                             by_id = {e.id: e for e in evidence}
