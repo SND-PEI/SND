@@ -290,3 +290,20 @@ def test_evidence_database_constraints(which):
         with pytest.raises(DBAPIError):
             async with db.begin_nested():await db.execute(EvidenceRow.__table__.insert().values(**data))
     run(action)
+
+
+def test_documentary_sources_roundtrip_without_becoming_live_evidence():
+    async def action(db,repo,owner,other,request):
+        from shared.models.diagnosis import KnowledgeReference
+        row=await repo.create(owner,request)
+        await repo.start(owner,row.id)
+        value=result(request)
+        value.knowledge_sources=[KnowledgeReference(id='doc-1',source='technical-guide',content='Documentary hypothesis')]
+        value.knowledge_reference_ids=['doc-1']
+        saved=await repo.complete(owner,row.id,value)
+        loaded=await repo.get(owner,row.id)
+        assert loaded.result.knowledge_sources==saved.result.knowledge_sources
+        assert loaded.result.knowledge_reference_ids==['doc-1']
+        assert loaded.result.cause_evidence_ids==['e1']
+        assert await repo.get(other,row.id) is None
+    run(action)
