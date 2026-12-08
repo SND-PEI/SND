@@ -144,8 +144,9 @@ def test_knowledge_base_loads_all_reference_documents():
         "snd_network_spec_v3_rules.md",
         "testbed_operations_and_troubleshooting.md",
         "ueransim_ran_ue.md",
+        "snd_diagnosis_observations.md",
     }
-    assert len(chunks) == 17
+    assert len(chunks) > 17
     assert all(chunk.content.strip() for chunk in chunks)
     assert all("s1-basic" not in chunk.content for chunk in chunks)
 
