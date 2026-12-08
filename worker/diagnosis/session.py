@@ -15,7 +15,8 @@ def default_repository():
 
 
 class DiagnosisSession:
-    def __init__(self, request, repository=None, *, allow_active_probes=False):
+    def __init__(self, request, repository=None, *, allow_active_probes=False, on_evidence=None):
+        self.on_evidence = on_evidence
         self.request = DiagnosisRequest.model_validate_json(request.model_dump_json())
         self.registry = create_registry(default_repository() if repository is None else repository,
                                         self.request, allow_active_probes=allow_active_probes)
@@ -70,5 +71,7 @@ class DiagnosisSession:
             raise
         if active:
             self.pending_probes.discard(name)
+        if self.on_evidence is not None:
+            await self.on_evidence(self.evidence)
         return {**result, 'observed_health': self.health,
                 'scope': 'executed checks and selected probes only; no performance acceptance thresholds'}

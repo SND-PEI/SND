@@ -64,6 +64,8 @@ class Deployment(Base):
         nullable=True
     )
 
+    diagnosis_inventory: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
     error_lines: Mapped[list] = mapped_column(
         JSONB,
         nullable=False,

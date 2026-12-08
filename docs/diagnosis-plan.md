@@ -181,7 +181,14 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Guardar apenas evidência tratada; não criar propostas de correção.
 - Critério: consulta fiel do que foi executado e medido, pelo proprietário.
 
-### 10. feature/diagnosis-workflow
+### 10. feature/diagnosis-workflow — implementação API/consumidor
+
+- Consultas e criação/cancelamento autenticados, fila persistida e consumidor separado.
+- Inventário de VMs fornecido pelo provisionador, nunca pelo cliente HTTP.
+- Progresso por evidências, exclusão de pedidos ativos duplicados e recuperação
+  de execuções interrompidas. Ver diagnosis-workflow.md.
+
+### Âmbito da etapa 10
 
 - Jobs de diagnóstico manual de deployments existentes e investigação de falhas
   após deployment. Sucesso do deployment não obriga a iperf ou análise LLM.

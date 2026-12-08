@@ -94,7 +94,7 @@ Return JSON matching this schema, without Markdown or additional keys:
 class DiagnosisAgent:
     def __init__(self, client: CompletionClient, *, max_rounds: int = MAX_ROUNDS,
                  max_tool_calls: int = MAX_TOOL_CALLS, max_corrections: int = 2,
-                 timeout_seconds: float = 300, repository=None, allow_active_probes: bool = False):
+                 timeout_seconds: float = 300, repository=None, allow_active_probes: bool = False, on_evidence=None):
         if (type(max_rounds) is not int or not 1 <= max_rounds <= MAX_ROUNDS
                 or type(max_tool_calls) is not int or not 1 <= max_tool_calls <= MAX_TOOL_CALLS
                 or type(max_corrections) is not int or not 0 <= max_corrections <= 2
@@ -102,6 +102,7 @@ class DiagnosisAgent:
             raise ValueError('invalid diagnosis limits')
         if type(allow_active_probes) is not bool:
             raise ValueError('active probe policy must be a boolean')
+        self.on_evidence = on_evidence
         self.repository = repository
         self.allow_active_probes = allow_active_probes
         self.client = client
@@ -113,7 +114,7 @@ class DiagnosisAgent:
     async def run(self, request: DiagnosisRequest) -> DiagnosisResult:
         # Per-run state: the same agent can serve independent concurrent requests.
         request = DiagnosisRequest.model_validate_json(request.model_dump_json())
-        session = DiagnosisSession(request, self.repository, allow_active_probes=self.allow_active_probes)
+        session = DiagnosisSession(request, self.repository, allow_active_probes=self.allow_active_probes, on_evidence=self.on_evidence)
         identity = dict(deployment_id=request.deployment_id, job_id=request.job_id,
                         spec_id=request.spec_id, spec_version=request.spec_version)
 
