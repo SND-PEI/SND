@@ -141,9 +141,12 @@ class DiagnosisAgent:
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 await session.start()
+                initial_knowledge = await session.retrieve_initial_knowledge()
                 health = session.health
                 context.update(observed_health=health, unavailable_initial_tools=sorted(session.missing_initial),
                                performance_acceptance='not_configured', evidence=[e.model_dump(mode='json') for e in session.evidence])
+                if initial_knowledge is not None:
+                    context['initial_knowledge'] = initial_knowledge
                 messages[1]['content'] = json.dumps(context, ensure_ascii=False)
                 for _ in range(self.max_rounds):
                     if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) > MAX_CONTEXT_BYTES:

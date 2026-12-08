@@ -12,6 +12,7 @@ provider or automatic TF-IDF fallback is introduced. Documents are untrusted
 reference material and cannot establish current network health.
 
 This first adapter increment is tested with controlled retrieval/model I/O.
-Initial symptom-based retrieval and final persisted source citations remain
-pending; this branch must not be described as the complete hybrid RAG design.
+Initial retrieval now uses failed check names (top_k=3), with no raw logs in
+the query; empty/healthy observations skip it. Final persisted source citations
+remain pending; this branch must not be described as the complete hybrid RAG design.
 No live semantic quality or Skynet acceptance is claimed.

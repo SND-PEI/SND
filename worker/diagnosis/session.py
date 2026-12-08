@@ -27,6 +27,7 @@ class DiagnosisSession:
         self.missing_initial = set()
         self.pending_probes = set()
         self.descriptors = {}
+        self.initial_knowledge = None
         self._execution_lock = asyncio.Lock()
 
     @property
@@ -51,6 +52,26 @@ class DiagnosisSession:
                 await self.execute(name, {})
             else:
                 self.missing_initial.add(name)
+
+    async def retrieve_initial_knowledge(self):
+        if 'rag__search' not in self.descriptors:
+            return None
+        symptoms=[]
+        for item in self.evidence:
+            if item.tool == 'get_checks' and isinstance(item.output, dict):
+                for check in item.output.get('checks', []):
+                    if isinstance(check, dict) and check.get('passed') is False:
+                        name=check.get('name')
+                        if isinstance(name, str):
+                            symptoms.append(name[:80])
+        if not symptoms:
+            return None
+        query='SND diagnostic observations: ' + ', '.join(dict.fromkeys(symptoms))
+        try:
+            self.initial_knowledge=await self.execute('rag__search', {'query':query[:512], 'top_k':3})
+        except RegistryError:
+            self.initial_knowledge={'error':'knowledge_search_unavailable'}
+        return self.initial_knowledge
 
     async def execute(self, name, arguments):
         async with self._execution_lock:
