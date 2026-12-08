@@ -232,3 +232,11 @@ feature/diagnosis-rag-integration reutilizando o retrieval do Planner; criar
 feature/diagnosis-knowledge-base para documentação específica; implementar UI
 separadamente. Alterações existentes ficam nas branches/PRs correspondentes,
 sem rebase nem force-push. Não declarar aceitação end-to-end sem VMs/Skynet reais.
+
+## UI implementation
+
+feature/diagnosis-ui adds /diagnosis backed by real authenticated endpoints,
+manual deployment UUID selection, in-memory bearer token, progress/history,
+cancellation, evidence/metrics and documentary references. No fake deployments
+or diagnostic results. Build/lint/controlled API tests pass; browser review and
+real laboratory acceptance remain pending. See diagnosis-ui.md.

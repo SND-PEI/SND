@@ -17,7 +17,7 @@ function AppLayout() {
   const networks = useNetworks()
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const pageTitle = pathname.startsWith('/implementations') ? 'Implementations' : 'Chat'
+  const pageTitle = pathname.startsWith('/diagnosis') ? 'Diagnosis' : pathname.startsWith('/implementations') ? 'Implementations' : 'Chat'
 
   function newChat() {
     setMobileOpen(false)
@@ -62,6 +62,9 @@ function AppLayout() {
             {networks.networks.length > 0 && (
               <span className="nav-count label">{networks.networks.length}</span>
             )}
+          </NavLink>
+          <NavLink to="/diagnosis" className="nav-item" onClick={() => setMobileOpen(false)}>
+            <Icon name="layers" /><span className="label">Diagnosis</span>
           </NavLink>
         </nav>
 

@@ -5,6 +5,8 @@ import AppLayout from './components/layout/AppLayout.jsx'
 import ChatPage from './components/chat/ChatPage.jsx'
 import ImplementationsPage from './components/implementations/ImplementationsPage.jsx'
 
+import DiagnosisPage from './components/diagnosis/DiagnosisPage.jsx'
+
 function App() {
   return (
     <Routes>
@@ -14,6 +16,7 @@ function App() {
       <Route element={<AppLayout />}>
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/chat/:id" element={<ChatPage />} />
+        <Route path="/diagnosis" element={<DiagnosisPage />} />
         <Route path="/implementations" element={<ImplementationsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />
