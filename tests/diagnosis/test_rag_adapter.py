@@ -56,3 +56,15 @@ def test_no_failed_checks_does_not_spend_retrieval_budget():
     session=Session()
     assert asyncio.run(DiagnosisSession.retrieve_initial_knowledge(session)) is None
     session.execute.assert_not_awaited()
+
+
+def test_final_reference_cannot_invent_a_source():
+    from uuid import uuid4
+    import pytest
+    from shared.models.diagnosis import DiagnosisResult
+    args=dict(deployment_id=uuid4(),job_id=uuid4(),spec_id=uuid4(),spec_version=1,
+              health='unknown',outcome='inconclusive',summary='Insufficient evidence')
+    with pytest.raises(ValueError):
+        DiagnosisResult(**args,knowledge_reference_ids=['invented'])
+    result=DiagnosisResult(**args,knowledge_sources=[dict(id='doc1',source='guide',content='Documentary hypothesis')],knowledge_reference_ids=['doc1'])
+    assert result.health=='unknown' and result.evidence==[]

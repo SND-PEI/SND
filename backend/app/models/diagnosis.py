@@ -54,6 +54,7 @@ class Diagnosis(Base):
     health: Mapped[str | None] = mapped_column(String(20), nullable=True)
     outcome: Mapped[str | None] = mapped_column(String(20), nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    knowledge: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     cause_evidence_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

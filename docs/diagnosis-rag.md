@@ -13,6 +13,7 @@ reference material and cannot establish current network health.
 
 This first adapter increment is tested with controlled retrieval/model I/O.
 Initial retrieval now uses failed check names (top_k=3), with no raw logs in
-the query; empty/healthy observations skip it. Final persisted source citations
-remain pending; this branch must not be described as the complete hybrid RAG design.
+the query; empty/healthy observations skip it. Final results now validate knowledge_reference_ids against retrieved
+knowledge_sources; persistence stores documentary references separately from live
+evidence through migration e386f9c40125. PostgreSQL verification remains pending; this branch must not be described as the complete hybrid RAG design.
 No live semantic quality or Skynet acceptance is claimed.

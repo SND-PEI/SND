@@ -31,6 +31,7 @@ class AgentAnswer(ContractModel):
     outcome: Literal['healthy', 'diagnosed', 'inconclusive']
     summary: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')]
     cause: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')] | None = None
+    knowledge_reference_ids: list[Text] = Field(default_factory=list, max_length=40)
     cause_evidence_ids: list[Text] = Field(default_factory=list, max_length=13)
 
     @model_validator(mode='after')
@@ -90,6 +91,7 @@ Do not invent throughput thresholds or measurements; units and criteria must com
 If observations do not support a cause, return inconclusive, null cause and no cause references.
 If observed_health is healthy, return healthy with no cause. Health only covers the executed checks,
 not untested peers or performance. The Python layer attaches identity and actual evidence.
+Use knowledge_reference_ids only for retrieved documentary sources. These do not replace observed cause evidence.
 Return JSON matching this schema, without Markdown or additional keys:
 ''' + json.dumps(AgentAnswer.model_json_schema(), ensure_ascii=False)
 
@@ -177,6 +179,7 @@ class DiagnosisAgent:
                                         or (isinstance(item.output, dict) and 'error' in item.output)):
                                     raise ValueError('unsupported evidence reference')
                             result = DiagnosisResult(**identity, health=health, evidence=evidence,
+                                                     knowledge_sources=list(session.knowledge_sources.values()),
                                                      **parsed.model_dump())
                             # Scrub model-generated free text as well as tool output.
                             return DiagnosisResult.model_validate_json(json.dumps(_scrub(result.model_dump(mode='json'))))

@@ -98,7 +98,7 @@ class SQLAlchemyDiagnosisRepository:
         if row.status == 'succeeded':
             result = DiagnosisResult(deployment_id=row.deployment_id, job_id=row.job_id,
                 spec_id=row.spec_id, spec_version=row.spec_version, health=row.health, outcome=row.outcome,
-                summary=row.summary, cause=row.cause, evidence=evidence, cause_evidence_ids=row.cause_evidence_ids)
+                summary=row.summary, cause=row.cause, evidence=evidence, cause_evidence_ids=row.cause_evidence_ids, **(row.knowledge or {}))
         return DiagnosisRecord(id=row.id, deployment_id=row.deployment_id, job_id=row.job_id,
             spec_id=row.spec_id, spec_version=row.spec_version, status=row.status, purpose=row.purpose,
             include_peer_checks=row.include_peer_checks, created_at=row.created_at, started_at=row.started_at,
@@ -195,6 +195,7 @@ class SQLAlchemyDiagnosisRepository:
         row.status, row.finished_at = 'succeeded', datetime.now(timezone.utc)
         row.health, row.outcome, row.summary = result.health, result.outcome, result.summary
         row.cause, row.cause_evidence_ids = result.cause, list(result.cause_evidence_ids)
+        row.knowledge = dict(knowledge_sources=[s.model_dump(mode='json') for s in result.knowledge_sources], knowledge_reference_ids=list(result.knowledge_reference_ids))
         await self.db.flush()
         return await self._view(row)
 

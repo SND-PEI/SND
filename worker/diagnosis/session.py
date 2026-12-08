@@ -28,6 +28,7 @@ class DiagnosisSession:
         self.pending_probes = set()
         self.descriptors = {}
         self.initial_knowledge = None
+        self.knowledge_sources = {}
         self._execution_lock = asyncio.Lock()
 
     @property
@@ -94,6 +95,14 @@ class DiagnosisSession:
             if active:
                 self.pending_probes.discard(name)
             raise
+        if name == 'rag__search' and isinstance(result, dict):
+            from shared.models.diagnosis import KnowledgeReference
+            for section in result.get('sections', []):
+                try:
+                    source=KnowledgeReference(id=section['id'],source=section['source'],content=section['content'])
+                    self.knowledge_sources.setdefault(source.id,source)
+                except (ValueError, KeyError, TypeError):
+                    continue
         if active:
             self.pending_probes.discard(name)
         if self.on_evidence is not None:
