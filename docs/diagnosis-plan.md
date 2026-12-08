@@ -220,3 +220,15 @@ para introduzir iperf deixam de fazer parte do plano: iperf entra nas etapas
 Concluir o MVP exige plugins reais, agente apenas informativo e aceitação em
 laboratório. Testes automatizados com mocks continuam necessários para validar
 falhas de forma reproduzível; não substituem nem simulam a execução de produção.
+
+## Revisão aprovada — Skynet indisponível
+
+A aceitação real da etapa 8 fica pendente e não bloqueia desenvolvimento, revisão
+ou testes das restantes branches. Não substituir o fornecedor nem ativar fallback.
+Mocks de SSH, embeddings e respostas LLM são exclusivos dos testes.
+
+Ordem aprovada: fechar lacunas e testes do workflow no PR #99; criar
+feature/diagnosis-rag-integration reutilizando o retrieval do Planner; criar
+feature/diagnosis-knowledge-base para documentação específica; implementar UI
+separadamente. Alterações existentes ficam nas branches/PRs correspondentes,
+sem rebase nem force-push. Não declarar aceitação end-to-end sem VMs/Skynet reais.

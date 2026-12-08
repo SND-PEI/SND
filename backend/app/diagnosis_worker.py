@@ -1,5 +1,6 @@
 """Persisted Diagnosis queue; short transactions around real async agent execution."""
 import asyncio
+import os
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from app.models.diagnosis import Diagnosis
@@ -9,6 +10,12 @@ from app.repositories.diagnosis_repository import SQLAlchemyDiagnosisRepository
 from shared.models.diagnosis import DiagnosisRequest
 from worker.diagnosis.agent import DiagnosisAgent
 from worker.planner.client import SkynetClient, SkynetSettings
+
+
+def model_settings():
+    settings=SkynetSettings.from_env()
+    model=os.getenv('DIAGNOSIS_MODEL','').strip()
+    return SkynetSettings.model_validate(settings.model_dump() | {'model':model}) if model else settings
 
 
 async def recover(factory):
@@ -35,6 +42,8 @@ async def run_next(factory):
         repo=SQLAlchemyDiagnosisRepository(db)
         try:
             if dep.status not in ('running','failed'):raise ValueError('Deployment unavailable')
+            if dep.diagnosis_inventory != row.request_snapshot.get('vms'):
+                raise ValueError('Runtime inventory changed after enqueue')
             request=DiagnosisRequest(deployment_id=row.deployment_id,job_id=row.job_id,spec_id=row.spec_id,
                 spec_version=row.spec_version,spec=version.spec_data,purpose=row.purpose,
                 include_peer_checks=row.include_peer_checks,failure=row.request_snapshot)
@@ -51,7 +60,8 @@ async def run_next(factory):
             await repo.record_evidence(owner,ident,evidence)
     task=None
     try:
-        task=asyncio.create_task(DiagnosisAgent(SkynetClient(SkynetSettings.from_env()),allow_active_probes=True,on_evidence=progress).run(request))
+        settings=model_settings()
+        task=asyncio.create_task(DiagnosisAgent(SkynetClient(settings),allow_active_probes=True,on_evidence=progress).run(request))
         while not task.done():
             await asyncio.wait({task},timeout=.5)
             async with factory.begin() as db:
