@@ -61,9 +61,11 @@ def test_check(monkeypatch):
         def __init__(self, ns, host):
             events.append("start")
 
-        def wait(self):
+        returncode = 0
+        def poll(self): return self.returncode
+        def communicate(self, **kw):
             events.append("wait")
-            return 0
+            return "3 packets transmitted, 3 received, 0% packet loss", ""
 
     def run(*cmd):
         if cmd[:3] == ("ip", "netns", "list"):
@@ -78,6 +80,9 @@ def test_check(monkeypatch):
     monkeypatch.setattr(snd_check, "run", run)
     monkeypatch.setattr(snd_check, "journal", lambda unit: logs.get(unit, ""))
 
+    peer_calls = []
+    monkeypatch.setattr(snd_check, "check_peers", lambda expected: peer_calls.append(expected) or [])
+
     results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, timeout=1)}
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
@@ -89,6 +94,7 @@ def test_check(monkeypatch):
     assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
     # all pings start before the first one is waited for (one by one would time out get_checks)
     assert events == ["start"] * 4 + ["wait"] * 4
+    assert len(peer_calls) == 1
 
     # on 3 VMs each VM runs only its own part
     names = lambda roles: {c["name"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
@@ -107,7 +113,8 @@ def test_peer_probes_use_live_addresses_and_namespaces(monkeypatch):
     class Ping:
         def __init__(self, namespace, address):
             sent.append((namespace, address))
-        def wait(self, **kw): return 0
+        returncode = 0
+        def communicate(self, **kw): return "3 packets transmitted, 3 received, 0% packet loss", ""
         def poll(self): return 0
     monkeypatch.setattr(snd_check, 'start_ping', Ping)
     results = snd_check.check_peers(expected)
@@ -142,7 +149,8 @@ def test_peer_limits_and_failed_ping_are_explicit(monkeypatch):
     monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn: imsi)
     monkeypatch.setattr(snd_check, 'tun_ip', lambda ns: f'192.168.100.{int(ns[-1])+10}')
     class Ping:
-        def wait(self, **kw): return 1
+        returncode = 1
+        def communicate(self, **kw): return "3 packets transmitted, 0 received, 100% packet loss", ""
         def poll(self): return 1
     monkeypatch.setattr(snd_check, 'start_ping', lambda *args: Ping())
     results = snd_check.check_peers(expected, max_probes=2)

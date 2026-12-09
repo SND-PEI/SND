@@ -1,12 +1,11 @@
 # Diagnosis plugin registry
 
-This iteration provides discovery and execution for three installed plugins:
+This iteration provides discovery and execution for two installed plugins:
 
 | Tool | Effect | Behaviour |
 | --- | --- | --- |
-| `checks__get_checks` | `active_probe` (`read_only=False`) | Refresh checks on owned deployment VMs, including existing Internet/gateway ICMP. |
+| `checks__get_checks` | `active_probe` (`read_only=False`) | Refresh checks on owned deployment VMs, including Internet/gateway ICMP and the same-DNN UE ring, with loss/RTT when available. |
 | `logs__read_logs` | `observation` (`read_only=True`) | Read bounded current-run logs of known components in the deployment. |
-| `ping__run` | `active_probe` (`read_only=False`) | Measure a same-DNN directed UE pair or bounded ring using live addresses. |
 
 It reuses the provider-independent registry in `worker/plugins`. Existing
 Planner imports remain compatible through its observation-only facade. The
@@ -82,8 +81,10 @@ buffering limits remain unchanged.
 
 ## Remaining steps
 
-The ping plugin is installed. No iperf plugin is registered yet; enabled iperf
-metadata remains an error until its implementation is installed. Future locally installed probes declare
+The dedicated ping plugin is deferred for the MVP (PR #94 review). Existing
+checks carry packet counts, loss and RTT without universal quality thresholds.
+No ping/iperf plugin is registered here. Their enabled metadata is an error until
+an implementation is installed. Future locally installed probes declare
 `effect='active_probe', read_only=False` and require explicit application policy;
 never label iperf as read-only to bypass the filter. Probe-specific duration,
 rate, concurrency and process-cleanup controls belong to those implementations.
@@ -94,60 +95,3 @@ This registry can already be invoked directly as above with actual VMs, but the
 automated tests use controlled transport and no live laboratory run is claimed.
 No remediation, model invocation, authenticated API or new database writes are
 introduced by registry discovery.
-
-
-## Measured ping plugin
-
-Enable metadata `plugin_id=ping`, `version=1.0.0` and construct the registry with
-`allow_active_probes=True`. Discovery does not generate traffic. The model-facing
-query accepts only optional `dnn`, paired `source_imsi`/`destination_imsi`,
-`packets` (1–5, default 3) and `max_pairs` (1–16, default 16). The collector
-validates the DNN/UE identities against the exact deployed spec using the same
-IMSI derivation as the configuration generator before consuming a remote attempt.
-There is no host, destination-IP, namespace or shell-command argument.
-
-```python
-# repository also contains enabled ping metadata, version 1.0.0
-await registry.execute('ping__run', {})  # directed ring within each configured DNN
-await registry.execute('ping__run', {
-    'dnn': dnn_name, 'source_imsi': source_ue_imsi,
-    'destination_imsi': destination_ue_imsi, 'packets': 3,
-})  # one direction; reverse it explicitly for the reverse test
-```
-
-The fixed remote command `snd-check --ping-json` discovers actual namespaces and
-TUN IPv4 addresses. It uses expected identities to choose pairs, so a missing UE
-is not silently replaced by another neighbour. Duplicate or out-of-pool live
-addresses prevent affected probes. A single UE is not applicable for peer
-traffic. Cross-DNN/slice and external destinations are not exposed by this tool;
-the legacy Internet/gateway baseline checks remain unchanged.
-
-Each probe records source/destination IMSIs and observed IPs, status and typed
-measurements: transmitted/received counts, packet loss percent and RTT min/avg/max
-in milliseconds when reported. Metrics remain per-pair in `evidence.output.probes`,
-not an ambiguous aggregate. The aggregate `result` lists targets and coverage.
-The host validates wire version, exact DNN/pair scope, distinct in-pool addresses,
-packet counts, units, loss arithmetic and measured coverage. Invalid/oversized
-reports are unavailable, never successful observations.
-
-Reachability passes if at least one echo reply arrived. Partial loss remains a
-measurement, not an invented quality threshold. Zero replies with a valid summary
-is a measured failure; missing binary/privilege/session, invalid summary and
-transport timeout are unavailable, without fabricated 100% loss or RTT. Bounded
-samples with some but not all expected pairs measured are partial. A known failed
-probe retains fail status even when other pairs are unmeasured; coverage is still
-reported. Coverage counts valid measured pairs, not selected pairs or launches.
-
-Each call consumes one of the shared 12 remote attempts and limits traffic to
-16 concurrent pairs, at most five packets each, a 10-second discovery window
-and a 22-second overall discovery/probe budget; discovery checks its window between
-commands, each of which retains its existing five-second timeout. Ping has its
-own eight-second deadline; owned processes are drained/killed in finally. Quiet
-numeric output under LC_ALL=C keeps per-process summaries small. No killall,
-route change, firewall edit, service restart or remedial action is used.
-
-Existing VMs require the updated checker installed by the Ansible check role.
-The new flag returns a versioned report; unsupported versions/flags fail as
-unavailable. The old `--ue-peers-only` and baseline check behaviours are preserved.
-SSH capture still buffers before the 16 KiB evidence cap. The agent/CLI continue
-to use the old explicit tools until the planned registry-integration step.

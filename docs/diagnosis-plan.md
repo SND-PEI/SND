@@ -28,16 +28,15 @@ Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
 
 Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
 namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Já existem plugins Diagnosis de checks e logs no
-registry comum; o plugin de ping já mede pares UE–UE. O plugin iperf3 ainda
-não está implementado. A suite automatizada
+registry comum; o plugin dedicado de ping foi adiado no MVP e iperf3 continua previsto. A suite automatizada
 usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
 laboratório continua pendente.
 
 ## Branches criadas: três PRs anteriores e registry
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. iperf e a integração do agente
-continuam nas próximas branches. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; os plugins de
+iperf e a integração do agente continuam nas próximas branches; o plugin de ping foi adiado. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
@@ -47,7 +46,6 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 | 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
 | 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
-| 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
 
 
 ## Próximas branches — ordem de implementação
@@ -70,20 +68,18 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   Logs são observação; checks já incluem ICMP e exigem autorização de probe ativo.
   A ligação do agente ao registry continua deliberadamente na etapa 7.
 
-### 5. feature/diagnosis-ping-plugin — implementada
+### 5. feature/diagnosis-ping-plugin — revisão do MVP (#94)
 
-- Expor o ping UE–UE existente como plugin através do registry.
-- Descobrir alvos pelos UEs/sessões instanciados e executar no namespace correto.
-- Começar por UEs da mesma DNN; usar pares pedidos/autorizados ou amostragem em
-  anel, apresentando exatamente pares, direções e cobertura. Um UE não significa
-  um ping entre pares bem-sucedido: declarar não aplicável.
-- Reportar conectividade e, quando extraídos do ping, perda e RTT com unidades;
-  limitar quantidade de pares/pacotes, concorrência e tempo.
-- Não expor destinos externos nem comunicação entre DNNs/slices neste plugin.
-  Uma futura parametrização externa exige política explícita do deployment; o
-  destino legado do baseline não passa a ser argumento livre do modelo. Não alterar rotas/firewall para conseguir um resultado positivo.
-- Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
-  falha de tráfego, ausência de sessão e teste indisponível.
+- Adiar o plugin dedicado e retirar `ping__run`/`--ping-json`.
+- Recolher perda e RTT nos pings existentes de Internet/gateway e no anel
+  UE–UE do snd-check normal; o agente recebe-os por `get_checks`.
+- Manter conectividade como pass/fail, com métricas e cobertura explícitas.
+  Erros de execução não são perda medida nem prova de isolamento.
+- Não definir thresholds universais nem valores normais no RAG sem um caso
+  concreto que considere a topologia e as condições da rede.
+- Retomar probes dedicados quando QoS/hardware justificarem os pontos de
+  medição; o protótipo fica referenciado no PR #94.
+- Aceitação pendente: executar em clones S2/S3, incluindo falhas e timeouts.
 
 ### 6. feature/diagnosis-iperf-plugin
 

@@ -52,67 +52,74 @@ def setup_runtime(monkeypatch, *, timeout=False):
     return sent, processes
 
 
-def test_dynamic_ring_uses_live_namespace_and_ip(monkeypatch):
+def test_dynamic_ring_reuses_existing_ping_and_returns_metrics(monkeypatch):
     sent, _ = setup_runtime(monkeypatch)
-    report = checker.ping_ues(expected(3))
+    results = checker.check_peers(expected(3))
     assert [cmd[-1] for cmd, _ in sent] == ['192.168.100.22', '192.168.100.23', '192.168.100.21']
-    assert [cmd[3] for cmd, _ in sent] == [f'ns-00101000000000{i}' for i in (1, 2, 3)]
     assert all(kw['env']['LC_ALL'] == 'C' for _, kw in sent)
-    assert report['groups'][0]['coverage'] == dict(strategy='ring', requested=3, executed=3)
-    assert all(p['status'] == 'pass' for p in report['probes'])
+    pings = [c for c in results if c['name'] == 'ue_peer_ping']
+    assert len(pings) == 3 and all(c['passed'] for c in pings)
+    assert all('loss 33.3333%' in c['detail'] and 'RTT min/avg/max 1.1/2.2/3.3 ms' in c['detail'] for c in pings)
+    assert all(next(m['value'] for m in c['measurements'] if m['name'] == 'rtt_avg') == 2.2 for c in pings)
 
 
-def test_explicit_pair_is_directional_and_sample_limits_are_visible(monkeypatch):
+def test_later_dnn_is_not_starved_by_large_first_dnn(monkeypatch):
     sent, _ = setup_runtime(monkeypatch)
-    report = checker.ping_ues(expected(3), dnn='internet', source_imsi='001010000000001', destination_imsi='001010000000003')
-    assert len(sent) == 1 and sent[0][0][-1] == '192.168.100.23'
-    assert report['groups'][0]['coverage'] == dict(strategy='single', requested=1, executed=1)
-    sent.clear()
-    report = checker.ping_ues(expected(3), max_pairs=1)
-    assert len(sent) == 1
-    assert report['groups'][0]['coverage'] == dict(strategy='ring', requested=3, executed=1)
+    network = expected(20)
+    for i in range(4):
+        network['ues'].append(dict(imsi=f'00201000000000{i+1}', dnns=[dict(name='ims', subnet='192.168.101.0/24')]))
+    monkeypatch.setattr(checker, 'namespace_for', lambda imsi, dnn: f'{dnn}-{imsi}')
+    monkeypatch.setattr(checker, 'tun_ip', lambda ns: f"192.168.{101 if ns.startswith('ims') else 100}.{int(ns.split('-')[1][-3:])+20}")
+    results = checker.check_peers(network, max_probes=16)
+    assert len(sent) == 20
+    assert len([c for c in results if c['name'] == 'ue_peer_ping' and '/ims' in c['target']]) == 4
+    assert next(c for c in results if c['name'] == 'ue_peer_coverage' and c['target'] == 'ims')['passed']
 
 
-def test_single_ue_has_no_fabricated_ping(monkeypatch):
-    sent, _ = setup_runtime(monkeypatch)
-    report = checker.ping_ues(expected(1))
-    assert sent == [] and report['probes'] == []
-    assert report['groups'][0]['coverage']['requested'] == 0
-
-
-def test_missing_or_duplicate_address_prevents_probe(monkeypatch):
-    sent, _ = setup_runtime(monkeypatch)
-    monkeypatch.setattr(checker, 'tun_ip', lambda ns: '192.168.100.21')
-    report = checker.ping_ues(expected(2))
-    assert sent == []
-    assert len(report['groups'][0]['missing_sessions']) == 2
-    assert all(p['status'] == 'unavailable' and p['measurements'] == [] for p in report['probes'])
-
-
-def test_timeout_kills_only_owned_processes(monkeypatch):
+def test_timeout_reaps_owned_processes_without_inventing_loss(monkeypatch):
     _, processes = setup_runtime(monkeypatch, timeout=True)
-    report = checker.ping_ues(expected(2))
+    results = checker.check_peers(expected(2))
+    pings = [c for c in results if c['name'] == 'ue_peer_ping']
+    assert len(pings) == 2 and all(not c['passed'] and c['measurements'] == [] for c in pings)
+    assert all('timed out' in c['detail'] for c in pings)
     assert all(p.killed for p in processes)
-    assert report['groups'][0]['coverage']['executed'] == 0
-    assert all(p['status'] == 'unavailable' for p in report['probes'])
 
 
-@pytest.mark.parametrize('kwargs', [dict(packets=0), dict(packets=6), dict(max_pairs=17), dict(packets=True),
-    dict(source_imsi='001010000000001'), dict(dnn='other')])
-def test_invalid_runtime_parameters_are_rejected(monkeypatch, kwargs):
+def test_deadline_before_start_is_not_a_session_failure(monkeypatch):
     sent, _ = setup_runtime(monkeypatch)
-    with pytest.raises(ValueError): checker.ping_ues(expected(2), **kwargs)
-    assert sent == []
+    now = [0]
+    monkeypatch.setattr(checker.time, 'monotonic', lambda: now[0])
+    original = checker.start_ping
+    def start(*args):
+        process = original(*args)
+        now[0] = 30
+        return process
+    monkeypatch.setattr(checker, 'start_ping', start)
+    results = checker.check_peers(expected(3))
+    skipped = [c for c in results if c.get('detail') == 'not started: time budget used']
+    assert len(skipped) == 2 and all(c['measurements'] == [] for c in skipped)
+    assert not any(c['name'] == 'ue_peer_session' for c in results)
+    assert not next(c for c in results if c['name'] == 'ue_peer_coverage')['passed']
 
 
-def test_invalid_summary_number_does_not_crash_batch():
-    assert checker.ping_measurements('3 packets transmitted, 2 received, 3..3% packet loss', 0) == ('unavailable', [])
-
-
-def test_process_start_failure_has_no_measurement(monkeypatch):
-    setup_runtime(monkeypatch)
-    def fail(*a, **k): raise OSError('no ping')
-    monkeypatch.setattr(checker.subprocess, 'Popen', fail)
-    report = checker.ping_ues(expected(2))
-    assert report['groups'][0]['coverage']['executed'] == 0
-    assert all(p['status'] == 'unavailable' and not p['measurements'] for p in report['probes'])
+def test_unavailable_internet_probe_cannot_prove_isolation(monkeypatch):
+    _, _ = setup_runtime(monkeypatch)
+    network = expected(1)
+    network.update(nfs=[], gnbs=[])
+    network['ues'][0].update(group='phones')
+    network['ues'][0]['dnns'][0].update(nat=False, gateway='192.168.100.1')
+    monkeypatch.setattr(checker, 'journal', lambda unit: 'Initial Registration is successful')
+    original = checker.start_ping
+    def start(ns, host):
+        process = original(ns, host)
+        if host == '8.8.8.8':
+            def communicate(**kw):
+                process.returncode = 2
+                return '', 'permission denied'
+            process.communicate = communicate
+        return process
+    monkeypatch.setattr(checker, 'start_ping', start)
+    results = checker.check(network, 0, roles=['ue'])
+    isolated = next(c for c in results if c['name'] == 'isolated')
+    assert not isolated['passed'] and isolated['internet_measurements'] == []
+    assert 'internet probe unavailable' in isolated['detail']

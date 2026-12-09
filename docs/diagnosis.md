@@ -39,7 +39,7 @@ Runtime integration must distinguish unavailable observations from network
 failures and report actual coverage. A healthy claim requires the expected
 fresh checks to pass, not an earlier deployment's success or absent evidence.
 The next branches retain real SSH probes and make the agent strictly informative;
-then add a shared plugin registry, ping and iperf plugins, agent integration,
+then add a shared plugin registry, contextual measurement tools, agent integration,
 live acceptance, persistence, jobs/API and UI. Correction review/execution is
 outside the current plan. Real laboratory acceptance remains mandatory; schema
 unit tests do not establish live network/model accuracy.
@@ -81,14 +81,15 @@ fields such as proposal/remediation/commands are rejected. Cause references and
 identity are checked locally against the collector's actual records. Model text
 is not proof of causal correctness; live model acceptance remains necessary.
 
-Fresh baseline checks run at the start. Initial peer traffic is opt-in via
-`DiagnosisRequest.include_peer_checks` (strict boolean, default false). The
-model may also request the available peer tool when relevant. Health describes
-executed baseline checks and any selected peer probes; it never claims iperf or
-all-pairs coverage. A selected probe that is missing/partial cannot establish
-healthy coverage. The tool list is still explicit; the shared plugin registry,
-ping plugin and iperf plugin remain the next implementation steps, not completed
-features. No iperf invocation or throughput measurement exists in this branch.
+Fresh baseline checks run at the start, including the same-DNN ring through
+normal snd-check on the UE VM. `DiagnosisRequest.include_peer_checks` and the
+peer tool remain compatible ways to request an additional ring refresh; they
+are no longer required to obtain baseline peer observations. Health describes
+executed checks and coverage, not acceptable loss/RTT, iperf or all-pairs
+coverage. A selected probe that is missing/partial cannot establish healthy
+coverage. The agent tool list is still explicit; the shared plugin registry
+exists for checks/logs. A dedicated ping plugin is deferred for the MVP.
+Iperf and agent registry integration remain planned.
 
 The CLI uses actual SSH and, by default, actual Skynet, loading the root `.env`
 like Planner without overriding exported variables:
@@ -137,15 +138,40 @@ handlers, and strict schemas exclude caller-selected hosts/commands. Ping/iperf
 plugins and agent/CLI discovery integration remain later steps. Earlier references
 to the registry as future work describe the agent connection, not this new library.
 
+## PR #94 review: reuse snd-check pings for the MVP
 
-## Measured ping plugin (iteration 5)
+There is no installed `ping__run` tool or `--ping-json` mode. The normal
+`snd-check` now includes the same-DNN directed ring on the UE VM, alongside
+its Internet and gateway probes. `get_checks` (and `checks__get_checks`)
+therefore receives these observations without an additional ping tool call.
+The inherited `--ue-peers-only` mode remains compatible for existing callers;
+it is not needed to obtain ring results from normal checks.
 
-The registry now installs `ping__run` as an explicitly authorized active probe.
-It chooses a directed UE pair or bounded same-DNN ring, discovering live IPs on
-the UE VM. Per-pair output includes packet counts/loss and RTT when observed;
-coverage counts measured pairs, and missing sessions/unavailable tools do not
-become invented loss measurements. The aggregate is attributed evidence, with
-host-side validation of targets, units, counters and coverage. See the plugin
-README for arguments, semantics and installation requirements. The old baseline
-and peer commands are preserved. iperf and agent/CLI registry integration are
-still the next steps; no live laboratory acceptance is claimed here.
+Each `ping` and `ue_peer_ping` check includes `measurements`: transmitted and
+received packets (`count`), loss (`percent`), and RTT min/avg/max (`ms`) when
+iputils provides them. The detail also summarizes these values. `isolated`
+checks keep `gateway_measurements` and `internet_measurements` separate.
+Unavailable summaries and timeouts produce no invented measurements. In
+particular, failure to execute an Internet ping cannot prove isolation.
+A reply establishes reachability, including when some packets are lost; it
+does not establish acceptable network performance.
+
+The ring allocates up to 64 probes per DNN, discovers sessions across DNNs in
+turn, and starts probes across all DNNs before waiting. Discovery and probes
+share bounded windows. Missing sessions, incomplete coverage and probes not
+started because their time budget expired remain explicit.
+
+No universal loss/RTT thresholds or numeric RAG baselines are introduced.
+UERANSIM measurements depend on topology, VM load and where traffic crosses
+VMs, and cannot establish mobile radio latency or slice QoS. The agent should
+interpret the deployed topology and observed checks, and remain inconclusive
+about performance without applicable expectations. Contextual documentation
+of normal values is deferred until a concrete scenario requires it.
+
+Follow-up: evaluate QoS per slice or real hardware, including appropriate
+measurement points, workload, contextual expectations and throughput probes;
+use [PR #94](https://github.com/SND-PEI/SND/pull/94) as the prior prototype.
+Before merging, validate the revised checker on disposable S2 and S3 clones:
+normal `snd-check` and `get_checks`, same-DNN rings, Internet/gateway
+isolation, measured loss/RTT, and interrupted/expired probes. Unit tests use
+controlled processes and do not replace this laboratory acceptance.

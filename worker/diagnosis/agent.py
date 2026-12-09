@@ -75,7 +75,9 @@ A failed check is a symptom, not proof of a root cause. Distinguish observed fai
 test, partial coverage and uncertainty about the cause. Describe observations in plain language.
 Use checks/logs/UE connectivity only as relevant to the request. Additional probes need not all run.
 Tools not listed are unavailable: in particular do not claim to have used iperf until registered.
-Do not invent throughput thresholds or measurements; units and criteria must come from observations.
+Do not invent loss, RTT or throughput thresholds or measurements. A ping reply means reachability,
+not acceptable performance. UERANSIM RTT depends on topology and VM load, not real radio latency.
+Without applicable contextual expectations, report the values without declaring performance good or bad.
 If observations do not support a cause, return inconclusive, null cause and no cause references.
 If observed_health is healthy, return healthy with no cause. Health only covers the executed checks,
 not untested peers or performance. The Python layer attaches identity and actual evidence.

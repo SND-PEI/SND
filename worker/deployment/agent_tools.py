@@ -84,22 +84,3 @@ def get_ue_connectivity(vms: list[dict]) -> dict:
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return {'error': 'could not collect UE connectivity'}
-
-
-def run_ue_ping(vms: list[dict], *, dnn=None, source_imsi=None, destination_imsi=None,
-                packets=3, max_pairs=16) -> dict:
-    """Fixed measured-ping command on the deployment UE VM; never an arbitrary host."""
-    vm = next((v for v in vms if v['role'] in ('all', 'ue')), None)
-    if vm is None or vm.get('ip') is None:
-        return {'error': 'UE VM address unavailable'}
-    command = ['sudo', 'snd-check', '--ping-json', '--packets', str(packets), '--max-pairs', str(max_pairs)]
-    for flag, value in (('--dnn', dnn), ('--source-imsi', source_imsi), ('--destination-imsi', destination_imsi)):
-        if value is not None:
-            command.extend([flag, str(value)])
-    try:
-        code, out = _ssh(vm['ip'], shlex.join(command))
-        if code != 0:
-            return {'error': 'measured ping unavailable; verify the installed snd-check version'}
-        return json.loads(out)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return {'error': 'could not collect measured ping'}
