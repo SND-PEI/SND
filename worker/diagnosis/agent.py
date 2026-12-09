@@ -171,6 +171,7 @@ class DiagnosisAgent:
         used_ids: set[str] = set()
         calls_used = corrections = 0
         try:
+            deadline = asyncio.get_running_loop().time() + self.timeout_seconds
             async with asyncio.timeout(self.timeout_seconds):
                 await asyncio.to_thread(collector.checks)
                 if request.include_peer_checks:
@@ -182,7 +183,6 @@ class DiagnosisAgent:
                                            evidence=collector.evidence)
                 context.update(observed_health=health, evidence=[e.model_dump(mode='json') for e in collector.evidence])
                 messages[1]['content'] = json.dumps(context, ensure_ascii=False)
-                deadline = asyncio.get_running_loop().time() + self.timeout_seconds
                 for round_index in range(self.max_rounds):
                     if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) > MAX_CONTEXT_BYTES:
                         return inconclusive('Diagnosis reached its context limit.')
