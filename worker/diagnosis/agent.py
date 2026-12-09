@@ -100,6 +100,16 @@ def _tools() -> list[dict]:
 
 def observed_health(request: DiagnosisRequest, evidence) -> str:
     """Health is computed from fresh measurements, never from a model assertion."""
+    # Registry evidence may be attached by callers before the later agent integration.
+    # Keep the latest observation per directed target; execution success is no QoS claim.
+    probes = {}
+    for item in evidence:
+        if item.tool == 'iperf' and item.result is not None:
+            protocol = item.output.get('protocol') if isinstance(item.output, dict) else None
+            probes[(item.tool, tuple(item.result.targets), protocol)] = item.result
+    if any(probe.status == 'fail' for probe in probes.values()):
+        return 'unhealthy'
+    incomplete_probes = any(probe.status in ('unavailable', 'partial', 'not_run') for probe in probes.values())
     checks = {}
     for item in evidence:
         if item.tool == 'get_checks':
@@ -116,7 +126,7 @@ def observed_health(request: DiagnosisRequest, evidence) -> str:
     if any(not isinstance(r, dict) or r.get('ok') is not True or not r.get('checks')
            or r.get('error_lines') or r.get('report_summary', {}).get('total_error_lines', 0) or any(c.get('passed') is not True for c in r['checks']) for r in reports):
         return 'unknown'
-    return 'healthy'
+    return 'unknown' if incomplete_probes else 'healthy'
 
 
 class DiagnosisAgent:
