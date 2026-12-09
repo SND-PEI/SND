@@ -82,3 +82,22 @@ python -m pytest tests/test_proxmox_config.py -q
 ```
 
 Tests use synthetic values and do not contact Proxmox.
+
+
+## Optional iPerf3 template requirement (PR #95)
+
+Templates prepared before iPerf3 was added must be rebuilt or replaced through
+`infrastructure/ansible/install.yml`, following the normal template preparation
+workflow. New deployments must clone a template containing iPerf3 for the optional
+Diagnosis plugin to be available. Installation and daemon configuration stay in
+that preparation playbook; the deployment check role never installs packages.
+Keep the operator's configured template ID; this change does not select a new ID.
+The review identified template 136 as predating iPerf3; its live state has not
+been verified in this correction because Proxmox credentials were unavailable.
+
+Older templates remain usable for normal deployments, core/gNB/UE checks and
+standard peer checks. A missing iPerf3 binary returns `unavailable` only for the
+optional diagnostic, with no fabricated metrics, and must not cause deploy_failed.
+A missing limits module or invalid limits configuration likewise disables only
+iPerf3. Never bypass safety budgets to make a test run. Rebuilding shared
+infrastructure requires separate operator authorization.

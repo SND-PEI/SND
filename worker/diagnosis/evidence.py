@@ -54,6 +54,62 @@ def _bounded(value):
         return {'error': 'invalid_tool_output'}
 
 
+def _compact_checks(report):
+    """Keep bounded check details, exact aggregate counts and explicit omissions.
+
+    This is lossy detail aggregation, not partial execution: `ok` and counts
+    describe the entire validated report. Failures and sample coverage precede
+    successful ping examples; individual entries are never silently truncated.
+    """
+    report = _scrub({key: report[key] for key in ('ok', 'checks', 'error_lines')})
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+    checks, errors = report['checks'], report['error_lines']
+    if len(checks) <= MAX_ITEMS and len(errors) <= MAX_ITEMS and size(report) <= MAX_OUTPUT_BYTES:
+        return report
+    failed = sum(not c['passed'] for c in checks)
+    summary = dict(total_checks=len(checks), passed_checks=len(checks)-failed, failed_checks=failed,
+                   failed_tests=sum(not c['passed'] and c.get('name') != 'ue_peer_coverage' for c in checks),
+                   total_error_lines=len(errors), omitted_checks=len(checks), omitted_passed=len(checks)-failed,
+                   omitted_failed=failed, omitted_error_lines=len(errors), details_complete=False)
+    # Group counts preserve the kinds of failures even if not all targets fit.
+    groups = {}
+    for check in checks:
+        name = check.get('name', 'unnamed')
+        if not isinstance(name, str):
+            name = 'unnamed'
+        if name not in groups and len(groups) >= MAX_ITEMS:
+            summary['group_details_omitted'] = True
+            continue
+        counts = groups.setdefault(name, dict(passed=0, failed=0))
+        counts['passed' if check['passed'] else 'failed'] += 1
+    summary['by_check'] = groups
+    result = dict(ok=report['ok'], checks=[], error_lines=[], report_summary=summary)
+    if size(result) > MAX_OUTPUT_BYTES:
+        del summary['by_check']
+        summary['group_details_omitted'] = True
+    ordered = sorted(checks, key=lambda c: (c['passed'], c.get('name') != 'ue_peer_coverage',
+                                           c.get('name') not in ('ping', 'isolated', 'ue_peer_ping')))
+    for check in ordered:
+        if len(result['checks']) >= MAX_ITEMS:
+            break
+        result['checks'].append(check)
+        if size(result) > MAX_OUTPUT_BYTES:
+            result['checks'].pop()
+            continue
+        summary['omitted_checks'] -= 1
+        summary['omitted_passed' if check['passed'] else 'omitted_failed'] -= 1
+    for line in errors:
+        if len(result['error_lines']) >= MAX_ITEMS:
+            break
+        result['error_lines'].append(line)
+        if size(result) > MAX_OUTPUT_BYTES:
+            result['error_lines'].pop()
+            continue
+        summary['omitted_error_lines'] -= 1
+    return result
+
+
 def _normalise(tool, output) -> DiagnosticTestResult:
     if tool == 'deployment_result':
         return DiagnosticTestResult(status='not_run', detail='Previous deployment observation; not a fresh probe')
@@ -64,7 +120,14 @@ def _normalise(tool, output) -> DiagnosticTestResult:
     if isinstance(output, dict) and isinstance(output.get('checks'), list):
         checks = output['checks']
         targets = sorted({c['target'] for c in checks if isinstance(c, dict) and isinstance(c.get('target'), str) and c['target'].strip()})
-        if not checks:
+        summary = output.get('report_summary', {})
+        if summary.get('failed_tests', 0):
+            status, detail = 'fail', 'Measured failures retained or counted in the report summary'
+        elif summary.get('total_error_lines', 0):
+            status, detail = 'unavailable', 'Some observations could not be collected; see report summary'
+        elif summary.get('failed_checks', 0):
+            status, detail = 'partial', 'Requested sample coverage was not completed'
+        elif not checks:
             status, detail = 'unavailable', 'No checks were returned'
         elif any(c.get('passed') is False and c.get('name') != 'ue_peer_coverage' for c in checks):
             status, detail = 'fail', 'One or more measured checks failed'
@@ -72,9 +135,6 @@ def _normalise(tool, output) -> DiagnosticTestResult:
             status, detail = 'unavailable', 'Some observations could not be collected'
         elif any(c.get('passed') is False for c in checks):
             status, detail = 'partial', 'Requested coverage was not completed'
-        elif tool == 'ue_connectivity' and all(c.get('name') == 'ue_peer_coverage' and
-                                              str(c.get('detail', '')).startswith('not applicable:') for c in checks):
-            status, detail = 'not_applicable', 'No UE peers to probe in these DNNs'
         elif output.get('ok') is not True:
             status, detail = 'unavailable', 'Report did not establish a successful observation'
         else:
@@ -106,11 +166,10 @@ class EvidenceCollector:
     def remaining_calls(self) -> int:
         return MAX_CALLS - self._calls
 
-    def _record(self, tool, output, role=None, source=None, result=None):
+    def _record(self, tool, output, role=None, source=None, *, result=None):
         output = _bounded(output)
         item = DiagnosisEvidence(id=f'e{len(self._evidence) + 1}', tool=tool,
-                                 vm_role=role, source=source, output=output, result=(result if result is not None and not (isinstance(output, dict) and 'error' in output)
-                                                       else _normalise(tool, output)))
+                                 vm_role=role, source=source, output=output, result=result if result is not None else _normalise(tool, output))
         self._evidence.append(item)
         return item.model_copy(deep=True)
 
@@ -141,9 +200,9 @@ class EvidenceCollector:
                         report = {'error': 'invalid_tool_output'}
                     elif report['ok'] and (report['error_lines'] or any(not c['passed'] for c in report['checks'])):
                         report = {'error': 'invalid_tool_output'}
-                    elif len(report['checks']) > MAX_ITEMS or len(report['error_lines']) > MAX_ITEMS:
-                        report = {'error': 'output_limit_exceeded'}
-                except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
+                    else:
+                        report = _compact_checks(report)
+                except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError, RecursionError):
                     report = {'error': 'checks_unavailable'}
             out.append(self._record('get_checks', report, vm['role']))
         return out
@@ -174,47 +233,6 @@ class EvidenceCollector:
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 result = {'error': 'logs_unavailable'}
         return self._record('read_logs', result, vm['role'] if vm else role, query.source)
-
-
-    def ue_connectivity(self) -> DiagnosisEvidence:
-        """Real runtime probes selected by the installed checker, never by model IPs."""
-        self._consume()
-        vm = next((v for v in self._vms if v['role'] in ('all', 'ue')), None)
-        if vm is None or vm['ip'] is None:
-            result = {'error': 'vm_address_unavailable'}
-        else:
-            try:
-                result = agent_tools.get_ue_connectivity([dict(vm)])
-                if (not isinstance(result, dict) or type(result.get('ok')) is not bool
-                        or not isinstance(result.get('checks'), list) or not result['checks']
-                        or not isinstance(result.get('error_lines'), list)
-                        or any(not isinstance(c, dict) or type(c.get('passed')) is not bool for c in result['checks'])
-                        or (result['ok'] and (result['error_lines'] or any(not c['passed'] for c in result['checks'])))):
-                    result = {'error': 'invalid_or_unavailable_peer_report'}
-            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
-                result = {'error': 'ue_connectivity_unavailable'}
-        return self._record('ue_connectivity', result, vm['role'] if vm else 'ue')
-
-
-    def ping(self, query) -> DiagnosisEvidence:
-        from .ping import PingQuery, authorized_pairs, validate_report
-        query = PingQuery.model_validate(query.model_dump(), strict=True)
-        authorized_pairs(self._request, query)  # Reject foreign targets before any remote attempt.
-        self._consume()
-        vm = next((v for v in self._vms if v['role'] in ('all', 'ue')), None)
-        normalized = None
-        if vm is None or vm['ip'] is None:
-            output = {'error': 'vm_address_unavailable'}
-        else:
-            try:
-                output = _bounded(agent_tools.run_ue_ping([dict(vm)], **query.model_dump()))
-                if isinstance(output, dict) and 'error' in output:
-                    output = {'error': 'ping_unavailable'}
-                else:
-                    output, normalized = validate_report(self._request, query, output)
-            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
-                output = {'error': 'invalid_or_unavailable_ping_report'}
-        return self._record('ping', output, vm['role'] if vm else 'ue', result=normalized)
 
 
     def iperf(self, query) -> DiagnosisEvidence:
