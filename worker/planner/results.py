@@ -76,6 +76,10 @@ PlannerResult = Annotated[
     PlanProposal | ClarificationRequest | PlanningBlocked, Field(discriminator='status')
 ]
 RESULT_ADAPTER = TypeAdapter(PlannerResult)
+# Server-side constrained decoding for corrections: syntactically valid JSON that follows the schema
+# (no missing braces, no extra keys). Pydantic still validates every rule the grammar cannot express.
+RESULT_RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {
+    "name": "planner_result", "schema": RESULT_ADAPTER.json_schema(), "strict": True}}
 
 
 class ResultFormatError(ValueError):
