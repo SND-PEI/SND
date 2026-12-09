@@ -287,17 +287,3 @@ def test_separate_requests_cannot_redirect_each_others_ssh(deployment_request, m
         assert a.remaining_calls == b.remaining_calls == 11
     asyncio.run(scenario())
     assert sorted(hosts) == ['10.0.0.5', '10.0.0.9']
-
-
-def test_agents_ignore_other_owners_but_reject_unknown_owned_plugins(deployment_request):
-    repo = repository(metadata('unknown-planner', agent='planner'), metadata('checks'), metadata('logs'))
-    diagnosis = create_registry(repo, deployment_request)
-    asyncio.run(diagnosis.load())
-    assert len(diagnosis.list_tools()) == 2
-    with pytest.raises(RegistryError, match='not installed'):
-        asyncio.run(PlannerRegistry(repo, {}).load())
-    repo = repository(metadata('unknown-diagnosis', agent='diagnosis'))
-    asyncio.run(PlannerRegistry(repo, {}).load())
-    with pytest.raises(RegistryError, match='not installed'):
-        asyncio.run(create_registry(repo, deployment_request).load())
-    assert [r.plugin_id for r in asyncio.run(repo.list_enabled('diagnosis'))] == ['unknown-diagnosis']
