@@ -19,7 +19,7 @@ class DiagnosisPluginRegistry(PluginRegistry):
         super().__init__(repository, {
             'checks': lambda metadata: ChecksPlugin(metadata, self._collector),
             'logs': lambda metadata: LogsPlugin(metadata, self._collector),
-        }, allowed_effects=effects)
+        }, agent='diagnosis', allowed_effects=effects)
 
     @property
     def evidence(self) -> list[DiagnosisEvidence]:

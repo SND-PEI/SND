@@ -11,7 +11,7 @@ class PluginRepository(Protocol):
         ...
 
     async def list_enabled(
-        self
+        self, agent: str | None = None
     ) -> list[PluginMetadata]:
         ...
 

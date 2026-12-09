@@ -15,6 +15,8 @@ class Plugin(Base):
         primary_key=True,
     )
 
+    agent: Mapped[str] = mapped_column(String, nullable=False, default="planner", server_default="planner")
+
     name: Mapped[str] = mapped_column(
         String,
         nullable=False,
