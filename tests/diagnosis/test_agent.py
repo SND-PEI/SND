@@ -290,7 +290,9 @@ def test_prompt_and_schema_are_strictly_informative(diagnosis_request):
 
 
 def test_healthy_initial_checks_skip_provider(diagnosis_request, monkeypatch):
-    diagnosis_request.include_peer_checks = False
+    data = diagnosis_request.model_dump(mode="json")
+    data.pop("include_peer_checks", None)
+    diagnosis_request = DiagnosisRequest.model_validate(data)
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(ok=True,
                         checks=[dict(name='registration', passed=True)], error_lines=[]))
     client = FakeClient()
