@@ -113,7 +113,6 @@ budget/time limits preserve evidence with safe explanations. Caller cancellation
 propagates; an in-flight read-only SSH thread may finish under the per-VM SSH
 timeout. It cannot change a returned snapshot. No automatic repair runs.
 
-The [current plan](diagnosis-plan.md) adds registry, ping/iperf plugins and agent
 integration before real one/three-VM acceptance, persistence, jobs/API and UI.
 Automated mocks are confined to tests; they validate code paths but do not
 replace live acceptance. Diagnosis API endpoints remain 501. No database or
