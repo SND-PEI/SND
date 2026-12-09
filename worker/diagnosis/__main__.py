@@ -17,13 +17,7 @@ from worker.planner.client import PlannerError, SkynetClient, SkynetSettings
 from .agent import DiagnosisAgent
 from .session import DiagnosisSession
 from .plugins import InMemoryPluginRepository, RegistryError
-from .ping import PingQuery
 from .iperf import IperfQuery
-
-
-class PingTest(ContractModel):
-    tool: Literal['ping__run']
-    arguments: PingQuery = Field(default_factory=PingQuery)
 
 
 class IperfTest(ContractModel):
@@ -31,7 +25,7 @@ class IperfTest(ContractModel):
     arguments: IperfQuery
 
 
-TESTS = TypeAdapter(Annotated[list[PingTest | IperfTest], Field(max_length=8)])
+TESTS = TypeAdapter(Annotated[list[IperfTest], Field(max_length=8)])
 PLUGINS = TypeAdapter(Annotated[list[PluginMetadata], Field(max_length=16)])
 
 
@@ -67,10 +61,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='SND Diagnosis: real VM/UE health probes and Skynet analysis')
     parser.add_argument('--request', type=Path, required=True, help='Trusted operator-owned DiagnosisRequest JSON')
     parser.add_argument('--checks-only', action='store_true', help='Run real SSH probes without contacting the model')
-    parser.add_argument("--ue-peers", action="store_true", help="Include initial live UE-to-UE ICMP probes")
     parser.add_argument('--plugins', type=Path, help='Trusted operator plugin metadata JSON; local defaults if omitted')
-    parser.add_argument('--no-active-probes', action='store_true', help='Expose logs only; no checks, ping or iperf traffic')
-    parser.add_argument('--tests', type=Path, help='Explicit ping/iperf test JSON list; requires --checks-only')
+    parser.add_argument('--no-active-probes', action='store_true', help='Disable optional iperf probes; existing checks remain available')
+    parser.add_argument('--tests', type=Path, help='Explicit TCP/UDP iperf test JSON list; requires --checks-only')
     args = parser.parse_args(argv)
     if args.tests and not args.checks_only:
         parser.error('--tests requires --checks-only')
@@ -79,8 +72,6 @@ def main(argv=None):
         if args.request.stat().st_size > 1_048_576:
             raise ValueError('request too large')
         request = DiagnosisRequest.model_validate_json(args.request.read_text(encoding='utf-8'))
-        if args.ue_peers:
-            request.include_peer_checks = True
         repository = (InMemoryPluginRepository(PLUGINS.validate_json(_read_config(args.plugins), strict=True))
                       if args.plugins else None)
         tests = TESTS.validate_json(_read_config(args.tests), strict=True) if args.tests else []

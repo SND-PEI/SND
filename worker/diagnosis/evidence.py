@@ -5,16 +5,17 @@ import re
 import subprocess
 from typing import Annotated
 
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, field_validator
 
 from shared.models.diagnosis import DiagnosisEvidence, DiagnosisRequest, DiagnosticTestResult, Text
 from shared.models.network_spec import ContractModel
 from worker.deployment import agent_tools
+from infrastructure.ansible.roles.check.files.snd_logs import NFS, validate_since
 
 MAX_CALLS = 12
 MAX_OUTPUT_BYTES = 16_384
 MAX_ITEMS = 100
-CORE_SOURCES = frozenset(('nrf', 'scp', 'ausf', 'udm', 'udr', 'pcf', 'nssf', 'bsf', 'amf', 'smf', 'upf'))
+CORE_SOURCES = frozenset(NFS)
 SECRET_KEY = re.compile(r'password|passwd|secret|token|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
 SECRET_VALUE = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\"']?\s*[:=]\s*"
@@ -23,8 +24,33 @@ BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\x27]+')
 PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----', re.S)
 
 
+def _compact_logs(lines):
+    """Retain complete scrubbed log entries with explicit omission counts."""
+    lines = _scrub(lines)
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+    if size(lines) <= MAX_OUTPUT_BYTES:
+        return lines
+    result = dict(lines=[], truncated=True, total_lines=len(lines), omitted_lines=len(lines))
+    for line in lines:
+        result['lines'].append(line)
+        if size(result) > MAX_OUTPUT_BYTES:
+            result['lines'].pop()
+            continue
+        result['omitted_lines'] -= 1
+    return result
+
+
+
 class LogQuery(ContractModel):
     source: Text
+    since: str = "deploy"
+
+    @field_validator("since")
+    @classmethod
+    def valid_since(cls, value):
+        return validate_since(value)
+
     contains: Annotated[str, Field(max_length=200)] | None = None
     limit: Annotated[StrictInt, Field(ge=1, le=MAX_ITEMS)] = 50
 
@@ -115,8 +141,8 @@ def _normalise(tool, output) -> DiagnosticTestResult:
         return DiagnosticTestResult(status='not_run', detail='Previous deployment observation; not a fresh probe')
     if isinstance(output, dict) and 'error' in output:
         return DiagnosticTestResult(status='unavailable', detail='Tool observation unavailable')
-    if tool == 'read_logs' and isinstance(output, list):
-        return DiagnosticTestResult(status='pass', detail='Log read completed; an empty log is not proof of health')
+    if tool == 'read_logs' and (isinstance(output, list) or isinstance(output, dict) and 'lines' in output):
+        return DiagnosticTestResult(status='not_run', detail='Log observation collected; this is not a health test')
     if isinstance(output, dict) and isinstance(output.get('checks'), list):
         checks = output['checks']
         targets = sorted({c['target'] for c in checks if isinstance(c, dict) and isinstance(c.get('target'), str) and c['target'].strip()})
@@ -213,14 +239,14 @@ class EvidenceCollector:
         if query.source not in allowed:
             raise ValueError('log source is not part of this deployment')
         role = 'gnb' if query.source == 'gnb' else 'ue' if query.source.startswith('ue:') else 'core'
-        vm = next((v for v in self._vms if v['role'] in (role, 'all')), None)
+        vm = agent_tools._vm_for(self._vms, query.source)
         self._consume()
         if vm is None or vm['ip'] is None:
             result = {'error': 'vm_address_unavailable'}
         else:
             try:
                 result = agent_tools.read_logs([dict(vm)], query.source, contains=query.contains,
-                                               since='deploy', limit=query.limit)
+                                               since=query.since, limit=query.limit)
                 if isinstance(result, list):
                     if len(result) > query.limit:
                         result = {'error': 'output_limit_exceeded'}
@@ -232,6 +258,8 @@ class EvidenceCollector:
                     result = {'error': 'invalid_tool_output'}
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 result = {'error': 'logs_unavailable'}
+        if isinstance(result, list):
+            result = _compact_logs(result)
         return self._record('read_logs', result, vm['role'] if vm else role, query.source)
 
 
@@ -253,4 +281,6 @@ class EvidenceCollector:
                     output, normalized = validate_report(self._request, query, output)
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 output = {'error': 'invalid_or_unavailable_iperf_report'}
-        return self._record('iperf', output, vm['role'] if vm else 'ue', result=normalized)
+        return self._record('iperf', output, vm['role'] if vm else 'ue',
+                            source=json.dumps(query.model_dump(), sort_keys=True, separators=(',', ':')),
+                            result=normalized)

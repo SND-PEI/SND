@@ -134,8 +134,8 @@ class DiagnosisResult(ContractModel):
             raise ValueError("cause evidence references must be unique and exist")
         if self.outcome == "healthy" and self.health != "healthy":
             raise ValueError("healthy outcome requires healthy observed checks")
-        if self.health == "healthy" and self.outcome != "healthy":
-            raise ValueError("healthy observations require healthy outcome")
+        if self.health == "healthy" and self.outcome == "diagnosed":
+            raise ValueError("healthy observations cannot claim a diagnosed cause")
         if self.outcome in ("healthy", "inconclusive"):
             if self.cause is not None or refs:
                 raise ValueError("healthy/inconclusive results cannot claim a cause")

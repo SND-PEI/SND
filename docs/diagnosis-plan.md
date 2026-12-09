@@ -3,8 +3,8 @@
 ## Objetivo e limites do MVP
 
 O agente usa ferramentas para fazer um diagnóstico simples da rede/VMs e dizer
-ao utilizador o que foi observado e o que está mal. Checks, logs, ping e iperf3
-fazem parte deste MVP através de plugins. O agente escolhe as ferramentas
+ao utilizador o que foi observado e o que está mal. Checks e logs existentes e iperf3
+fazem parte deste MVP através do registry; ping é recolhido apenas nos checks. O agente escolhe as ferramentas
 adequadas e interpreta resultados reais, sem inventar medições.
 
 Não propõe correções, planos NetworkSpec alternativos, comandos de reparação
@@ -28,26 +28,25 @@ Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
 
 Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
 namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Já existem plugins Diagnosis de checks e logs no
-registry comum; o plugin de ping já mede pares UE–UE. O plugin iperf3 está implementado na etapa 6, com TCP/UDP limitados e execução SSH. A suite automatizada
+registry comum; o plugin dedicado de ping foi adiado no MVP e iperf3 está implementado na etapa 6. A suite automatizada
 usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
 laboratório continua pendente.
 
 ## Branches criadas e implementações por etapa
 
 Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
-e os plugins de checks/logs já estão implementados na etapa 4; o plugin de ping está implementado na etapa 5. A integração agente/CLI está implementada na etapa 7; a próxima etapa é validação real. Os PRs
+e os plugins de checks/logs já estão implementados na etapa 4; iperf está implementado na etapa 6 e a integração do agente está implementada na etapa 7; o plugin de ping foi adiado. Os PRs
 estavam abertos na última consulta remota.
 Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
 
 | Etapa | Branch / PR | Já implementado | Limite / trabalho seguinte |
 | --- | --- | --- | --- |
-| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; seleção explícita de probes UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
+| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; cobertura explícita da amostra UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
 | 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
-| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
+| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; ring UE–UE incluído nos checks normais, sem ferramenta redundante. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, com os plugins disponíveis de checks/logs/iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
-| 5 | `feature/diagnosis-ping-plugin` | `ping__run` com par dirigido ou amostra em anel; identidades autorizadas e IPs descobertos; métricas por par, cobertura validada e limpeza de processos. | Não expõe destinos externos/cross-DNN. iperf e descoberta pelo agente continuam nas etapas 6–7; aceitação real continua pendente. |
 | 6 | `feature/diagnosis-iperf-plugin` | `iperf__run` TCP/UDP com par dirigido, taxas/duração limitadas, sessões reais, métricas validadas, lock por VM e processos temporários com watchdog/limpeza. | Integração do agente na etapa 7 e validação em VMs na etapa 8. |
-| 7 | `feature/diagnosis-plugin-integration` | Agente/CLI descobrem e executam checks/logs/ping/iperf no registry; política de probes, schemas, orçamento e sessão por deployment; saúde determinística e testes explícitos sem modelo. | Aceitação com VMs/modelo reais na etapa 8. |
+| 7 | `feature/diagnosis-plugin-integration` | Agente/CLI usam DiagnosisSession e descoberta de checks/logs/iperf; health separado de outcome; rejeições não invalidam evidências. | Validação real em VMs/modelo continua pendente. |
 
 
 ## Próximas branches — ordem de implementação
@@ -67,31 +66,32 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   uma política de probes controlados sem permitir ferramentas de remediação.
 - Critério implementado e testado: descoberta/execução dos plugins autorizados,
   rejeição de ferramentas indisponíveis e parâmetros fora do deployment.
-  Logs são observação; checks já incluem ICMP e exigem autorização de probe ativo.
+  Logs e checks são observações na política corrigida do PR #93; iPerf exige autorização explícita de probe ativo.
   A ligação do agente ao registry continua deliberadamente na etapa 7.
 
-### 5. feature/diagnosis-ping-plugin — implementada
+### 5. feature/diagnosis-ping-plugin — revisão do MVP (#94)
 
-- Expor o ping UE–UE existente como plugin através do registry.
-- Descobrir alvos pelos UEs/sessões instanciados e executar no namespace correto.
-- Começar por UEs da mesma DNN; usar pares pedidos/autorizados ou amostragem em
-  anel, apresentando exatamente pares, direções e cobertura. Um UE não significa
-  um ping entre pares bem-sucedido: declarar não aplicável.
-- Reportar conectividade e, quando extraídos do ping, perda e RTT com unidades;
-  limitar quantidade de pares/pacotes, concorrência e tempo.
-- Não expor destinos externos nem comunicação entre DNNs/slices neste plugin.
-  Uma futura parametrização externa exige política explícita do deployment; o
-  destino legado do baseline não passa a ser argumento livre do modelo. Não alterar rotas/firewall para conseguir um resultado positivo.
-- Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
-  falha de tráfego, ausência de sessão e teste indisponível.
+- Adiar o plugin dedicado e retirar `ping__run`/`--ping-json`.
+- Recolher perda e RTT nos pings existentes de Internet/gateway e no anel
+  UE–UE do snd-check normal; o agente recebe-os por `get_checks`.
+- Manter conectividade como pass/fail, com perda/RTT médio no detail e cobertura relativa à amostra pré-selecionada.
+- Remover caminhos peer redundantes; get_checks é a única fonte de conectividade.
+- Agregar relatórios grandes com contagens e omissões explícitas, mantendo 16 KiB/100 itens.
+  Erros de execução não são perda medida nem prova de isolamento.
+- Não definir thresholds universais nem valores normais no RAG sem um caso
+  concreto que considere a topologia e as condições da rede.
+- Retomar probes dedicados quando QoS/hardware justificarem os pontos de
+  medição; o protótipo fica referenciado no PR #94.
+- Aceitação pendente: executar em clones S2/S3, incluindo falhas e timeouts.
 
 ### 6. feature/diagnosis-iperf-plugin — implementada
 
 - Implementado `iperf__run`: par dirigido explícito na mesma DNN, TCP/UDP,
-  duração 1–5 s, taxa alvo 1 kbit/s–10 Mbit/s, um stream. Cada chamada
+  duração, taxa por stream, streams e direção forward/reverse parametrizáveis.
+  Limites operacionais configuráveis para taxa agregada, tempo e volume; concorrência 1/VM. Cada chamada
   consome o orçamento comum. Porta efémera escolhida pelo executor, lock por
   VM, descoberta de sessões e validação de métricas no worker.
-- Provisionamento do binário no deployment UE; servidor temporário one-off,
+- Provisionamento do binário no `install.yml` do template UE; servidor temporário one-off,
   watchdogs, verificação do processo que escuta e limpeza dos grupos próprios.
 - Testes automatizados não substituem a aceitação real da etapa 8.
 
@@ -106,8 +106,10 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
   taxa configurável (incluindo teto/ritmo TCP suportado), streams, concorrência
   e volume de saída. Não gerar carga ilimitada por decisão do modelo.
 - Normalizar débito e unidades; retransmissões quando disponíveis; jitter e
-  perda para UDP. Ligação recusada, sessão ausente ou iperf não instalado são
-  resultados de disponibilidade/execução, não medições de débito zero.
+  perda para UDP. Erro de comunicação reconhecido com sessões ativas e servidor
+  próprio operacional é `fail`; pré-requisitos ausentes/erros de execução são
+  `unavailable`. Nenhum destes estados inventa métricas zero. `pass` significa
+  conclusão do teste, não adequação do desempenho.
 - Comparar com critérios explícitos quando existirem; caso contrário apresentar
   os valores sem inventar que são bons ou maus. Não confundir RTT do ping com
   jitter UDP ou débito do iperf.
@@ -116,18 +118,27 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 
 ### 7. feature/diagnosis-plugin-integration — implementada
 
-- Implementada a sessão comum de plugins no agente e CLI, sem lista fixa de
-  ferramentas no ciclo do modelo. Catálogo local ou repository fornecido pelo
-  chamador; a CLI aceita metadados e testes explícitos por ficheiros confiáveis.
-- A biblioteca exige autorização explícita de probes; a CLI conserva os checks
-  por omissão e permite `--no-active-probes`. Sem critérios de desempenho
-  configurados, o iperf devolve medições sem veredicto de qualidade.
-- A validação automatizada inclui cliente Skynet com transporte controlado,
-  registry e adaptadores SSH de produção. Aceitação real pertence à etapa 8.
+- Sessão por deployment e descoberta dinâmica de checks/logs/iperf; sem plugin ping duplicado.
+- Health preservado em falhas do modelo, separado do outcome; interpretações válidas mantidas.
+- Validação/preflight antes de registar testes pendentes, isolados pelos argumentos validados.
+- Testes automatizados e CLI implementados; aceitação real continua na etapa 8.
 
 - Ligar o agente e a CLI ao registry em vez da lista fixa de ferramentas.
+- Transportar o prompt original através do backend/worker, associado ao deployment
+  e revisão; não reconstruir requisitos a partir do bitrate de subscribers.
+- Fornecer NetworkSpec, configuração/contexto do deployment, recursos disponíveis,
+  resultados anteriores e acesso à Knowledge Base via RAG nas branches próprias.
+  O contrato de chamada deste PR é `IperfQuery`; as evidências devolvem parâmetros,
+  UEs/IPs, direção, métricas/unidades, estado e cobertura. Reutilizar estes contratos.
+- Planear testes adaptativos com esse contexto, sem perfis hardcoded por tipo de
+  rede. O plugin recolhe; o agente interpreta e decide se precisa de repetir.
+  Sem referências suficientes, apresentar medições e reconhecer que não pode
+  concluir se o desempenho é adequado. Não introduzir QoS ou thresholds fixos.
+- Manter o agregador de saúde da integração coerente com `fail`/`unavailable` e
+  cobertura por par/protocolo/direção, sem tratar `pass` como garantia de desempenho.
+  Ajustar o orçamento global do agente aos timeouts operacionais configurados.
 - Usar checks existentes do deployment como contexto e refrescá-los quando a
-  avaliação pedir observações atuais; consultar logs/ping/iperf conforme o
+  avaliação pedir observações atuais; consultar logs/iperf conforme o
   problema, disponibilidade dos plugins e política de custo/cobertura.
 - Expor parâmetros de ferramentas por schema, com budgets partilhados de
   chamadas/tempo/tráfego e contexto por execução; nunca shell livre.
@@ -136,9 +147,8 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Manter cálculos/critério de saúde no código. Um teste não realizado não passa
   por omissão; o modelo não pode declarar verificação de toda a rede a partir
   de uma amostra ou inventar desempenho.
-- Critério de código: descobre e executa os plugins disponíveis através do cliente
-  real do modelo, mantendo o contrato informativo. Verificação com Skynet/VMs
-  efetivamente acessíveis e avaliação da interpretação ficam na etapa 8.
+- Critério: escolhe e usa os plugins disponíveis com o modelo real, sem qualquer
+  campo, ferramenta ou texto que proponha uma correção.
 
 ### 8. feature/diagnosis-live-validation
 
@@ -194,3 +204,19 @@ para introduzir iperf deixam de fazer parte do plano: iperf entra nas etapas
 Concluir o MVP exige plugins reais, agente apenas informativo e aceitação em
 laboratório. Testes automatizados com mocks continuam necessários para validar
 falhas de forma reproduzível; não substituem nem simulam a execução de produção.
+
+## Revisão PR #95 — aceitação pendente
+
+Mantém-se iPerf3 no MVP por decisão de âmbito, para observar comunicação sob
+carga na infraestrutura virtualizada. A rádio é simulada; métricas não representam
+uma rede móvel física e os subscribers não garantem velocidade. Não testar QoS.
+Os limites operacionais e as semânticas de estado estão no README do plugin.
+A instalação saiu da check role para o template, eliminando a dependência dos
+mirrors Ubuntu durante deployments por causa deste diagnóstico opcional.
+
+Antes de merge: tráfego real em clones **S2 e S3**, TCP/UDP, cargas/durações/
+streams diferentes e ambas as direções. Confirmar sessões ativas com falha de
+comunicação, ferramentas/sessões ausentes, concorrência, timeouts, cancelamentos,
+`ss` ownership e limpeza em sucesso/erro. Guardar versões/relatórios e estado de
+processos/sockets antes/depois. Mocks não fecham esta validação. Nesta sessão,
+Proxmox não estava configurado e o host do inventário local deu timeout SSH.

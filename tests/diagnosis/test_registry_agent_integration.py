@@ -29,17 +29,6 @@ def request_data():
         spec=spec,failure=dict(status='not_working',vms=[dict(role='all',vmid=130,ip='10.0.0.5')]))
 
 
-def ping_report(*,failed=False,partial=False):
-    probes=[]
-    for src,dst,ip1,ip2 in [(A,B,'192.168.100.21','192.168.100.42'),(B,A,'192.168.100.42','192.168.100.21')]:
-        probes.append(dict(dnn='internet',source_imsi=src,destination_imsi=dst,source_ip=ip1,destination_ip=ip2,
-            status='fail' if failed else 'pass',detail='measured',measurements=[
-                dict(name='transmitted',value=3,unit='count'),dict(name='received',value=0 if failed else 3,unit='count'),
-                dict(name='loss',value=100 if failed else 0,unit='percent')]))
-    return dict(schema_version='1.0',groups=[dict(dnn='internet',coverage=dict(strategy='ring',requested=2,
-        executed=1 if partial else 2))],probes=probes[:1] if partial else probes)
-
-
 def iperf_report(protocol='tcp'):
     metrics=[dict(name='sent_bitrate',value=1000000,unit='bps'),dict(name='received_bitrate',value=800000,unit='bps')]
     if protocol=='udp':
@@ -65,41 +54,39 @@ class Client:
 
 
 def repo(*names):
-    return InMemoryPluginRepository([PluginMetadata(plugin_id=n,name=n,description=n,version='1.0.0',enabled=True) for n in names])
+    return InMemoryPluginRepository([PluginMetadata(plugin_id=n,agent='diagnosis',name=n,description=n,version='1.0.0',enabled=True) for n in names])
 
 
 @pytest.fixture
 def transport(monkeypatch):
     commands=[]
-    def ssh(host,command):
+    def ssh(host,command,**kwargs):
         commands.append((host,command))
-        if '--ping-json' in command:return 0,json.dumps(ping_report(failed=True))
         if '--iperf-json' in command:return 0,json.dumps(iperf_report('udp' if '--protocol udp' in command else 'tcp'))
         if 'snd-logs' in command:return 0,json.dumps([dict(source='amf',time='now',line='PDU session observed')])
-        return 0,json.dumps(dict(ok=True,checks=[dict(name='pdu_session',passed=True)],error_lines=[]))
+        return 0,json.dumps(dict(ok=True,checks=[dict(name='pdu_session',passed=True),dict(name='ue_peer_coverage',target='internet',passed=True)],error_lines=[]))
     monkeypatch.setattr(agent_tools,'_ssh',ssh)
     return commands
 
 
-def test_skynet_discovers_and_executes_ping_iperf_and_logs(request_data,transport):
-    answers=[call('ping__run'),call('iperf__run',PAIR,id='c2'),call('logs__read_logs',dict(source='amf'),id='c3'),
-             final('diagnosed',cause='Sem respostas ICMP no par testado',cause_evidence_ids=['e3'])]
+def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport):
+    answers=[call('iperf__run',PAIR),call('logs__read_logs',dict(source='amf'),id='c2'), final('healthy')]
     payloads=[]
     def handler(request):
         payload=json.loads(request.content);payloads.append(payload)
-        assert {t['function']['name'] for t in payload['tools']}=={'checks__get_checks','logs__read_logs','ping__run','iperf__run'}
+        assert {t['function']['name'] for t in payload['tools']}=={'checks__get_checks','logs__read_logs','iperf__run'}
         if len(payloads)>1:
             evidence=json.loads(payload['messages'][-1]['content'])
-            assert evidence['observed_health']=='unhealthy'
+            assert evidence['observed_health']=='healthy'
             assert 'no performance acceptance thresholds' in evidence['scope']
         answer=answers.pop(0)
         return httpx.Response(200,json=dict(choices=[dict(finish_reason='tool_calls' if answer.tool_calls else 'stop',
             message=answer.model_dump(exclude_none=True))]))
     client=SkynetClient(SkynetSettings(api_key='test'),transport=httpx.MockTransport(handler))
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
-    assert result.health=='unhealthy' and result.cause_evidence_ids==['e3']
-    assert [e.tool for e in result.evidence]==['deployment_result','get_checks','ping','iperf','read_logs']
-    assert len(transport)==4 and all(host=='10.0.0.5' for host,_ in transport)
+    assert result.health=='healthy' and result.summary=='Observações recolhidas'
+    assert [e.tool for e in result.evidence]==['deployment_result','get_checks','iperf','read_logs']
+    assert len(transport)==3 and all(host=='10.0.0.5' for host,_ in transport)
     assert 'proposal' not in result.model_dump()
 
 
@@ -116,24 +103,24 @@ def test_disabled_tool_cannot_be_called_or_bypassed(request_data,transport,plugi
 def test_active_probes_default_off_for_programmatic_agent(request_data,transport):
     client=Client(call('iperf__run',PAIR),final())
     result=asyncio.run(DiagnosisAgent(client).run(request_data))
-    assert transport==[] and result.health=='unknown'
-    assert {t['function']['name'] for t in client.sent[0][1]}=={'logs__read_logs'}
-    assert json.loads(client.sent[0][0][1]['content'])['unavailable_initial_tools']==['checks__get_checks']
+    assert len(transport)==1 and result.health=='healthy'
+    assert {t['function']['name'] for t in client.sent[0][1]}=={'checks__get_checks','logs__read_logs'}
+    assert json.loads(client.sent[0][0][1]['content'])['unavailable_initial_tools']==[]
 
 
-def test_missing_requested_peer_plugin_is_unknown(request_data,transport):
-    request_data.include_peer_checks=True
-    result=asyncio.run(DiagnosisAgent(Client(final()),repository=repo('checks'),allow_active_probes=True).run(request_data))
-    assert result.health=='unknown' and result.outcome=='inconclusive' and len(transport)==1
+def test_existing_peer_checks_are_used_without_a_ping_plugin(request_data,transport):
+    result=asyncio.run(DiagnosisAgent(Client(final()),repository=repo('checks')).run(request_data))
+    assert result.health=='healthy' and len(transport)==1
+    assert '--ping-json' not in transport[0][1]
 
 
-@pytest.mark.parametrize('raw',[ping_report(partial=True),{'error':'missing binary'}])
-def test_selected_incomplete_or_unavailable_probe_blocks_healthy(request_data,transport,monkeypatch,raw):
-    monkeypatch.setattr(agent_tools,'run_ue_ping',lambda *a,**k:raw)
-    client=Client(call('ping__run'),final())
+@pytest.mark.parametrize('raw',[{'error':'missing binary'}, iperf_report()|dict(status='unavailable',measurements=[])])
+def test_selected_unavailable_probe_blocks_healthy(request_data,transport,monkeypatch,raw):
+    monkeypatch.setattr(agent_tools,'run_ue_iperf',lambda *a,**k:raw)
+    client=Client(call('iperf__run',PAIR),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='unknown'
-    assert result.evidence[-1].result.status in ('partial','unavailable')
+    assert result.evidence[-1].result.status=='unavailable'
 
 
 @pytest.mark.parametrize('protocol',['tcp','udp'])
@@ -141,7 +128,7 @@ def test_iperf_metrics_not_a_performance_verdict(request_data,transport,protocol
     client=Client(call('iperf__run',PAIR|dict(protocol=protocol)),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='healthy'
-    assert 'não têm critérios de aceitação' in result.summary
+    assert result.summary=='Observações recolhidas'
     assert result.evidence[-1].result.measurements[1].value==800000
     assert 'NOT that network performance is good' in client.sent[0][0][0]['content']
 
@@ -167,8 +154,9 @@ def test_timeout_during_probe_cannot_return_healthy(request_data,transport,monke
     assert len(result.evidence)==2
 
 
-def test_no_model_cli_runs_explicit_iperf_via_same_registry(request_data,transport):
-    result=asyncio.run(cli.execute(request_data,checks_only=True,tests=[dict(tool='iperf__run',arguments=PAIR)]))
+@pytest.mark.parametrize('protocol', ['tcp', 'udp'])
+def test_no_model_cli_runs_explicit_iperf_via_same_registry(request_data,transport,protocol):
+    result=asyncio.run(cli.execute(request_data,checks_only=True,tests=[dict(tool='iperf__run',arguments=PAIR|dict(protocol=protocol))]))
     assert [e['tool'] for e in result['evidence']]==['deployment_result','get_checks','iperf']
     assert len(transport)==2 and '--iperf-json' in transport[-1][1]
 
@@ -178,7 +166,7 @@ def test_cli_operator_metadata_and_test_files(tmp_path,request_data,transport,ca
     plugins=tmp_path/'plugins.json';plugins.write_text(json.dumps([dict(plugin_id='checks',name='checks',description='checks',version='1.0.0',enabled=True)]))
     assert cli.main(['--request',str(request),'--checks-only','--plugins',str(plugins),'--no-active-probes'])==0
     data=json.loads(capsys.readouterr().out)
-    assert data['health']=='unknown' and transport==[]
+    assert data['health']=='healthy' and len(transport)==1
     tests=tmp_path/'tests.json';tests.write_text(json.dumps([dict(tool='iperf__run',arguments=PAIR)]))
     assert cli.main(['--request',str(request),'--checks-only','--tests',str(tests)])==0
     data=json.loads(capsys.readouterr().out)
@@ -198,7 +186,7 @@ def test_unavailable_evidence_cannot_support_a_cause(request_data,transport,monk
     assert result.outcome=='inconclusive' and result.cause is None
 
 
-def test_healthy_baseline_does_not_hide_unexecuted_budgeted_probe(request_data,transport):
+def test_unexecuted_budget_rejection_preserves_healthy_baseline(request_data,transport):
     # Use successful measurements, so only the unexecuted last call prevents healthy.
     async def scenario():
         session=DiagnosisSession(request_data,allow_active_probes=True)
@@ -207,7 +195,7 @@ def test_healthy_baseline_does_not_hide_unexecuted_budgeted_probe(request_data,t
             await session.execute('iperf__run',PAIR)
         from worker.diagnosis.plugins import RegistryError
         with pytest.raises(RegistryError):await session.execute('iperf__run',PAIR)
-        assert session.health=='unknown'
+        assert session.health=='healthy' and not session.pending_probes
     asyncio.run(scenario())
 
 
@@ -216,7 +204,7 @@ def test_provider_error_after_passed_baseline_is_inconclusive(request_data,trans
     class Unavailable:
         async def complete(self,*args):raise PlannerError('private provider details')
     result=asyncio.run(DiagnosisAgent(Unavailable(),allow_active_probes=True).run(request_data))
-    assert result.health=='unknown' and result.outcome=='inconclusive'
+    assert result.health=='healthy' and result.outcome=='inconclusive'
     assert 'private provider' not in result.model_dump_json()
 
 

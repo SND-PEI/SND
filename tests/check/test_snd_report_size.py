@@ -116,7 +116,7 @@ def test_large_report_reaches_model_once_without_duplicate_ring(monkeypatch):
     monkeypatch.setattr(agent_tools, 'get_checks', checks)
     class Model:
         async def complete(self, messages, tools):
-            assert {t['function']['name'] for t in tools} == {'get_checks', 'read_logs'}
+            assert {t['function']['name'] for t in tools} == {'checks__get_checks', 'logs__read_logs'}
             context = json.loads(messages[1]['content'])
             assert context['observed_health'] == 'healthy'
             evidence = context['evidence'][1]['output']
