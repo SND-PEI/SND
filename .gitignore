@@ -15,3 +15,6 @@ worker/rag/.rag-*.tmp
 
 # Respostas inválidas do Planner: diagnóstico local opt-in.
 .planner-debug/
+
+# Local Diagnosis planning context
+/docs/diagnosis-plan.md
