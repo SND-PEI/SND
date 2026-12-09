@@ -1,3 +1,9 @@
+- name: Install shared iPerf operational budget validation
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../shared/iperf_limits.py"
+    dest: /usr/local/bin/snd_iperf_limits.py
+    mode: "0644"
+
 # After the network is up: is it working? snd-check compares it with expected.json.
 
 - name: Install snd-check

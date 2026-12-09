@@ -411,11 +411,212 @@ def check_peers(expected: dict, max_probes: int = 64) -> list[dict]:
     return results
 
 
+def iperf_measurements(raw: dict, protocol: str, direction: str = 'forward') -> list[dict]:
+    """Use receiver-side UDP loss/jitter; never turn execution errors into zero throughput."""
+    if not isinstance(raw, dict) or raw.get('error'):
+        raise ValueError('iperf execution error')
+    end = raw['end']
+    if raw['start']['test_start']['protocol'] != protocol.upper():
+        raise ValueError('wrong iperf protocol')
+    if protocol == 'udp' and 'sum_received' not in end:
+        local = end['sum']
+        remote = raw['server_output_json']['end']['sum']
+        sender, receiver = (local, remote) if direction == 'forward' else (remote, local)
+        if not isinstance(sender, dict) or not isinstance(receiver, dict) or sender.get('sender') is not True or receiver.get('sender') is not False:
+            raise ValueError('UDP receiver statistics unavailable')
+    else:
+        sender, receiver = end['sum_sent'], end['sum_received']
+    if any(not isinstance(total, dict) or type(total.get('seconds')) not in (int, float) or not math.isfinite(total['seconds'])
+           or total['seconds'] <= 0 for total in (sender, receiver)):
+        raise ValueError('missing measurement duration')
+    values = [('sent_bitrate', sender['bits_per_second'], 'bps'),
+              ('received_bitrate', receiver['bits_per_second'], 'bps')]
+    if protocol == 'tcp':
+        if 'retransmits' in sender:
+            values.append(('retransmits', sender['retransmits'], 'count'))
+    else:
+        values.extend((name, receiver[key], unit) for name, key, unit in (
+            ('jitter', 'jitter_ms', 'ms'), ('lost_packets', 'lost_packets', 'count'),
+            ('packets', 'packets', 'count'), ('loss', 'lost_percent', 'percent')))
+    if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0 for _, value, _ in values):
+        raise ValueError('invalid iperf measurement')
+    metrics = {name: value for name, value, _ in values}
+    if any(metrics[name] != int(metrics[name]) for name in ('retransmits', 'packets', 'lost_packets') if name in metrics):
+        raise ValueError('invalid integer counter')
+    if protocol == 'udp' and (metrics['packets'] <= 0 or metrics['lost_packets'] > metrics['packets']
+            or abs(metrics['loss'] - 100*metrics['lost_packets']/metrics['packets']) > .11):
+        raise ValueError('invalid UDP counters')
+    return [dict(name=name, value=value, unit=unit) for name, value, unit in values]
+
+
+def iperf_connection_error(error) -> bool:
+    """Recognize IECONNECT only, under LC_ALL=C (3.16 and legacy formats).
+
+    Source: esnet/iperf tag 3.16, src/iperf_error.c: IECONNECT and perr.
+    Other execution errors, even with the same errno suffix, are unavailable.
+    """
+    if not isinstance(error, str):
+        return False
+    message, separator, system_error = error.rpartition(': ')
+    return bool(separator) and (
+        message == 'unable to connect to server' or
+        message.startswith('unable to connect to server - ')
+    ) and system_error in (
+        'Connection timed out', 'Connection refused',
+        'No route to host', 'Network is unreachable')
+
+
+def iperf_ues(expected, *, dnn, source_imsi, destination_imsi, protocol='tcp', duration=3, bitrate=1000000, streams=1, direction='forward'):
+    """One owned, rate-limited session. A VM-wide lock prevents overlapping Diagnosis load."""
+    import fcntl
+    import secrets
+    import signal
+    import tempfile
+
+    if (protocol not in ('tcp', 'udp') or direction not in ('forward', 'reverse') or source_imsi == destination_imsi):
+        raise ValueError('invalid iperf selection or limits')
+    members = {ue['imsi']: item['subnet'] for ue in expected['ues'] for item in ue['dnns'] if item['name'] == dnn}
+    if source_imsi not in members or destination_imsi not in members:
+        raise ValueError('UE pair does not belong to DNN')
+    result = dict(schema_version='1.0', dnn=dnn, source_imsi=source_imsi, destination_imsi=destination_imsi,
+                  source_ip=None, destination_ip=None, protocol=protocol, duration=duration, bitrate=bitrate, streams=streams, direction=direction,
+                  status='unavailable', detail='iperf execution unavailable', measurements=[])
+    # Optional VM module; the repository fallback supports local checker execution.
+    # Neither import nor configuration is needed by ordinary deployment checks.
+    try:
+        try:
+            from snd_iperf_limits import limits, validate_load
+        except ModuleNotFoundError as error:
+            if error.name != 'snd_iperf_limits':
+                raise
+            from shared.iperf_limits import limits, validate_load
+        limits()
+    except (ImportError, OSError, ValueError, TypeError):
+        result['detail'] = 'iperf safety limits unavailable or invalid'
+        return result
+    validate_load(duration, bitrate, streams)
+    processes = []
+    lock = None
+    previous_handler = signal.getsignal(signal.SIGTERM)
+    def interrupted(signum, frame):
+        raise TimeoutError('iperf interrupted')
+    signal.signal(signal.SIGTERM, interrupted)
+    try:
+        lock = open('/run/snd-iperf.lock', 'a')
+        with tempfile.TemporaryFile(mode='w+') as client_output:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                result['detail'] = 'another diagnosis iperf session is running'
+                return result
+            sessions = []
+            for imsi in (source_imsi, destination_imsi):
+                ns = namespace_for(imsi, dnn)
+                address = tun_ip(ns) if ns else None
+                if not address or ipaddress.ip_address(address) not in ipaddress.ip_network(members[imsi]):
+                    result['detail'] = 'missing or invalid live PDU session'
+                    return result
+                sessions.append((ns, address))
+            (src_ns, src_ip), (dst_ns, dst_ip) = sessions
+            if src_ip == dst_ip:
+                result['detail'] = 'duplicate live PDU addresses'
+                return result
+            result.update(source_ip=src_ip, destination_ip=dst_ip)
+            for namespace in (src_ns, dst_ns):
+                code, _ = run('ip', 'netns', 'exec', namespace, 'iperf3', '--version')
+                if code != 0:
+                    result['detail'] = 'iperf3 unavailable in a selected namespace'
+                    return result
+            port = str(49152 + secrets.randbelow(16384))
+            # External watchdogs survive SSH loss and bound every process even if Python is killed.
+            server = subprocess.Popen(['timeout', '--kill-after=1', str(duration + 20), 'ip', 'netns', 'exec', dst_ns,
+                'iperf3', '-s', '-1', '-J', '-B', dst_ip, '-p', port],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, pass_fds=(lock.fileno(),), env={**os.environ, 'LC_ALL': 'C'})
+            processes.append(server)
+            deadline = time.monotonic() + 2
+            ready = False
+            while time.monotonic() < deadline:
+                if server.poll() is not None:
+                    break
+                code, listeners = run('ip', 'netns', 'exec', dst_ns, 'ss', '-H', '-ltnp', 'sport', '=', ':' + port)
+                # ss reports iperf's PID, a child of the watchdog. Confirm its process group is ours.
+                for pid in re.findall(r'pid=(\d+)', listeners):
+                    try:
+                        if code == 0 and os.getpgid(int(pid)) == server.pid:
+                            ready = True
+                    except ProcessLookupError:
+                        pass
+                if ready:
+                    break
+                time.sleep(.05)
+            if not ready:
+                result['detail'] = 'owned iperf server unavailable or port collision'
+                return result
+            command = ['timeout', '--kill-after=1', str(duration + 10), 'ip', 'netns', 'exec', src_ns, 'iperf3',
+                       '-c', dst_ip, '-B', src_ip, '-p', port, '-J', '--get-server-output', '-i', '0', '-t', str(duration),
+                       '-b', str(bitrate), '-P', str(streams), '--connect-timeout', '2000']
+            if direction == 'reverse':
+                command.append('-R')
+            if protocol == 'udp':
+                command.append('-u')
+            client = subprocess.Popen(command, stdout=client_output, stderr=subprocess.DEVNULL,
+                                      start_new_session=True, pass_fds=(lock.fileno(),), env={**os.environ, 'LC_ALL': 'C'})
+            processes.append(client)
+            client.wait(timeout=duration + 12)
+            client_output.seek(0, 2)
+            if client_output.tell() > 16384:
+                raise ValueError('iperf output limit exceeded')
+            client_output.seek(0)
+            raw = json.load(client_output)
+            if not isinstance(raw, dict):
+                raise ValueError('invalid iperf JSON object')
+            if client.returncode != 0 or raw.get('error'):
+                # Only a narrow transport error with a still-owned listener and
+                # unchanged live sessions is evidence of communication failure.
+                error = raw.get('error', '')
+                communication_error = client.returncode == 1 and iperf_connection_error(error)
+                code, listeners = run('ip', 'netns', 'exec', dst_ns, 'ss', '-H', '-ltnp', 'sport', '=', ':' + port)
+                owned = code == 0 and server.poll() is None and any(
+                    os.getpgid(int(pid)) == server.pid for pid in re.findall(r'pid=(\d+)', listeners))
+                live = all(namespace_for(imsi, dnn) == ns and tun_ip(ns) == address
+                           for imsi, (ns, address) in zip((source_imsi, destination_imsi), sessions))
+                result.update(status='fail' if communication_error and owned and live else 'unavailable',
+                              detail='communication failed between active PDU sessions' if communication_error and owned and live
+                              else 'iperf client execution did not produce valid evidence')
+                return result
+            result['measurements'] = iperf_measurements(raw, protocol, direction)
+            result.update(status='pass', detail='iperf measurement completed; no performance threshold configured')
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, TimeoutError):
+        result.update(status='unavailable', detail='iperf unavailable, interrupted or invalid measurement', measurements=[])
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        for process in reversed(processes):
+            # Each child has its own new process group; never signal unrelated iperf processes.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+        if lock is not None:
+            lock.close()
+        signal.signal(signal.SIGTERM, previous_handler)
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check the deployed 5G network.")
     parser.add_argument("--expected", default=EXPECTED)
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for the network")
     parser.add_argument("--roles", default=",".join(ROLES), help="parts on this VM, e.g. core or gnb,ue")
+    parser.add_argument('--iperf-json', action='store_true')
+    parser.add_argument('--protocol', choices=['tcp', 'udp'], default='tcp')
+    parser.add_argument('--duration', type=int, default=3)
+    parser.add_argument('--bitrate', type=int, default=1000000)
+    parser.add_argument('--streams', type=int, default=1)
+    parser.add_argument('--direction', choices=['forward', 'reverse'], default='forward')
+    parser.add_argument('--dnn')
+    parser.add_argument('--source-imsi')
+    parser.add_argument('--destination-imsi')
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -424,6 +625,13 @@ def main() -> int:
 
     with open(args.expected) as f:
         expected = json.load(f)
+
+    if args.iperf_json:
+        report = iperf_ues(expected, dnn=args.dnn, source_imsi=args.source_imsi,
+                           destination_imsi=args.destination_imsi, protocol=args.protocol,
+                           duration=args.duration, bitrate=args.bitrate, streams=args.streams, direction=args.direction)
+        print(json.dumps(report, allow_nan=False))
+        return 0
 
     checks = check(expected, args.timeout, args.roles.split(","))
     ok = all(c["passed"] for c in checks)

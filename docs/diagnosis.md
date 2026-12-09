@@ -233,3 +233,45 @@ queue/API/UI flags and dedicated validation probes, using get_checks instead.
 Old request JSON containing the removed flag is rejected, not silently ignored.
 No dependent branch is changed here. Generic plugins, iperf measurements and
 existing RAG code remain intact.
+
+### iperf3 plugin
+
+The MVP includes `iperf__run` for real TCP/UDP measurements between authorized
+same-DNN UEs. The caller selects bitrate per stream, duration, parallel streams,
+UE pair and forward/reverse direction. Operator configuration bounds aggregate
+bitrate, duration, streams and requested traffic volume; the VM lock permits one
+test at a time. Defaults and configuration are documented in the
+[plugin lifecycle and contract](../worker/diagnosis/plugins/README.md#bounded-iperf3-plugin).
+
+The template preparation playbook installs iperf3. Deployments do not install
+this optional tool or contact Ubuntu mirrors for it. Metrics include sent and
+received bitrate, TCP retransmissions, and UDP receiver jitter/loss. A completed
+valid test is `pass`, observed communication failure with operational tools and
+active sessions is `fail`, and missing prerequisites/execution errors are
+`unavailable`. Only pass has measurements; pass/fail count as executed coverage.
+The normalized evidence carries these states to the diagnostic report/health.
+
+Radio is simulated and subscriber bitrate is not guaranteed performance. These
+measurements describe the virtualized environment; no QoS tests or acceptance
+thresholds exist. The plugin collects; the agent interprets using explicit user
+requirements and deployment/knowledge context, acknowledging missing references.
+Agent registry discovery, original-prompt handoff and RAG belong to subsequent
+integration branches. The plugin is callable directly through the registry now.
+Real clone acceptance in S2 and S3 is required before merge and remains pending.
+
+
+PR #95 is rebased onto the current unmerged PR #94 head `a2aaaa1`, preserving
+its normal connectivity executor and evidence aggregation. UE-pair authorization
+is protocol-independent (`worker/diagnosis/authorization.py`); the removed ping
+plugin is not a dependency. iPerf3 IECONNECT errors use the recognized system
+error suffix after the legacy or extended connection prefix, matching upstream
+[3.16 iperf_error.c](https://github.com/esnet/iperf/blob/3.16/src/iperf_error.c).
+Other error categories/timeouts remain unavailable. Optional limits imports and
+configuration are isolated inside the iperf path and fail closed.
+
+Existing templates built without iperf3 must be rebuilt or replaced through the
+standard template preparation workflow before new clones can offer this plugin.
+Older-template deployments and their ordinary checks remain supported; a missing
+binary yields only an unavailable iperf test. No live template state was verified.
+See [template requirement](proxmox.md#optional-iperf3-template-requirement-pr-95)
+and [reproducible S2/S3 acceptance procedure](diagnosis-iperf-validation.md).
