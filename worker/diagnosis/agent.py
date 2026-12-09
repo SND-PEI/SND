@@ -84,7 +84,7 @@ Return JSON matching this schema, without Markdown or additional keys:
 
 
 def _tools(request: DiagnosisRequest) -> list[dict]:
-    return [
+    tools = [
         {'type': 'function', 'function': {
             'name': 'get_checks', 'description': 'Refresh checks on the deployment VMs; returns attributed evidence.',
             'parameters': {'type': 'object', 'properties': {}, 'additionalProperties': False}}},
@@ -92,9 +92,15 @@ def _tools(request: DiagnosisRequest) -> list[dict]:
             'name': 'ue_connectivity', 'description': 'Refresh live ICMP probes between UEs in each DNN.',
             'parameters': {'type': 'object', 'properties': {}, 'additionalProperties': False}}},
         {'type': 'function', 'function': {
-            'name': 'read_logs', 'description': 'Read component logs since deploy or a number of minutes. Valid sources: ' + ', '.join(sorted(CORE_SOURCES | {'gnb'} | {f'ue:{g.id}' for g in request.spec.ue_groups})),
+            'name': 'read_logs', 'description': 'Read current-invocation logs of a component in this deployment.',
             'parameters': LogQuery.model_json_schema()}},
     ]
+    for tool in tools:
+        if tool['function']['name'] == 'read_logs':
+            tool['function']['description'] = (
+                'Read logs since deploy or a number of minutes. Valid sources: '
+                + ', '.join(sorted(CORE_SOURCES | {'gnb'} | {f'ue:{g.id}' for g in request.spec.ue_groups})))
+    return tools
 
 
 def observed_health(request: DiagnosisRequest, evidence) -> str:
@@ -125,10 +131,6 @@ def observed_health(request: DiagnosisRequest, evidence) -> str:
     dnns = {d for group in request.spec.ue_groups for d in group.dnn_names}
     coverage = {c.get('target') for c in peer['checks'] if c.get('name') == 'ue_peer_coverage' and c.get('passed') is True}
     return 'healthy' if coverage == dnns else 'unknown'
-
-
-class _BudgetRefused(Exception):
-    pass
 
 
 class DiagnosisAgent:
@@ -231,13 +233,17 @@ class DiagnosisAgent:
                     # No free-form assistant content or raw arguments are replayed.
                     assistant_calls, responses = [], []
                     for call in calls:
+                        if calls_used >= self.max_tool_calls or deadline - asyncio.get_running_loop().time() <= min(30, self.timeout_seconds / 4):
+                            assistant_calls.append({'id': call.id, 'type': 'function', 'function': {
+                                'name': 'unavailable_tool', 'arguments': '{}'}})
+                            responses.append({'role': 'tool', 'tool_call_id': call.id, 'content': json.dumps({
+                                'error': 'tool_budget_exhausted',
+                                'instruction': 'No more tool calls. Return a final answer using existing evidence.'})})
+                            continue
+                        calls_used += 1
                         arguments = {}
                         name = call.function.name
                         try:
-                            if calls_used >= self.max_tool_calls or deadline - asyncio.get_running_loop().time() <= min(30, self.timeout_seconds / 4):
-                                output = {'error': 'tool_budget_exhausted', 'instruction': 'No more tool calls. Return a final answer using existing evidence.'}
-                                raise _BudgetRefused
-                            calls_used += 1
                             if name not in {'get_checks', 'read_logs', 'ue_connectivity'}:
                                 raise ValueError('unknown tool')
                             arguments = _json_object(call.function.arguments)
@@ -255,8 +261,6 @@ class DiagnosisAgent:
                         except (ValueError, ValidationError, RecursionError):
                             arguments = {}
                             output = {'error': 'invalid_tool_or_arguments'}
-                        except _BudgetRefused:
-                            pass
                         except RuntimeError as error:
                             if str(error) not in {'evidence call budget exhausted', 'insufficient evidence call budget for checks'}:
                                 raise

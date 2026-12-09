@@ -1,0 +1,172 @@
+# Plano Diagnosis — âmbito revisto em 7 de dezembro de 2026
+
+## Objetivo e limites do MVP
+
+O agente usa ferramentas para fazer um diagnóstico simples da rede/VMs e dizer
+ao utilizador o que foi observado e o que está mal. Checks, logs, ping e iperf3
+fazem parte deste MVP através de plugins. O agente escolhe as ferramentas
+adequadas e interpreta resultados reais, sem inventar medições.
+
+Não propõe correções, planos NetworkSpec alternativos, comandos de reparação
+ou ações de remediação. Não aplica alterações, reinicia serviços nem aprova
+propostas. A saída apresenta estado observado, checks/testes executados,
+problemas, evidências e incerteza sobre a causa. Resolver problemas fica fora
+deste plano, sem branches de aprovação ou execução de correções.
+
+Cada resultado distingue sucesso, falha, indisponibilidade, não aplicabilidade
+e não execução. Falha de uma ferramenta não prova falha da rede. Sem critérios
+de desempenho configurados, reportam-se medições sem inventar um limiar para
+classificar a rede como lenta. Saúde é relativa aos testes realizados e à sua
+cobertura, nunca uma garantia de todas as funcionalidades.
+
+## Base já existente
+
+O deployment já instala/executa snd-check por role e agrega os resultados:
+serviços Open5GS, subscritores MongoDB, ligação gNB–AMF, registo UE, sessão PDU,
+endereço no pool, slice, forwarding/NAT e pings reais para Internet/gateway.
+Não se limita a verificar IPs. O destino externo 8.8.8.8 é atualmente fixo.
+
+Nos três PRs Diagnosis já há contratos, recolha SSH/checks/logs, descoberta de
+namespaces/IPs, ping UE–UE em anel por DNN, agente Skynet e CLI real. Ainda não
+há plugins Diagnosis registados nem iperf3 implementado. A suite automatizada
+usa mocks; o caminho de produção usa SSH/modelo reais. A aceitação em
+laboratório continua pendente.
+
+## Branches criadas: âmbito já ajustado nos PRs
+
+Os estados abaixo descrevem os ajustes implementados nos três PRs. O registry
+e os plugins continuam por implementar nas próximas branches. Os PRs estavam
+abertos na última consulta remota.
+Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicável.
+
+| Etapa | Branch / PR | Já implementado | Limite / trabalho seguinte |
+| --- | --- | --- | --- |
+| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; seleção explícita de probes UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
+| 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
+| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
+
+
+## Próximas branches — ordem de implementação
+
+### 4. feature/diagnosis-plugin-registry
+
+- Reutilizar os contratos/descoberta do registry do Planner; extrair apenas a
+  parte comum necessária, preservando o comportamento do Planner.
+- Registar plugins Diagnosis de checks e logs com schemas e handlers locais.
+  Preparar registo independente de ping e iperf3, ativação por configuração e
+  metadados/versionamento; não carregar código arbitrário da base de dados.
+- Ligar cada execução ao contexto autorizado do deployment. O modelo escolhe
+  ferramentas e parâmetros limitados, não hosts, comandos SSH ou credenciais.
+- Tratar probes ativos explicitamente: o registry atual do Planner filtra
+  ferramentas read_only. iperf gera tráfego e inicia um processo temporário;
+  não o marcar como read_only apenas para contornar esse filtro. Acrescentar
+  uma política de probes controlados sem permitir ferramentas de remediação.
+- Critério: descoberta e execução dos plugins autorizados; rejeição de plugins
+  desativados, parâmetros inválidos e operações fora do deployment.
+
+### 5. feature/diagnosis-ping-plugin
+
+- Expor o ping UE–UE existente como plugin através do registry.
+- Descobrir alvos pelos UEs/sessões instanciados e executar no namespace correto.
+- Começar por UEs da mesma DNN; usar pares pedidos/autorizados ou amostragem em
+  anel, apresentando exatamente pares, direções e cobertura. Um UE não significa
+  um ping entre pares bem-sucedido: declarar não aplicável.
+- Reportar conectividade e, quando extraídos do ping, perda e RTT com unidades;
+  limitar quantidade de pares/pacotes, concorrência e tempo.
+- Parametrizar destinos externos apenas através da política do deployment.
+  Não assumir conectividade ou isolamento entre DNNs/slices sem expectativa
+  explícita. Não alterar rotas/firewall para conseguir um resultado positivo.
+- Critério: executa ICMP real, sem IPs de fixtures em produção, e distingue
+  falha de tráfego, ausência de sessão e teste indisponível.
+
+### 6. feature/diagnosis-iperf-plugin
+
+- Incluir iperf3 já no MVP. Provisionar o binário pelas receitas de infraestrutura,
+  sem autorizar o agente a instalar pacotes ou alterar serviços.
+- Selecionar cliente e servidor a partir de sessões reais e autorizadas; começar
+  com dois UEs na mesma DNN, cada processo no namespace respetivo.
+- Gerir servidor temporário, porta e sessão do teste, arrancar cliente, recolher
+  JSON e terminar apenas os processos pertencentes ao teste, incluindo em erro
+  ou timeout. Tratar colisões e testes simultâneos sem killall.
+- Começar com TCP; incluir UDP limitado para jitter/perda. Limitar duração,
+  taxa configurável (incluindo teto/ritmo TCP suportado), streams, concorrência
+  e volume de saída. Não gerar carga ilimitada por decisão do modelo.
+- Normalizar débito e unidades; retransmissões quando disponíveis; jitter e
+  perda para UDP. Ligação recusada, sessão ausente ou iperf não instalado são
+  resultados de disponibilidade/execução, não medições de débito zero.
+- Comparar com critérios explícitos quando existirem; caso contrário apresentar
+  os valores sem inventar que são bons ou maus. Não confundir RTT do ping com
+  jitter UDP ou débito do iperf.
+- Critério: tráfego real, resultados estruturados e limpeza verificável dos
+  processos temporários, em sucesso, erro e cancelamento.
+
+### 7. feature/diagnosis-plugin-integration
+
+- Ligar o agente e a CLI ao registry em vez da lista fixa de ferramentas.
+- Usar checks existentes do deployment como contexto e refrescá-los quando a
+  avaliação pedir observações atuais; consultar logs/ping/iperf conforme o
+  problema, disponibilidade dos plugins e política de custo/cobertura.
+- Expor parâmetros de ferramentas por schema, com budgets partilhados de
+  chamadas/tempo/tráfego e contexto por execução; nunca shell livre.
+- Devolver resumo simples, testes executados, problemas e evidências. Distinguir
+  sintoma de causa provável e dizer quando não foi possível concluir.
+- Manter cálculos/critério de saúde no código. Um teste não realizado não passa
+  por omissão; o modelo não pode declarar verificação de toda a rede a partir
+  de uma amostra ou inventar desempenho.
+- Critério: escolhe e usa os plugins disponíveis com o modelo real, sem qualquer
+  campo, ferramenta ou texto que proponha uma correção.
+
+### 8. feature/diagnosis-live-validation
+
+- Validar CLI → registry → SSH → VMs → Skynet em uma e três VMs, com pelo menos
+  dois UEs na mesma DNN. Primeiro confirmar ferramentas sem modelo; depois a
+  interpretação pelo modelo. Guardar versões/resultados sem credenciais.
+- Exercitar checks/logs, ping e iperf TCP/UDP; caso saudável, serviço parado,
+  UE sem sessão, ICMP bloqueado, iperf indisponível, teste interrompido e
+  recuperação manual pelo operador. Confirmar limpeza dos processos iperf.
+- Verificar que o agente descreve os problemas e não propõe reparações.
+- Corrigir problemas encontrados antes de persistência/API. Acrescentar estado
+  Proxmox/métricas de recursos apenas com âmbito e limiares definidos; SSH e
+  serviços, por si só, não comprovam capacidade das VMs.
+- Critério: evidência de execução real; testes simulados não fecham esta etapa.
+
+### 9. feature/diagnosis-persistence
+
+- Guardar diagnóstico, saúde, incerteza, checks, medições, unidades, pares,
+  cobertura e erros de ferramentas, ligados ao deployment e revisão exata.
+- Acrescentar migrações e consultas com ownership, sem dar SQL livre ao modelo.
+- Guardar apenas evidência tratada; não criar propostas de correção.
+- Critério: consulta fiel do que foi executado e medido, pelo proprietário.
+
+### 10. feature/diagnosis-workflow
+
+- Jobs de diagnóstico manual de deployments existentes e investigação de falhas
+  após deployment. Sucesso do deployment não obriga a iperf ou análise LLM.
+- Permitir pedir testes adicionais explicitamente; usar o mesmo registry/Worker
+  da CLI. Acrescentar endpoints autenticados, progresso, cancelamento e
+  prevenção de execuções duplicadas; definir recuperação de jobs interrompidos.
+- Validar ownership e alvos antes de construir o contexto do agente. Diagnóstico
+  periódico só quando for pedido; não acrescentar um ciclo de carga contínua.
+- Critério: fluxo real por API, sem resultados simulados e sem job de reparação.
+
+### 11. feature/diagnosis-ui
+
+- Mostrar estado observado, resumo, problemas, evidências e incerteza.
+- Apresentar checks, pares/direções, ping, débito, jitter/perda, unidades,
+  critérios e testes não executados/indisponíveis/não aplicáveis.
+- Permitir pedir diagnóstico/testes dentro das políticas e acompanhar o job.
+- Sem botões de aprovar/aplicar correção nem planos alternativos.
+- Critério: o utilizador compreende o que foi medido e o que está mal, sem
+  interpretar falta de cobertura como uma verificação bem-sucedida.
+
+## Dependências e conclusão
+
+As novas branches partem de dev atualizada após integração das dependências.
+Se for necessário continuar com PRs pendentes, declarar a pilha e não fazer
+merge automático. Aprovação/execução de correções e uma branch separada futura
+para introduzir iperf deixam de fazer parte do plano: iperf entra nas etapas
+6–8. RAG não é dependência deste diagnóstico simples.
+
+Concluir o MVP exige plugins reais, agente apenas informativo e aceitação em
+laboratório. Testes automatizados com mocks continuam necessários para validar
+falhas de forma reproduzível; não substituem nem simulam a execução de produção.
