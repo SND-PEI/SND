@@ -42,9 +42,9 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 
 | Etapa | Branch / PR | Já implementado | Limite / trabalho seguinte |
 | --- | --- | --- | --- |
-| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; seleção explícita de probes UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
+| 1 | `feature/diagnosis-contracts` / #90 | Entrada por deployment/revisão; health_check; saúde/outcome/evidências; resultados tipados com estados, medições, unidades e cobertura; saída sem propostas; cobertura explícita da amostra UE–UE. | Contratos preparados para ping/iperf; ainda não executam plugins. Modelos legados de correções fora do fluxo Diagnosis são preservados. |
 | 2 | `feature/diagnosis-evidence` / #91 | SSH real, checks por VM, logs, ping UE–UE dinâmico, limites, redaction e erros explícitos; resultados normalizados distinguem falha medida, indisponibilidade, cobertura parcial e não aplicabilidade. | Executores prontos para adaptadores de plugins; não existe registry Diagnosis nem executor iperf. Não inventa medições a partir de códigos de saída. |
-| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; peer probes opcionais (`include_peer_checks`/`--ue-peers`), sem execução obrigatória de todos os testes. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
+| 3 | `feature/diagnosis-agent` / #92 | Skynet/CLI reais; ciclo limitado e identidade/evidências validadas; apenas diagnóstico informativo; rejeição de propostas/comandos; ring UE–UE incluído nos checks normais, sem ferramenta redundante. | Ainda usa lista explícita de ferramentas. A descoberta pelo registry será concluída na etapa 7, depois dos plugins de ping e iperf. |
 | 4 | `feature/diagnosis-plugin-registry` | Registry comum extraído do Planner; facade do Planner só de leitura; plugins de checks/logs ligados a um deployment; autorização explícita de probes, schemas estritos, orçamento partilhado e execução serializada. | Ping/iperf e ligação do agente à descoberta ficam nas etapas 5–7. Sem validação em laboratório nesta etapa. |
 
 
@@ -73,7 +73,9 @@ Preservar a ordem #90 → #91 → #92 e atualizar os mesmos PRs quando aplicáve
 - Adiar o plugin dedicado e retirar `ping__run`/`--ping-json`.
 - Recolher perda e RTT nos pings existentes de Internet/gateway e no anel
   UE–UE do snd-check normal; o agente recebe-os por `get_checks`.
-- Manter conectividade como pass/fail, com métricas e cobertura explícitas.
+- Manter conectividade como pass/fail, com perda/RTT médio no detail e cobertura relativa à amostra pré-selecionada.
+- Remover caminhos peer redundantes; get_checks é a única fonte de conectividade.
+- Agregar relatórios grandes com contagens e omissões explícitas, mantendo 16 KiB/100 itens.
   Erros de execução não são perda medida nem prova de isolamento.
 - Não definir thresholds universais nem valores normais no RAG sem um caso
   concreto que considere a topologia e as condições da rede.

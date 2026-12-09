@@ -4,7 +4,7 @@ This iteration provides discovery and execution for two installed plugins:
 
 | Tool | Effect | Behaviour |
 | --- | --- | --- |
-| `checks__get_checks` | `active_probe` (`read_only=False`) | Refresh checks on owned deployment VMs, including Internet/gateway ICMP and the same-DNN UE ring, with loss/RTT when available. |
+| `checks__get_checks` | `active_probe` (`read_only=False`) | Refresh checks on owned deployment VMs, including Internet/gateway ICMP and the same-DNN UE ring, with loss/average RTT in detail when available. |
 | `logs__read_logs` | `observation` (`read_only=True`) | Read bounded current-run logs of known components in the deployment. |
 
 It reuses the provider-independent registry in `worker/plugins`. Existing
@@ -59,7 +59,10 @@ registry. Plugin IDs/versions/configs are not supplied by the LLM.
 
 Tool arguments use strict Pydantic validation and reject unknown fields.
 The real evidence collector enforces permitted log sources, shared 12-attempt
-budget, attribution, size limits and best-effort scrubbing. A three-VM check
+budget, attribution, size limits and best-effort scrubbing. Large check reports
+retain prioritized details with exact aggregate counts and explicit omissions;
+the 16 KiB/100-item bounds are unchanged. Sample coverage concerns the selected
+UEs, not the whole network. get_checks is the only source of ping observations. A three-VM check
 consumes three attempts. Read failures remain unavailable/failed evidence,
 not invented healthy results. Results contain JSON `evidence` and
 `remaining_calls`; snapshots cannot mutate stored evidence.

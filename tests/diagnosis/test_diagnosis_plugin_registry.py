@@ -292,13 +292,11 @@ def test_separate_requests_cannot_redirect_each_others_ssh(deployment_request, m
 
 
 def test_checks_keep_existing_ping_metrics_without_extra_ping_tool(deployment_request, monkeypatch):
-    metrics = [dict(name='loss', value=33.3333, unit='percent'),
-               dict(name='rtt_avg', value=2.2, unit='ms')]
     calls = []
     def ssh(host, command):
         calls.append(command)
         return 0, json.dumps(dict(ok=True, checks=[dict(name='ue_peer_ping', target='ue1->ue2/internet',
-            passed=True, detail='2/3 replies; loss 33.3333%; RTT avg 2.2 ms', measurements=metrics)], error_lines=[]))
+            passed=True, detail='loss 33.3333%; RTT avg 2.2 ms')], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     registry = create_registry(repository(), deployment_request, allow_active_probes=True)
     asyncio.run(registry.load())
@@ -306,5 +304,6 @@ def test_checks_keep_existing_ping_metrics_without_extra_ping_tool(deployment_re
     result = asyncio.run(registry.execute('checks__get_checks', {}))
     assert calls == ['sudo snd-check --timeout 5']
     evidence = result['evidence'][0]
-    assert evidence['output']['checks'][0]['measurements'] == metrics
+    assert evidence['output']['checks'][0]['detail'] == 'loss 33.3333%; RTT avg 2.2 ms'
+    assert 'measurements' not in evidence['output']['checks'][0]
     assert evidence['result']['status'] == 'pass'
