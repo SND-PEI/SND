@@ -1,0 +1,45 @@
+# Diagnosis contracts — informative assessment
+
+This iteration defines the shared handoff for a Diagnosis agent that explains
+observations and problems. Diagnosis does not propose replacement plans,
+commands or repairs. Plugin implementations and agent integration follow in
+separate branches.
+
+`DiagnosisRequest` binds a validated NetworkSpec v3 and exact revision to
+backend deployment/job/spec IDs. The trusted caller supplies the deployment's
+VM list, supporting one `all` VM or split `core`, `gnb`, `ue` roles, including
+partial failures and null addresses. Duplicate roles/VM IDs are rejected.
+`purpose=health_check` accepts a previously successful deployment; the legacy
+`failure` field holds the previous observation, not proof of present health.
+
+`DiagnosisResult` contains health (`healthy`, `unhealthy`, `unknown`), outcome
+(`healthy`, `diagnosed`, `inconclusive`), summary, optional probable cause and
+actual evidence. Diagnosed causes need unique valid evidence references.
+Healthy/inconclusive results cannot claim a cause. Unknown extra fields,
+including correction proposals and commands, are rejected. Identity and evidence
+must be attached by code, not accepted from model assertions. Traceability alone
+does not prove that a causal explanation is correct.
+
+`DiagnosticTestResult` prepares a common result format for existing tools and
+future ping/iperf plugins: pass, fail, unavailable, not_applicable, not_run or
+partial; targets; detail; optional coverage and measurements with explicit
+units. Incomplete/empty coverage cannot pass. Unexecuted tests cannot claim
+measurements. Non-finite/negative values and invalid percentages are rejected.
+This schema does not implement iperf or judge unconfigured throughput thresholds.
+`DiagnosisEvidence.result` may hold this normalized result alongside bounded
+raw output, and tool identity includes future ping/iperf evidence names.
+
+Legacy fix-proposal database models/API stubs predate Diagnosis and remain
+outside this flow. Their placeholder schemas are not connected to the agent;
+no unrelated history or table is deleted here. Existing diagnosis routes still
+return 501. No ownership enforcement, persistence, network calls, approval or
+repair execution is introduced by this contract branch.
+
+Runtime integration must distinguish unavailable observations from network
+failures and report actual coverage. A healthy claim requires the expected
+fresh checks to pass, not an earlier deployment's success or absent evidence.
+The next branches retain real SSH probes and make the agent strictly informative;
+then add a shared plugin registry, ping and iperf plugins, agent integration,
+live acceptance, persistence, jobs/API and UI. Correction review/execution is
+outside the current plan. Real laboratory acceptance remains mandatory; schema
+unit tests do not establish live network/model accuracy.
