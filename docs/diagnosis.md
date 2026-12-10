@@ -106,19 +106,18 @@ Configure `SND_SSH_KEY` and the existing `SKYNET_*` settings;
 
 ## Connectivity
 
-Baseline checks include Internet/gateway ICMP. Additional same-DNN UE traffic
-uses dynamically discovered namespaces and current TUN IPs. Initial peer probes
-are selected with `DiagnosisRequest.include_peer_checks` (default `false`) or
-CLI `--ue-peers`; the model can also request the peer tool when relevant.
+Baseline checks include Internet/gateway ICMP. The UE peer checker uses
+dynamically discovered namespaces and current TUN IPs to probe a directed ring
+within each DNN. Two UEs are checked both ways; a single UE is not a successful
+peer-traffic test. Missing sessions, out-of-pool/duplicate addresses and incomplete
+coverage are explicit. A selected probe that is unavailable or partial cannot
+establish healthy coverage.
 
-```bash
-python -m worker.diagnosis --request /private/request.json --checks-only --ue-peers
-```
-
-The peer checker probes a directed ring within each DNN. Two UEs are checked
-both ways; a single UE is not a successful peer-traffic test. Missing sessions,
-out-of-pool/duplicate addresses and incomplete coverage are explicit. A selected
-probe that is unavailable or partial cannot establish healthy coverage.
+Interpret the checker report's actual sample, targets and directions; a ring is
+not an all-pairs or cross-DNN policy test. Packet loss and RTT, when reported,
+are observations rather than universal performance verdicts. UERANSIM RTT depends
+on topology and VM load and does not establish mobile radio latency or QoS.
+Available CLI options can be inspected with `python -m worker.diagnosis --help`.
 
 ## Plugin registry
 
