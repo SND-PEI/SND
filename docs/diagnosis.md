@@ -110,6 +110,11 @@ The model loop retains #92's budget feedback and final-answer opportunity: at mo
 300 seconds overall (configurable to 600). Tool budget rejection preserves evidence
 and leaves a bounded opportunity to finish; it never creates network evidence.
 The loop reserves final-answer time from that same deadline.
+The last model round is reserved for a final answer: no tools are advertised or
+executed there. Calls to tools absent from that round's advertised list are rejected
+before reaching the session, including after call/evidence budgets are exhausted.
+Rejected calls add no evidence or pending probes; exhausting rounds returns
+`inconclusive` with the observed health and does not add another model round.
 
 ## Operator CLI
 

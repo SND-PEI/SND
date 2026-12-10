@@ -149,8 +149,10 @@ class DiagnosisAgent:
                 for round_index in range(self.max_rounds):
                     if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) > MAX_CONTEXT_BYTES:
                         return inconclusive('Diagnosis reached its context limit.')
-                    answer = await self.client.complete(messages, [] if calls_used >= self.max_tool_calls
+                    round_tools = ([] if calls_used >= self.max_tool_calls
                         or session.registry.remaining_calls == 0 or round_index == self.max_rounds - 1 else session.tools)
+                    round_tool_names = {tool['function']['name'] for tool in round_tools}
+                    answer = await self.client.complete(messages, round_tools)
                     if len(answer.model_dump_json().encode('utf-8')) > MAX_MESSAGE_BYTES:
                         return inconclusive('The model returned an oversized response.')
                     calls = answer.tool_calls or []
@@ -202,8 +204,8 @@ class DiagnosisAgent:
                         arguments = {}
                         name = call.function.name
                         try:
-                            if name not in session.descriptors:
-                                raise ValueError('unknown tool')
+                            if name not in round_tool_names:
+                                raise ValueError('tool unavailable in this round')
                             arguments = _json_object(call.function.arguments)
                             output = await session.execute(name, arguments)
                             health = session.health
@@ -217,7 +219,7 @@ class DiagnosisAgent:
                                       if session.registry.remaining_calls == 0 else
                                       {'error': 'tool_unavailable_or_invalid_arguments'})
                         assistant_calls.append({'id': call.id, 'type': 'function', 'function': {
-                            'name': name if name in session.descriptors else 'unavailable_tool',
+                            'name': name if name in round_tool_names else 'unavailable_tool',
                             'arguments': json.dumps(_scrub(arguments))}})
                         responses.append({'role': 'tool', 'tool_call_id': call.id,
                                           'content': json.dumps(output, ensure_ascii=False)})

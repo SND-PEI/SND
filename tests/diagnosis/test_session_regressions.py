@@ -150,7 +150,8 @@ def test_inconclusive_exits_preserve_healthy_checks(request_data, transport, mon
         kwargs['max_corrections'] = 0
     elif limit == 'round':
         client = Client(refresh(), call('unknown'))
-        kwargs['max_rounds'] = 1
+        # Refresh before the final-answer-only round; it cannot execute in that round.
+        kwargs['max_rounds'] = 2
     elif limit == 'calls':
         client = Client(refresh(), call('unknown'), final())
         kwargs['max_tool_calls'] = 2

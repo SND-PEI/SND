@@ -256,3 +256,89 @@ def test_three_vm_agent_routes_probes_to_ue_and_logs_to_core(request_data,transp
     assert result.health=='healthy'
     assert [host for host,_ in transport]==['10.0.0.5','10.0.0.6','10.0.0.7','10.0.0.5','10.0.0.6','10.0.0.7','10.0.0.7','10.0.0.5']
     assert [e.vm_role for e in result.evidence[1:]]==['core','gnb','ue','core','gnb','ue','ue','core']
+
+
+@pytest.fixture
+def round_session(monkeypatch):
+    """Observe real session admissions without replacing registry execution."""
+    created = []
+    def create(*args, **kwargs):
+        session = DiagnosisSession(*args, **kwargs)
+        execute = session.execute
+        calls = []
+        async def record(name, arguments):
+            calls.append(name)
+            return await execute(name, arguments)
+        session.execute = record
+        created.append((session, calls))
+        return session
+    monkeypatch.setattr('worker.diagnosis.agent.DiagnosisSession', create)
+    return created
+
+
+@pytest.mark.parametrize('name, arguments', [
+    ('checks__get_checks', {}), ('logs__read_logs', {'source': 'amf'}),
+    ('iperf__run', PAIR), ('iperf__run', PAIR | {'protocol': 'udp'}),
+])
+def test_final_round_rejects_unadvertised_tools_before_session_execution(
+        request_data, transport, investigation, round_session, name, arguments):
+    client = Client(call(name, arguments))
+    result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True, max_rounds=1).run(request_data))
+    session, executions = round_session[0]
+    assert client.sent[0][1] == []
+    assert executions == ['checks__get_checks']
+    assert len(transport) == 1 and len(result.evidence) == 2
+    assert not session.pending_probes
+    assert result.health == 'unknown' and result.outcome == 'inconclusive'
+    assert len(client.sent) == 1
+
+
+def test_final_round_accepts_valid_answer_after_an_authorized_refresh(
+        request_data, transport, investigation, round_session):
+    client = Client(refresh(), final('healthy'))
+    result = asyncio.run(DiagnosisAgent(client, max_rounds=2).run(request_data))
+    session, executions = round_session[0]
+    assert client.sent[0][1] and client.sent[1][1] == []
+    assert executions == ['checks__get_checks', 'checks__get_checks']
+    assert len(transport) == 2 and not session.pending_probes
+    assert result.health == result.outcome == 'healthy'
+    assert result.summary == 'Observações recolhidas'
+
+
+def test_call_budget_disables_execution_for_the_same_round(
+        request_data, transport, investigation, round_session):
+    client = Client(refresh(), call('iperf__run', PAIR), final('healthy'))
+    result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True,
+                                       max_rounds=3, max_tool_calls=1).run(request_data))
+    session, executions = round_session[0]
+    assert client.sent[1][1] == client.sent[2][1] == []
+    assert executions == ['checks__get_checks', 'checks__get_checks']
+    assert len(transport) == 2 and len(result.evidence) == 3
+    assert not session.pending_probes and result.health == result.outcome == 'healthy'
+
+
+def test_evidence_budget_disables_execution_before_registry_admission(
+        request_data, transport, investigation, round_session):
+    batch = call('logs__read_logs', {'source': 'amf'})
+    batch.tool_calls = [call('logs__read_logs', {'source': 'amf'}, id=f'log-{i}').tool_calls[0]
+                        for i in range(11)]
+    client = Client(batch, call('iperf__run', PAIR, id='extra'), final())
+    result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True, max_rounds=3).run(request_data))
+    session, executions = round_session[0]
+    assert session.registry.remaining_calls == 0
+    assert client.sent[0][1] and client.sent[1][1] == client.sent[2][1] == []
+    assert executions == ['checks__get_checks'] + ['logs__read_logs'] * 11
+    assert len(transport) == 12 and len(result.evidence) == 13
+    assert not session.pending_probes
+    assert result.health == 'unknown' and result.outcome == 'inconclusive'
+
+
+def test_repeated_unavailable_calls_exhaust_rounds_without_changing_observed_health(
+        request_data, transport, investigation, round_session):
+    client = Client(refresh(), call('not_available', id='bad'), call('iperf__run', PAIR, id='last'))
+    result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True, max_rounds=3).run(request_data))
+    session, executions = round_session[0]
+    assert len(client.sent) == 3 and client.sent[-1][1] == []
+    assert executions == ['checks__get_checks', 'checks__get_checks']
+    assert len(transport) == 2 and len(result.evidence) == 3 and not session.pending_probes
+    assert result.health == 'healthy' and result.outcome == 'inconclusive'
