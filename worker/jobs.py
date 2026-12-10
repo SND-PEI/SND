@@ -1,10 +1,14 @@
-"""Job worker: runs the jobs the API saves as pending, one at a time.
+"""Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop).
 
-    PYTHONPATH=backend python -m worker.jobs
+    PYTHONPATH=backend python -m worker.jobs [--no-rag]
 
-Needs DATABASE_URL (same database as the API) and the deployment settings (.env: PROXMOX_*, SND_SSH_KEY).
+Needs DATABASE_URL (same database as the API), the deployment settings (.env: PROXMOX_*, SND_SSH_KEY),
+SKYNET_API_KEY for the Planner and, unless --no-rag, the RAG settings (IT_EMBEDDING_MODEL + built index).
 """
 
+import argparse
+import asyncio
+import json
 import os
 import time
 import traceback
@@ -15,16 +19,21 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.models.conversation import Message
 from app.models.deployment import Deployment, DeploymentCheck, Node
 from app.models.job import Job, JobStep
-from app.models.network_spec import NetworkSpecVersion
+from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
 from shared.models.network_spec import NetworkSpec
+from shared.models.planner_history import HistoryMessage
+from shared.models.plugin import PluginMetadata
 from shared.models.statuses import JobStatus, JobStepStatus
 from worker.deployment.proxmox import delete_vm
 from worker.deployment.run import _vm_ids, run_deployment
 
 ROOT = Path(__file__).resolve().parents[1]
 POLL_SECONDS = 2
+HISTORY_LIMIT = 40  # same limit as the Planner's own conversation history
+JOB_TYPES = ("planning", "deployment", "stop")
 
 
 def now():
@@ -33,12 +42,74 @@ def now():
 
 def take_job(db: Session) -> Job | None:
     """The oldest pending job, marked running. SKIP LOCKED: two workers never take the same job."""
-    job = db.scalar(select(Job).where(Job.status == JobStatus.PENDING, Job.type.in_(("deployment", "stop")))
+    job = db.scalar(select(Job).where(Job.status == JobStatus.PENDING, Job.type.in_(JOB_TYPES))
                     .order_by(Job.created_at).limit(1).with_for_update(skip_locked=True))
     if job is not None:
         job.status = JobStatus.RUNNING
         db.commit()
     return job
+
+
+def planner_history(db: Session, job: Job, request: Message) -> list[HistoryMessage]:
+    """The conversation before this message. A proposal carries its spec, so the Planner can change it."""
+    rows = list(db.scalars(select(Message).where(
+        Message.conversation_id == job.conversation_id, Message.sender.in_(("user", "assistant")),
+        Message.sent_at < request.sent_at).order_by(Message.sent_at.desc()).limit(HISTORY_LIMIT)))[::-1]
+    while rows and rows[0].sender != "user":  # don't start with an answer whose question was cut off
+        rows.pop(0)
+    history = []
+    for row in rows:
+        text = row.text
+        if row.spec_id is not None:
+            version = db.get(NetworkSpecVersion, (row.spec_id, row.spec_version))
+            text += f"\n\nNetworkSpec version {row.spec_version}:\n" + json.dumps(version.spec_data)
+        history.append(HistoryMessage(role=row.sender, content=text))
+    return history
+
+
+async def plan(text: str, history: list[HistoryMessage], with_rag: bool):
+    """The Planner with its read-only tools: Proxmox resources and, unless turned off, RAG."""
+    from worker.planner.agent import PlannerAgent
+    from worker.planner.client import SkynetClient, SkynetSettings
+    from worker.planner.plugins import InMemoryPluginRepository, create_registry
+
+    records = [PluginMetadata(plugin_id="proxmox", name="Proxmox", description="Observed resources",
+                              version="1.0.0", enabled=True)]
+    if with_rag:
+        records.append(PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
+                                      version="1.0.0", enabled=True))
+    registry = create_registry(InMemoryPluginRepository(records))
+    await registry.load()
+    agent = PlannerAgent(SkynetClient(SkynetSettings.from_env()), registry)
+    return await agent.plan(text, history=history)
+
+
+def run_planning_job(db: Session, job: Job, with_rag: bool) -> None:
+    request = db.get(Message, job.triggering_message_id)
+    result = asyncio.run(plan(request.text, planner_history(db, job, request), with_rag))
+    answer = Message(conversation_id=job.conversation_id, sender="assistant")
+    if result.status == "proposal":
+        # One spec per conversation; every proposal is its next version.
+        model = db.scalar(select(NetworkSpecModel).where(NetworkSpecModel.conversation_id == job.conversation_id))
+        if model is None:
+            model = NetworkSpecModel(user_id=job.user_id, conversation_id=job.conversation_id)
+            db.add(model)
+            db.flush()
+        latest = db.scalar(select(NetworkSpecVersion.version).where(NetworkSpecVersion.spec_id == model.id)
+                           .order_by(NetworkSpecVersion.version.desc()).limit(1)) or 0
+        spec = result.network_spec.model_copy(update={"revision": latest + 1})
+        db.add(NetworkSpecVersion(spec_id=model.id, version=latest + 1, status="validated",
+                                  spec_data=spec.model_dump(mode="json"), produced_by_job_id=job.id))
+        db.flush()
+        answer.text = "\n".join([result.summary, *(f"- {a}" for a in result.assumptions)])
+        answer.spec_id, answer.spec_version = model.id, latest + 1
+    elif result.status == "clarification":
+        answer.text = "\n".join(result.questions)
+    else:
+        answer.text = result.reason
+    db.add(answer)
+    job.status = JobStatus.SUCCEEDED
+    db.commit()
 
 
 def run_deployment_job(db: Session, job: Job) -> None:
@@ -112,6 +183,9 @@ def fail(db: Session, job: Job, error: str) -> None:
     db.rollback()
     job = db.get(Job, job.id)
     job.status = JobStatus.FAILED
+    if job.type == "planning":  # the user sees an answer, not a request that never ends
+        db.add(Message(conversation_id=job.conversation_id, sender="assistant",
+                       text=f"I could not plan this request: {error}"))
     deployment = db.scalar(select(Deployment).where(Deployment.job_id == job.id))
     if deployment is not None:
         deployment.status = "failed"
@@ -120,10 +194,13 @@ def fail(db: Session, job: Job, error: str) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="SND job worker")
+    parser.add_argument("--no-rag", action="store_true", help="plan without the RAG tool (testing only)")
+    with_rag = not parser.parse_args().no_rag
     load_dotenv(ROOT / ".env", override=False)
     url = os.environ["DATABASE_URL"]
     engine = create_engine(url, pool_pre_ping=True)
-    print("worker: waiting for jobs", flush=True)
+    print(f"worker: waiting for jobs (RAG {'on' if with_rag else 'OFF'})", flush=True)
     while True:
         with Session(engine, expire_on_commit=False) as db:
             job = take_job(db)
@@ -132,7 +209,12 @@ def main() -> None:
                 continue
             print(f"worker: job {job.id} ({job.type})", flush=True)
             try:
-                (run_stop_job if job.type == "stop" else run_deployment_job)(db, job)
+                if job.type == "planning":
+                    run_planning_job(db, job, with_rag)
+                elif job.type == "stop":
+                    run_stop_job(db, job)
+                else:
+                    run_deployment_job(db, job)
             except Exception as error:
                 traceback.print_exc()
                 fail(db, job, f"{type(error).__name__}: {error}")
