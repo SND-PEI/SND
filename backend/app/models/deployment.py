@@ -168,6 +168,12 @@ class DeploymentCheck(Base):
         nullable=False
     )
 
+    # What the check looked at (an NF, an IMSI, IMSI/DNN); None for whole-network checks.
+    target: Mapped[str | None] = mapped_column(
+        String,
+        nullable=True
+    )
+
     passed: Mapped[bool] = mapped_column(
         nullable=False
     )
