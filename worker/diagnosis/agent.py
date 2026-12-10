@@ -127,7 +127,7 @@ class DiagnosisAgent:
 
         spec = _bounded(request.spec.model_dump(mode='json'))
         if 'error' in spec:
-            return inconclusive('O plano excede os limites de contexto do diagnóstico.')
+            return inconclusive('The plan exceeds the diagnosis context limits.')
         context = dict(spec=spec, base_version=request.spec_version, purpose=request.purpose,
                        evidence=[e.model_dump(mode='json') for e in session.evidence])
         messages = [{'role': 'system', 'content': _prompt()},
@@ -139,16 +139,20 @@ class DiagnosisAgent:
             async with asyncio.timeout(self.timeout_seconds):
                 await session.start()
                 health = session.health
+                if health == 'healthy':
+                    return DiagnosisResult(**identity, health=health, outcome='healthy',
+                                           summary='The executed checks passed; unmeasured performance is outside this observation.',
+                                           evidence=session.evidence)
                 context.update(observed_health=health, unavailable_initial_tools=sorted(session.missing_initial),
                                performance_acceptance='not_configured', evidence=[e.model_dump(mode='json') for e in session.evidence])
                 messages[1]['content'] = json.dumps(context, ensure_ascii=False)
                 for round_index in range(self.max_rounds):
                     if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) > MAX_CONTEXT_BYTES:
-                        return inconclusive('O diagnóstico atingiu o limite de contexto.')
+                        return inconclusive('Diagnosis reached its context limit.')
                     answer = await self.client.complete(messages, [] if calls_used >= self.max_tool_calls
                         or session.registry.remaining_calls == 0 or round_index == self.max_rounds - 1 else session.tools)
                     if len(answer.model_dump_json().encode('utf-8')) > MAX_MESSAGE_BYTES:
-                        return inconclusive('O modelo devolveu uma resposta demasiado extensa.')
+                        return inconclusive('The model returned an oversized response.')
                     calls = answer.tool_calls or []
                     if not calls:
                         health = session.health
@@ -172,7 +176,7 @@ class DiagnosisAgent:
                             return DiagnosisResult.model_validate_json(json.dumps(_scrub(result.model_dump(mode='json'))))
                         except (ValueError, ValidationError, RecursionError) as error:
                             if corrections >= self.max_corrections:
-                                return inconclusive('O modelo não produziu um diagnóstico válido dentro do limite de correções.')
+                                return inconclusive('The model did not produce a valid diagnosis within the correction limit.')
                             corrections += 1
                             messages.append({'role': 'user', 'content':
                                              'Invalid result: ' + str(_scrub(str(error)))[:2000] + '. Return only schema-valid JSON. Use existing evidence IDs, '
@@ -182,7 +186,7 @@ class DiagnosisAgent:
                     ids = [call.id for call in calls]
                     if (len(ids) != len(set(ids))
                             or used_ids.intersection(ids) or any(not CALL_ID.fullmatch(i) for i in ids)):
-                        return inconclusive('O modelo excedeu os limites de chamadas ou devolveu identificadores inválidos.')
+                        return inconclusive('The model returned invalid tool call identifiers.')
                     used_ids.update(ids)
                     # No free-form assistant content or raw arguments are replayed.
                     assistant_calls, responses = [], []
@@ -220,9 +224,9 @@ class DiagnosisAgent:
                     messages.append({'role': 'assistant', 'tool_calls': assistant_calls})
                     messages.extend(responses)
         except TimeoutError:
-            return inconclusive('O diagnóstico atingiu o tempo máximo de execução.')
+            return inconclusive('Diagnosis reached its execution time limit.')
         except RegistryError:
-            return inconclusive('As ferramentas de diagnóstico não estão disponíveis nesta configuração.')
+            return inconclusive('Diagnostic tools are unavailable in this configuration.')
         except PlannerError:
-            return inconclusive('O serviço do modelo não está disponível para concluir o diagnóstico.')
-        return inconclusive('O diagnóstico atingiu o limite de rondas do modelo.')
+            return inconclusive('The model service is unavailable to complete diagnosis.')
+        return inconclusive('Diagnosis reached its model round limit.')
