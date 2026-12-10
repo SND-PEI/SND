@@ -21,7 +21,7 @@ from .agent import DiagnosisAgent
 from .evidence import _bounded, _scrub
 from .iperf import IperfQuery, authorize
 from .session import DiagnosisSession
-from .presentation import report_text
+from .presentation import report_text, network_assessment
 
 CASES = ('healthy', 'service_failure', 'missing_session', 'icmp_blocked', 'iperf_unavailable', 'interrupted', 'recovered')
 CHECKER = Path(__file__).resolve().parents[2] / 'infrastructure/ansible/roles/check/files/snd_check.py'
@@ -256,6 +256,7 @@ def main(argv=None):
                        preflight=local_preflight(request, with_model=args.model)) if args.preflight else
                   asyncio.run(validate(request, case=args.case, with_model=args.model, selection=selection,
                                        progress=lambda stage: print('Live validation: ' + stage, file=sys.stderr, flush=True))))
+        report['summary'] = network_assessment(report)
         save_report(args.output, report)
     except (OSError, ValueError, ValidationError, PlannerError):
         print('Live validation could not run or save its report; check local inputs and configuration.')

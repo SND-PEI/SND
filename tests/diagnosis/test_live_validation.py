@@ -221,3 +221,16 @@ def test_text_distinguishes_failures_from_unavailable_probes():
         dict(tool='iperf', output=dict(protocol='tcp'), result=dict(status='unavailable', measurements=[]))]))
     assert 'ue_registered: failed' in text and 'iPerf TCP: unavailable' in text
     assert 'Mbps' not in text
+
+
+def test_healthy_assessment_explains_observed_network_without_model():
+    from worker.diagnosis.presentation import network_assessment
+    report = dict(status='observed', observed_health='healthy', evidence=[
+        dict(tool='get_checks', output=dict(checks=[dict(name='ue_registered', passed=True),
+                                                   dict(name='pdu_session', passed=True)])),
+        *[dict(tool='iperf', output=dict(protocol=p), result=dict(status='pass')) for p in ('tcp', 'udp')]])
+    text = network_assessment(report)
+    assert 'operacional' in text and '2 passaram e 0 falharam' in text
+    assert 'registo dos UEs' in text and 'sessões PDU' in text
+    assert 'TCP e UDP' in text and 'não certifica QoS' in text
+    assert 'serviços do core' not in text

@@ -341,3 +341,8 @@ The normal Diagnosis CLI also prints text by default and stores the complete
 result privately at `--output PATH` (or a unique `.diagnosis-lab/diagnosis-*.json`
 file when omitted). Existing files are never overwritten. Consumers requiring
 JSON should read this file rather than parse standard output.
+
+Live CLI reports also include a top-level `summary`: a brief Portuguese assessment
+of the observed network, including healthy runs. It describes only confirmed
+check categories and successful measured protocols; it is deterministic and does
+not imply that the model was called. The independent `model_result` is unchanged.

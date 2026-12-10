@@ -4,8 +4,45 @@ STATUS = {'pass': 'passed', 'fail': 'failed', 'partial': 'partially completed',
           'unavailable': 'unavailable', 'not_run': 'not executed', 'not_applicable': 'not applicable'}
 
 
+def network_assessment(report):
+    """Brief assessment bounded by the observations, including healthy runs."""
+    if report.get('status') != 'observed':
+        return 'A avaliação da rede está incompleta; não é possível confirmar o seu funcionamento.'
+    health = report.get('observed_health', 'unknown')
+    opening = {'healthy': 'A rede está operacional no âmbito dos checks realizados.',
+               'unhealthy': 'Foram detetadas falhas nos testes da rede.',
+               'unknown': 'As observações disponíveis não permitem confirmar o estado da rede.'}[health]
+    evidence = report.get('evidence', [])
+    checks = [check for item in evidence if item['tool'] == 'get_checks'
+              and isinstance(item.get('output'), dict)
+              for check in item['output'].get('checks', [])]
+    categories = {'nf_running': 'serviços do core', 'gnb_connected': 'ligação do gNB',
+                  'ue_registered': 'registo dos UEs', 'pdu_session': 'sessões PDU',
+                  'nat': 'NAT', 'vm_internet': 'acesso da VM à Internet',
+                  'ue_peer_ping': 'comunicação entre UEs'}
+    confirmed = [label for name, label in categories.items()
+                 if any(c.get('name') == name for c in checks)
+                 and all(c.get('passed') is True for c in checks if c.get('name') == name)]
+    sentences = [opening]
+    if checks:
+        sentences.append(f'Dos {len(checks)} checks registados, '
+                         f'{sum(c.get("passed") is True for c in checks)} passaram e '
+                         f'{sum(c.get("passed") is False for c in checks)} falharam.')
+    if confirmed:
+        sentences.append('Os resultados confirmam: ' + ', '.join(confirmed) + '.')
+    probes = [item for item in evidence if item['tool'] == 'iperf']
+    protocols = {item['output'].get('protocol') for item in probes
+                 if isinstance(item.get('output'), dict) and (item.get('result') or {}).get('status') == 'pass'}
+    if {'tcp', 'udp'} <= protocols:
+        sentences.append('Os testes iPerf confirmaram passagem de tráfego TCP e UDP entre os UEs selecionados.')
+    if any((item.get('result') or {}).get('status') != 'pass' for item in probes):
+        sentences.append('Há testes iPerf sem sucesso confirmado; os detalhes distinguem falhas de indisponibilidades.')
+    sentences.append('A conclusão limita-se ao que foi medido e não certifica QoS nem a ausência de outros problemas.')
+    return ' '.join(sentences)
+
+
 def report_text(report):
-    lines = []
+    lines = [network_assessment(report)]
     state = report.get('status')
     if state != 'observed':
         lines.append(f'Validation {state}: a complete network assessment is not available.')
