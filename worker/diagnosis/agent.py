@@ -3,9 +3,9 @@
 import asyncio
 import json
 import re
-from typing import Annotated, Literal, Protocol, Self
+from typing import Annotated, Literal, Protocol
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, ValidationError
 
 from shared.models.diagnosis import DiagnosisRequest, DiagnosisResult, Text
 from shared.models.network_spec import ContractModel
@@ -32,15 +32,6 @@ class AgentAnswer(ContractModel):
     summary: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')]
     cause: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')] | None = None
     cause_evidence_ids: list[Text] = Field(default_factory=list, max_length=13)
-
-    @model_validator(mode='after')
-    def consistent(self) -> Self:
-        if self.outcome in ('healthy', 'inconclusive'):
-            if self.cause is not None or self.cause_evidence_ids:
-                raise ValueError('inconclusive answer cannot claim cause or repair')
-        elif self.cause is None or not self.cause_evidence_ids:
-            raise ValueError('diagnosed answer needs cause and evidence references')
-        return self
 
 
 def _unique_object(pairs):
@@ -163,15 +154,6 @@ class DiagnosisAgent:
                             # Validate strict numeric/boolean rules using Pydantic's JSON mode.
                             parsed = AgentAnswer.model_validate_json(json.dumps(data), strict=True)
                             evidence = session.evidence
-                            if parsed.outcome == 'healthy' and health != 'healthy':
-                                raise ValueError('healthy requires complete successful observations')
-                            by_id = {e.id: e for e in evidence}
-                            for ref in parsed.cause_evidence_ids:
-                                item = by_id.get(ref)
-                                if (item is None or not item.output
-                                        or (item.result is not None and item.result.status in ('unavailable', 'not_applicable'))
-                                        or (isinstance(item.output, dict) and 'error' in item.output)):
-                                    raise ValueError('unsupported evidence reference')
                             result = DiagnosisResult(**identity, health=health, evidence=evidence,
                                                      **parsed.model_dump())
                             # Scrub model-generated free text as well as tool output.

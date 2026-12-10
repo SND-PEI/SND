@@ -132,6 +132,13 @@ class DiagnosisResult(ContractModel):
             raise ValueError("evidence IDs must be unique")
         if len(set(refs)) != len(refs) or not set(refs) <= set(ids):
             raise ValueError("cause evidence references must be unique and exist")
+        by_id = {item.id: item for item in self.evidence}
+        for ref in refs:
+            item = by_id[ref]
+            if (not item.output
+                    or (item.result is not None and item.result.status in ('unavailable', 'not_applicable'))
+                    or (isinstance(item.output, dict) and 'error' in item.output)):
+                raise ValueError("cause requires usable evidence")
         if self.outcome == "healthy" and self.health != "healthy":
             raise ValueError("healthy outcome requires healthy observed checks")
         if self.health == "healthy" and self.outcome == "diagnosed":

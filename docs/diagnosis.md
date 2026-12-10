@@ -2,7 +2,7 @@
 
 Diagnosis collects evidence from an authorized deployment and explains observations.
 It does not propose repairs, configuration changes, commands or replacement plans.
-RAG, persistence, authenticated workflows/APIs and UI are outside this integration.
+RAG, authenticated workflows/APIs and UI are outside this integration.
 The CLI and production adapters use real SSH and Skynet; automated tests control I/O.
 Live VM/UE traffic and model interpretation acceptance remain a separate validation stage.
 
@@ -346,3 +346,17 @@ Live CLI reports also include a top-level `summary`: a brief Portuguese assessme
 of the observed network, including healthy runs. It describes only confirmed
 check categories and successful measured protocols; it is deterministic and does
 not imply that the model was called. The independent `model_result` is unchanged.
+
+## Persistence
+
+Each Diagnosis belongs to one job and deployment. `diagnoses` stores only its ID,
+unique job ID, deployment ID, creation time and JSONB result. Ordered evidence is
+stored inside that result: an evidence-only validated snapshot during execution,
+replaced by a validated `DiagnosisResult` on completion. Failed or interrupted jobs
+retain their last saved evidence without an invented conclusion. Job state remains
+authoritative for execution; the deployment supplies the specification revision.
+The caller owns transactions and job transitions, and must save partial evidence
+before marking an interrupted job failed. Cancellation uses the existing failed-job
+representation and step error; Job currently has no separate cancelled status.
+Owner-scoped writes validate identities, redact secrets and limit JSON payload size.
+Authenticated API/worker integration remains subsequent work; live acceptance is pending.
