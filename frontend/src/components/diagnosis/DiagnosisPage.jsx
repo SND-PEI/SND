@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { diagnosisRequest } from './api.js'
 import './diagnosis.css'
+import { evidenceSummary } from './summary.js'
 
 const active = (row) => ['pending', 'running'].includes(row.status)
 const labels = { pending: 'Na fila', running: 'Em execução', succeeded: 'Concluído', failed: 'Falha de execução', cancelled: 'Cancelado', healthy: 'Checks positivos', unhealthy: 'Falhas observadas', unknown: 'Não determinado', pass: 'Executado com sucesso', fail: 'Falha observada', unavailable: 'Indisponível', partial: 'Cobertura parcial', not_run: 'Não executado', not_applicable: 'Não aplicável' }
@@ -12,6 +13,8 @@ function DiagnosisDetails({ row }) {
     {row.result && <p><strong>Estado observado:</strong> {labels[row.result.health] || row.result.health}</p>}
     {row.result?.cause && <p><strong>Causa provável:</strong> {row.result.cause}<br /><small>Evidências: {row.result.cause_evidence_ids.join(', ')}</small></p>}
     {row.error_code && <p role="status">Execução terminada: {row.error_code}</p>}
+    <p style={{ whiteSpace: 'pre-line' }}>{evidenceSummary(row.evidence)}</p>
+    <details><summary>Ver detalhes dos testes</summary>
     <h3>Evidências e testes</h3>
     {!row.evidence.length && <p>Ainda não existem evidências recolhidas.</p>}
     {row.evidence.map(item => <section key={item.id} className="diagnosis-evidence">
@@ -22,6 +25,8 @@ function DiagnosisDetails({ row }) {
       {item.result?.measurements?.length > 0 && <dl>{item.result.measurements.map(metric => <div key={metric.name}><dt>{metric.name}</dt><dd>{metric.value} {metric.unit}</dd></div>)}</dl>}
       <details><summary>Observação recolhida e métricas por par</summary><pre>{JSON.stringify(item.output, null, 2)}</pre></details>
     </section>)}
+    </details>
+    <details><summary>Abrir JSON completo</summary><pre>{JSON.stringify(row, null, 2)}</pre></details>
     <h3>Referências documentais</h3>
     {!row.result?.knowledge_sources?.length && <p>Não há fontes documentais neste resultado.</p>}
     {row.result?.knowledge_sources?.map(source => <details key={source.id}><summary>{source.id} · {source.source}{row.result.knowledge_reference_ids?.includes(source.id) ? ' · Citada' : ''}</summary><p>{source.content}</p></details>)}

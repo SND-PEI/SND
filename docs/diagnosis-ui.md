@@ -32,3 +32,8 @@ metrics and cited sources. Existing dependency audit findings were reported by
 npm ci; package/lock versions were not changed by this feature.
 
 Depends on the existing Diagnosis workflow/RAG branches. No merge is performed.
+
+The default result view shows the diagnostic text and a short summary of recorded
+checks and iPerf measurements. Test details and the complete API result JSON are
+collapsed and can be opened explicitly. This presentation does not run extra tests
+or change the agent assessment, evidence contracts or performance criteria.
