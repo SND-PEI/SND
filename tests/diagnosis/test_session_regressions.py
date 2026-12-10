@@ -14,7 +14,7 @@ from worker.diagnosis.iperf import IperfQuery
 from worker.deployment import agent_tools
 from worker.planner.client import AssistantMessage, PlannerError
 from tests.diagnosis.test_registry_agent_integration import (
-    request_data, transport, PAIR, Client, call, final, iperf_report, repo,
+    request_data, transport, investigation, refresh, PAIR, Client, call, final, iperf_report, repo,
 )
 
 
@@ -45,12 +45,12 @@ def test_policy_rejection_cannot_bypass_registry_or_change_health(request_data, 
     asyncio.run(scenario())
 
 
-def test_invalid_model_call_preserves_health_and_returns_safe_feedback(request_data, transport):
-    client = Client(call('iperf__run', PAIR | {'source_imsi': '001010000009999'}), final('healthy'))
+def test_invalid_model_call_preserves_health_and_returns_safe_feedback(request_data, transport, investigation):
+    client = Client(refresh(), call('iperf__run', PAIR | {'source_imsi': '001010000009999'}), final('healthy'))
     result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True).run(request_data))
     assert result.health == 'healthy' and result.outcome == 'healthy'
-    assert len(result.evidence) == 2 and len(transport) == 1
-    assert json.loads(client.sent[1][0][-1]['content'])['error'] == 'tool_unavailable_or_invalid_arguments'
+    assert len(result.evidence) == 3 and len(transport) == 2
+    assert json.loads(client.sent[2][0][-1]['content'])['error'] == 'tool_unavailable_or_invalid_arguments'
 
 
 def test_started_handler_failure_is_pending_until_matching_retry(request_data, transport, monkeypatch):
@@ -138,39 +138,43 @@ def test_provider_outage_preserves_each_observed_health(request_data, transport,
         async def complete(self, *a):
             raise PlannerError('private details')
     result = asyncio.run(DiagnosisAgent(Unavailable()).run(request_data))
-    assert result.health == health and result.outcome == 'inconclusive'
+    assert result.health == health and result.outcome == ('healthy' if health == 'healthy' else 'inconclusive')
     assert 'private details' not in result.model_dump_json()
 
 
 @pytest.mark.parametrize('limit', ['invalid', 'round', 'calls', 'context', 'timeout'])
-def test_inconclusive_exits_preserve_healthy_checks(request_data, transport, monkeypatch, limit):
+def test_inconclusive_exits_preserve_healthy_checks(request_data, transport, monkeypatch, limit, investigation):
     kwargs = {}
     if limit == 'invalid':
-        client = Client(AssistantMessage(role='assistant', content='invalid'))
+        client = Client(refresh(), AssistantMessage(role='assistant', content='invalid'))
         kwargs['max_corrections'] = 0
     elif limit == 'round':
-        client = Client(call('unknown'))
+        client = Client(refresh(), call('unknown'))
         kwargs['max_rounds'] = 1
     elif limit == 'calls':
-        client = Client(call('unknown'), final())
-        kwargs['max_tool_calls'] = 1
+        client = Client(refresh(), call('unknown'), final())
+        kwargs['max_tool_calls'] = 2
     elif limit == 'context':
         monkeypatch.setattr('worker.diagnosis.agent.MAX_CONTEXT_BYTES', 1)
         client = Client()
     else:
         class Slow:
+            first = True
             async def complete(self, *a):
+                if self.first:
+                    self.first = False
+                    return refresh()
                 await asyncio.sleep(10)
         client = Slow()
         kwargs['timeout_seconds'] = .1
     result = asyncio.run(DiagnosisAgent(client, **kwargs).run(request_data))
-    assert result.health == 'healthy' and result.outcome == 'inconclusive'
+    assert result.health == ('unknown' if limit == 'context' else 'healthy') and result.outcome == 'inconclusive'
 
 
 @pytest.mark.parametrize('protocol', ['tcp', 'udp'])
-def test_model_measurement_explanation_survives_and_is_scrubbed(request_data, transport, protocol):
+def test_model_measurement_explanation_survives_and_is_scrubbed(request_data, transport, protocol, investigation):
     text = 'Received 800000 bps; bounded sample, no QoS acceptance criteria. password="private"'
-    client = Client(call('iperf__run', PAIR | {'protocol': protocol}),
+    client = Client(refresh(), call('iperf__run', PAIR | {'protocol': protocol}),
                     AssistantMessage(role='assistant', content=json.dumps(dict(outcome='healthy', summary=text))))
     result = asyncio.run(DiagnosisAgent(client, allow_active_probes=True).run(request_data))
     assert result.health == 'healthy' and '800000 bps' in result.summary and 'private' not in result.summary
@@ -179,7 +183,7 @@ def test_model_measurement_explanation_survives_and_is_scrubbed(request_data, tr
 
 def test_healthy_result_contract_keeps_cause_and_reference_guards(request_data, transport):
     result = asyncio.run(DiagnosisAgent(Client(final())).run(request_data))
-    assert result.health == 'healthy' and result.outcome == 'inconclusive'
+    assert result.health == 'healthy' and result.outcome == 'healthy'
     for changes in [dict(outcome='diagnosed', cause='invented', cause_evidence_ids=['e2']),
                     dict(cause='invented'), dict(cause_evidence_ids=['unknown']), dict(health='unknown', outcome='healthy')]:
         with pytest.raises(ValidationError):

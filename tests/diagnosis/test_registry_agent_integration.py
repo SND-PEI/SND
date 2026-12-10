@@ -69,8 +69,32 @@ def transport(monkeypatch):
     return commands
 
 
-def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport):
-    answers=[call('iperf__run',PAIR),call('logs__read_logs',dict(source='amf'),id='c2'), final('healthy')]
+@pytest.fixture
+def investigation(monkeypatch, transport):
+    """The first observation has incomplete coverage; a later refresh completes it.
+
+    This exercises model-driven tools after admission without disabling the
+    healthy-baseline shortcut. All transport and normalization code still runs.
+    """
+    original = agent_tools.get_checks
+    first = True
+    def checks(vms):
+        nonlocal first
+        report = original(vms)
+        if first:
+            first = False
+            report['ok'] = False
+            report['checks'].append(dict(name='ue_peer_coverage', target='internet', passed=False))
+        return report
+    monkeypatch.setattr(agent_tools, 'get_checks', checks)
+
+
+def refresh():
+    return call('checks__get_checks', id='refresh-checks')
+
+
+def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport,investigation):
+    answers=[refresh(),call('iperf__run',PAIR),call('logs__read_logs',dict(source='amf'),id='c2'), final('healthy')]
     payloads=[]
     def handler(request):
         payload=json.loads(request.content);payloads.append(payload)
@@ -85,13 +109,13 @@ def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport):
     client=SkynetClient(SkynetSettings(api_key='test'),transport=httpx.MockTransport(handler))
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='healthy' and result.summary=='Observações recolhidas'
-    assert [e.tool for e in result.evidence]==['deployment_result','get_checks','iperf','read_logs']
-    assert len(transport)==3 and all(host=='10.0.0.5' for host,_ in transport)
+    assert [e.tool for e in result.evidence]==['deployment_result','get_checks','get_checks','iperf','read_logs']
+    assert len(transport)==4 and all(host=='10.0.0.5' for host,_ in transport)
     assert 'proposal' not in result.model_dump()
 
 
 @pytest.mark.parametrize('plugin', ['ping','iperf'])
-def test_disabled_tool_cannot_be_called_or_bypassed(request_data,transport,plugin):
+def test_disabled_tool_cannot_be_called_or_bypassed(request_data,transport,plugin,investigation):
     client=Client(call(plugin+'__run',PAIR if plugin=='iperf' else {}),final())
     result=asyncio.run(DiagnosisAgent(client,repository=repo('checks','logs'),allow_active_probes=True).run(request_data))
     assert len(transport)==1
@@ -100,10 +124,10 @@ def test_disabled_tool_cannot_be_called_or_bypassed(request_data,transport,plugi
     assert all(e.tool!=plugin for e in result.evidence)
 
 
-def test_active_probes_default_off_for_programmatic_agent(request_data,transport):
+def test_active_probes_default_off_for_programmatic_agent(request_data,transport,investigation):
     client=Client(call('iperf__run',PAIR),final())
     result=asyncio.run(DiagnosisAgent(client).run(request_data))
-    assert len(transport)==1 and result.health=='healthy'
+    assert len(transport)==1 and result.health=='unknown'
     assert {t['function']['name'] for t in client.sent[0][1]}=={'checks__get_checks','logs__read_logs'}
     assert json.loads(client.sent[0][0][1]['content'])['unavailable_initial_tools']==[]
 
@@ -115,17 +139,17 @@ def test_existing_peer_checks_are_used_without_a_ping_plugin(request_data,transp
 
 
 @pytest.mark.parametrize('raw',[{'error':'missing binary'}, iperf_report()|dict(status='unavailable',measurements=[])])
-def test_selected_unavailable_probe_blocks_healthy(request_data,transport,monkeypatch,raw):
+def test_selected_unavailable_probe_blocks_healthy(request_data,transport,monkeypatch,raw,investigation):
     monkeypatch.setattr(agent_tools,'run_ue_iperf',lambda *a,**k:raw)
-    client=Client(call('iperf__run',PAIR),final())
+    client=Client(refresh(),call('iperf__run',PAIR),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='unknown'
     assert result.evidence[-1].result.status=='unavailable'
 
 
 @pytest.mark.parametrize('protocol',['tcp','udp'])
-def test_iperf_metrics_not_a_performance_verdict(request_data,transport,protocol):
-    client=Client(call('iperf__run',PAIR|dict(protocol=protocol)),final())
+def test_iperf_metrics_not_a_performance_verdict(request_data,transport,protocol,investigation):
+    client=Client(refresh(),call('iperf__run',PAIR|dict(protocol=protocol)),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='healthy'
     assert result.summary=='Observações recolhidas'
@@ -139,19 +163,19 @@ def test_discovery_failure_is_safe_and_does_not_call_provider(request_data,trans
     assert result.health=='unknown' and client.sent==[] and transport==[]
 
 
-def test_timeout_during_probe_cannot_return_healthy(request_data,transport,monkeypatch):
+def test_timeout_during_probe_cannot_return_healthy(request_data,transport,monkeypatch,investigation):
     release=threading.Event()
     def slow(*args,**kwargs):release.wait(2);return iperf_report()
     monkeypatch.setattr(agent_tools,'run_ue_iperf',slow)
     async def scenario():
         try:
-            result=await DiagnosisAgent(Client(call('iperf__run',PAIR)),allow_active_probes=True,timeout_seconds=.1).run(request_data)
+            result=await DiagnosisAgent(Client(refresh(),call('iperf__run',PAIR)),allow_active_probes=True,timeout_seconds=.1).run(request_data)
             assert result.health=='unknown' and result.outcome=='inconclusive'
-            assert len(result.evidence)==2
+            assert len(result.evidence)==3
             return result
         finally:release.set()
     result=asyncio.run(scenario())
-    assert len(result.evidence)==2
+    assert len(result.evidence)==3
 
 
 @pytest.mark.parametrize('protocol', ['tcp', 'udp'])
@@ -179,9 +203,9 @@ def test_cli_invalid_explicit_test_rejected_before_io(request_data,transport):
     assert transport==[]
 
 
-def test_unavailable_evidence_cannot_support_a_cause(request_data,transport,monkeypatch):
+def test_unavailable_evidence_cannot_support_a_cause(request_data,transport,monkeypatch,investigation):
     monkeypatch.setattr(agent_tools,'run_ue_iperf',lambda *a,**k:iperf_report()|dict(status='unavailable',measurements=[]))
-    client=Client(call('iperf__run',PAIR),final('diagnosed',cause='Network broken',cause_evidence_ids=['e3']))
+    client=Client(refresh(),call('iperf__run',PAIR),final('diagnosed',cause='Network broken',cause_evidence_ids=['e4']))
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True,max_corrections=0).run(request_data))
     assert result.outcome=='inconclusive' and result.cause is None
 
@@ -199,26 +223,26 @@ def test_unexecuted_budget_rejection_preserves_healthy_baseline(request_data,tra
     asyncio.run(scenario())
 
 
-def test_provider_error_after_passed_baseline_is_inconclusive(request_data,transport):
+def test_healthy_baseline_does_not_call_unavailable_provider(request_data,transport):
     from worker.planner.client import PlannerError
     class Unavailable:
         async def complete(self,*args):raise PlannerError('private provider details')
     result=asyncio.run(DiagnosisAgent(Unavailable(),allow_active_probes=True).run(request_data))
-    assert result.health=='healthy' and result.outcome=='inconclusive'
+    assert result.health=='healthy' and result.outcome=='healthy'
     assert 'private provider' not in result.model_dump_json()
 
 
-def test_iperf_udp_success_does_not_erase_unavailable_tcp(request_data,transport,monkeypatch):
+def test_iperf_udp_success_does_not_erase_unavailable_tcp(request_data,transport,monkeypatch,investigation):
     def run(*a,protocol,**kw):
         return iperf_report(protocol) if protocol=='udp' else iperf_report()|dict(status='unavailable',measurements=[])
     monkeypatch.setattr(agent_tools,'run_ue_iperf',run)
-    client=Client(call('iperf__run',PAIR),call('iperf__run',PAIR|dict(protocol='udp'),id='c2'),final())
+    client=Client(refresh(),call('iperf__run',PAIR),call('iperf__run',PAIR|dict(protocol='udp'),id='c2'),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
     assert result.health=='unknown'
 
 
 
-def test_three_vm_agent_routes_probes_to_ue_and_logs_to_core(request_data,transport):
+def test_three_vm_agent_routes_probes_to_ue_and_logs_to_core(request_data,transport,investigation):
     data=request_data.model_dump(mode='json')
     spec=data['spec'];vm=spec['virtual_machines'][0]
     spec['virtual_machines']=[vm|dict(id='vm-'+r,name='snd-'+r) for r in ('core','gnb','ue')]
@@ -227,8 +251,8 @@ def test_three_vm_agent_routes_probes_to_ue_and_logs_to_core(request_data,transp
     spec['ue_groups'][0]['vm_id']='vm-ue'
     data['failure']['vms']=[dict(role=r,vmid=130+i,ip=f'10.0.0.{5+i}') for i,r in enumerate(('core','gnb','ue'))]
     request=DiagnosisRequest.model_validate_json(json.dumps(data))
-    client=Client(call('iperf__run',PAIR),call('logs__read_logs',dict(source='amf'),id='c2'),final())
+    client=Client(refresh(),call('iperf__run',PAIR),call('logs__read_logs',dict(source='amf'),id='c2'),final())
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request))
     assert result.health=='healthy'
-    assert [host for host,_ in transport]==['10.0.0.5','10.0.0.6','10.0.0.7','10.0.0.7','10.0.0.5']
-    assert [e.vm_role for e in result.evidence[1:]]==['core','gnb','ue','ue','core']
+    assert [host for host,_ in transport]==['10.0.0.5','10.0.0.6','10.0.0.7','10.0.0.5','10.0.0.6','10.0.0.7','10.0.0.7','10.0.0.5']
+    assert [e.vm_role for e in result.evidence[1:]]==['core','gnb','ue','core','gnb','ue','ue','core']

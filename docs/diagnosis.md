@@ -52,6 +52,14 @@ measured failure already establishes `unhealthy`. Compact check summaries retain
 failures and omissions. Each iPerf query retains its own targets, protocol, direction
 and load context, including when its execution cannot produce a report.
 
+If the initial fresh checks and required peer coverage are healthy, the agent
+returns `health=healthy, outcome=healthy` immediately, without contacting the
+model or running optional probes. Explicit operator iPerf tests remain available
+through checks-only CLI/session execution. When initial observations require an
+investigation, the discovered registry tools drive the model loop. All fixed
+agent summaries are English. The discovered logs description enumerates the
+actual valid sources: core NFs, `gnb` and `ue:<group-id>` from this deployment.
+
 `outcome` describes the agent's interpretation: `healthy`, `diagnosed` or
 `inconclusive`. Model outages, invalid responses, context/round/call limits and model
 timeouts preserve the session's current health. Thus `healthy/inconclusive` is valid.
