@@ -66,7 +66,7 @@ def _json_object(content: str) -> dict:
 
 
 def _prompt() -> str:
-    return '''You are the SND Diagnosis agent. Respond in Portuguese using one JSON object.
+    return '''You are the SND Diagnosis agent. Respond in English using one JSON object.
 Use supplied observations and available diagnostic tools to explain what is wrong with the network.
 You are strictly informative. NEVER propose fixes, commands, replacement plans, configuration
 changes, troubleshooting instructions to repair a service, or actions for the user to apply.
