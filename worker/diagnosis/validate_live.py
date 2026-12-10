@@ -21,6 +21,7 @@ from .agent import DiagnosisAgent
 from .evidence import _bounded, _scrub
 from .iperf import IperfQuery, authorize
 from .session import DiagnosisSession
+from .presentation import report_text
 
 CASES = ('healthy', 'service_failure', 'missing_session', 'icmp_blocked', 'iperf_unavailable', 'interrupted', 'recovered')
 CHECKER = Path(__file__).resolve().parents[2] / 'infrastructure/ansible/roles/check/files/snd_check.py'
@@ -261,7 +262,8 @@ def main(argv=None):
         return 2
     except KeyboardInterrupt:
         return 130
-    print(json.dumps(dict(status=report['status'], acceptance=report['acceptance'], report=str(args.output))))
+    print(report_text(report))
+    print(f'Full JSON report: {args.output}')
     if args.preflight:
         return 0 if report['preflight']['status'] == 'ready' else 2
     if report['status'] == 'interrupted':

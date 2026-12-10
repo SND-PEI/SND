@@ -188,12 +188,16 @@ def test_no_model_cli_runs_explicit_iperf_via_same_registry(request_data,transpo
 def test_cli_operator_metadata_and_test_files(tmp_path,request_data,transport,capsys):
     request=tmp_path/'request.json';request.write_text(request_data.model_dump_json())
     plugins=tmp_path/'plugins.json';plugins.write_text(json.dumps([dict(plugin_id='checks',name='checks',description='checks',version='1.0.0',enabled=True)]))
-    assert cli.main(['--request',str(request),'--checks-only','--plugins',str(plugins),'--no-active-probes'])==0
-    data=json.loads(capsys.readouterr().out)
+    output=tmp_path/'checks-result.json'
+    assert cli.main(['--request',str(request),'--checks-only','--plugins',str(plugins),'--no-active-probes','--output',str(output)])==0
+    assert 'Network checks' in capsys.readouterr().out
+    data=json.loads(output.read_text())
     assert data['health']=='healthy' and len(transport)==1
     tests=tmp_path/'tests.json';tests.write_text(json.dumps([dict(tool='iperf__run',arguments=PAIR)]))
-    assert cli.main(['--request',str(request),'--checks-only','--tests',str(tests)])==0
-    data=json.loads(capsys.readouterr().out)
+    output=tmp_path/'iperf-result.json'
+    assert cli.main(['--request',str(request),'--checks-only','--tests',str(tests),'--output',str(output)])==0
+    assert 'iPerf' in capsys.readouterr().out
+    data=json.loads(output.read_text())
     assert data['evidence'][-1]['tool']=='iperf'
 
 

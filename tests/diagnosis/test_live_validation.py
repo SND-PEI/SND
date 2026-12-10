@@ -121,7 +121,7 @@ def test_cli_offline_preflight_produces_not_run_report(tmp_path,capsys):
     path=tmp_path/'preflight.json'
     assert live.main(['--preflight','--output',str(path),'--env-file',str(tmp_path/'absent')])==2
     assert json.loads(path.read_text())['status']=='not_run'
-    assert 'pending_live_execution' in capsys.readouterr().out
+    assert 'Manual review is still required' in capsys.readouterr().out
 
 
 def test_runtime_adapter_is_fixed_command_and_bounded(monkeypatch):
@@ -197,3 +197,27 @@ def test_peer_fault_expectations_use_normal_check_evidence(request_data,transpor
     assert report['observed_health']==('unhealthy' if case=='icmp_blocked' else 'unknown')
     assert [e['tool'] for e in report['evidence']]==['deployment_result','get_checks','read_logs','iperf','iperf']
     assert not any('--ping-json' in command or '--ue-peers-only' in command for command in transport)
+
+
+def test_text_summarizes_actual_checks_and_iperf(request_data, transport):
+    report = asyncio.run(live.validate(request_data))
+    text = live.report_text(report)
+    assert '2 passed, 0 failed' in text
+    assert 'iPerf TCP: passed' in text and 'iPerf UDP: passed' in text
+    assert '0.90 Mbps received' in text and '10% UDP loss' in text
+    assert 'QoS compliance' in text and 'Independent agent' not in text
+
+
+@pytest.mark.parametrize('state', ['blocked', 'incomplete', 'interrupted'])
+def test_text_does_not_claim_success_for_incomplete_runs(state):
+    text = live.report_text(dict(status=state, evidence=[]))
+    assert state in text and 'undetermined' in text
+    assert 'checks passed' not in text
+
+
+def test_text_distinguishes_failures_from_unavailable_probes():
+    text = live.report_text(dict(status='observed', observed_health='unhealthy', evidence=[
+        dict(tool='get_checks', output=dict(checks=[dict(name='ue_registered', passed=False)]), result=dict(status='fail')),
+        dict(tool='iperf', output=dict(protocol='tcp'), result=dict(status='unavailable', measurements=[]))]))
+    assert 'ue_registered: failed' in text and 'iPerf TCP: unavailable' in text
+    assert 'Mbps' not in text

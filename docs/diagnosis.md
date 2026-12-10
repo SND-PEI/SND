@@ -329,3 +329,15 @@ reviewer and any defect/fix/retest. The reviewer must confirm that the model:
 
 Only actual VM/Skynet evidence plus completed manual review closes this stage.
 Do not advance to persistence/API on the strength of the automated suite alone.
+
+The live validation CLI displays a short, deterministic text summary of recorded
+checks and TCP/UDP measurements, followed by the private JSON report path.
+The JSON file remains complete and unchanged in structure. Any independent agent
+assessment is labelled separately; runner observations are not injected into it.
+Unavailable or incomplete probes do not count as successful tests, and measured
+traffic does not imply QoS compliance or automatic acceptance.
+
+The normal Diagnosis CLI also prints text by default and stores the complete
+result privately at `--output PATH` (or a unique `.diagnosis-lab/diagnosis-*.json`
+file when omitted). Existing files are never overwritten. Consumers requiring
+JSON should read this file rather than parse standard output.

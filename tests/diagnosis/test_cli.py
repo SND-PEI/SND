@@ -73,3 +73,19 @@ def test_default_probe_selection_does_not_send_peer_traffic(monkeypatch):
     assert commands == ['sudo snd-check --timeout 5']
     assert result['health'] == 'healthy'
     assert all(e['tool'] != 'ue_connectivity' for e in result['evidence'])
+
+
+def test_cli_prints_text_and_saves_private_json(tmp_path, monkeypatch, capsys):
+    request = tmp_path / 'request.json'
+    request.write_text(live_request().model_dump_json())
+    output = tmp_path / 'result.json'
+    async def execute(*args, **kwargs):
+        return dict(health='unknown', summary='Not enough observations.', evidence=[])
+    monkeypatch.setattr(cli, 'execute', execute)
+    assert cli.main(['--request', str(request), '--output', str(output)]) == 0
+    text = capsys.readouterr().out
+    assert 'Not enough observations.' in text
+    assert not text.startswith('{')
+    assert json.loads(output.read_text())['health'] == 'unknown'
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert cli.main(['--request', str(request), '--output', str(output)]) == 2
