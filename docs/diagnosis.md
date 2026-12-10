@@ -90,6 +90,13 @@ attempts, 16 KiB outputs and bounded logs. A three-VM check costs three attempts
 Cancellation propagates and retires the registry because an SSH thread may continue
 privately under watchdogs. Returned evidence snapshots remain independent.
 
+Normal checker subprocesses (`systemctl`, `journalctl`, `mongosh`, `nft` and normal
+session discovery) have no implicit five-second timeout. Peer discovery/probes keep
+their explicit per-DNN deadlines; the SSH and diagnosis deadlines still apply.
+Large log responses retain the newest complete scrubbed entries within 16,384 UTF-8
+bytes, return those entries in chronological order and report exact omission counts.
+An oversized newest entry is omitted whole; it does not discard other usable entries.
+
 The model loop retains #92's budget feedback and final-answer opportunity: at most
 8 rounds, 12 model calls, 2 answer corrections, 64 KiB messages, 256 KiB context and
 300 seconds overall (configurable to 600). Tool budget rejection preserves evidence
@@ -124,4 +131,45 @@ validated before session startup, and requires checks-only. For example:
 Replace these example identities with authorized deployed UEs. Both model and CLI
 execution use the same registry, policy, budget and evidence boundary. Deployment
 Ansible provisions scripts/packages; the agent does not install dependencies or
-alter routes. See the [plugin reference](../worker/diagnosis/plugins/README.md).
+alter routes. The registry policy, execution boundary and CLI are documented here;
+there is no separate plugin or implementation-review guide.
+
+
+## Live acceptance before merge
+
+Automated tests control HTTP/SSH I/O; they do not establish live VM/UE connectivity,
+cleanup or model interpretation quality. The existing #94/#95 clone acceptance
+requirements remain pending. Supply designated disposable S2/S3 deployments, their
+actual NetworkSpecs/revisions and inventories, and operator-owned access. Include a
+sample larger than 64 UEs for #94 and at least two same-DNN UEs for iPerf in S3.
+Do not substitute active deployments or fixture identities.
+
+Templates missing iPerf3 need preparation through `infrastructure/ansible/install.yml`
+and the normal operator workflow. Inspect the new clones' `iperf3 --version`, keep the
+automatic daemon disabled and install the checker/limits module through the check
+role. Worker and VM safety limits must agree. Older templates must still support
+normal checks, with only optional iPerf reporting unavailable.
+
+Start with normal checks, then explicit CLI measurements using private request/test
+files and the actual DNN/IMSIs. Exercise TCP/UDP and forward/reverse, varying duration,
+bitrate and streams within operator limits. Record exact deployment IDs/revision,
+versions, parameters, timestamps, raw output/exit codes, normalized evidence and
+process/socket ownership before and after each run. Keep credentials and subscriber
+secrets out of captures. Verify actual PDU interfaces and routes, rather than assuming
+traffic traverses the data plane. Operator-approved captures can confirm that path.
+
+| Acceptance case | Required observation |
+| --- | --- |
+| Normal S2/S3 and >64-UE sample | Single checker invocation, correct DNN sample coverage, bounded evidence reaching the agent, isolated ims handled correctly. |
+| Completed TCP/UDP, both directions, varied load | Actual measurements and units; pass means completed even with low throughput/high loss. |
+| Communication failure with unchanged sessions and owned listener | Actual iPerf error/exit and valid prerequisites; fail with no fabricated metrics. |
+| Missing binary/session/module or invalid limits configuration | Unavailable optional test; ordinary checks still execute and safety limits are not bypassed. |
+| Changed/ambiguous addresses or foreign listener | Unavailable; no target substitution or unrelated process termination. |
+| Concurrent tests, timeout, interruption or SSH loss | VM lock, bounded owned processes/watchdogs and cleanup; no overlapping unauthorized load. |
+| Model outage, invalid answer and budget exhaustion | Preserve observed health and actual evidence; interpretation can remain inconclusive. |
+| Live model explanations | Valid source/reference selection, grounded measurement explanations and uncertainty; no repair advice or invented QoS verdict. |
+
+Fault injection belongs only on designated disposable clones with an independent
+cleanup path. Restore each controlled fault and attach actual captures/results to
+the relevant PRs, distinguishing executed from untested cases. Upstream-derived
+fixtures in `tests/check/fixtures/iperf` are not laboratory observations.
