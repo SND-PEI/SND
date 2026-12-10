@@ -27,7 +27,7 @@ SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+)
 NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
-def run(*cmd: str, timeout: float = 5) -> tuple[int, str]:
+def run(*cmd: str, timeout: float | None = None) -> tuple[int, str]:
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout + p.stderr
 
