@@ -1,12 +1,11 @@
 """Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop).
 
-    PYTHONPATH=backend python -m worker.jobs [--no-rag]
+    PYTHONPATH=backend python -m worker.jobs
 
 Needs DATABASE_URL (same database as the API), the deployment settings (.env: PROXMOX_*, SND_SSH_KEY),
-SKYNET_API_KEY for the Planner and, unless --no-rag, the RAG settings (IT_EMBEDDING_MODEL + built index).
+SKYNET_API_KEY and IT_EMBEDDING_MODEL for the Planner and its RAG tool.
 """
 
-import argparse
 import asyncio
 import json
 import os
@@ -67,26 +66,25 @@ def planner_history(db: Session, job: Job, request: Message) -> list[HistoryMess
     return history
 
 
-async def plan(text: str, history: list[HistoryMessage], with_rag: bool):
-    """The Planner with its read-only tools: Proxmox resources and, unless turned off, RAG."""
+async def plan(text: str, history: list[HistoryMessage]):
+    """The Planner with its read-only tools: Proxmox resources and RAG."""
     from worker.planner.agent import PlannerAgent
     from worker.planner.client import SkynetClient, SkynetSettings
     from worker.planner.plugins import InMemoryPluginRepository, create_registry
 
     records = [PluginMetadata(plugin_id="proxmox", name="Proxmox", description="Observed resources",
+                              version="1.0.0", enabled=True),
+               PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
                               version="1.0.0", enabled=True)]
-    if with_rag:
-        records.append(PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
-                                      version="1.0.0", enabled=True))
     registry = create_registry(InMemoryPluginRepository(records))
     await registry.load()
     agent = PlannerAgent(SkynetClient(SkynetSettings.from_env()), registry)
     return await agent.plan(text, history=history)
 
 
-def run_planning_job(db: Session, job: Job, with_rag: bool) -> None:
+def run_planning_job(db: Session, job: Job) -> None:
     request = db.get(Message, job.triggering_message_id)
-    result = asyncio.run(plan(request.text, planner_history(db, job, request), with_rag))
+    result = asyncio.run(plan(request.text, planner_history(db, job, request)))
     answer = Message(conversation_id=job.conversation_id, sender="assistant")
     if result.status == "proposal":
         # One spec per conversation; every proposal is its next version.
@@ -194,13 +192,10 @@ def fail(db: Session, job: Job, error: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="SND job worker")
-    parser.add_argument("--no-rag", action="store_true", help="plan without the RAG tool (testing only)")
-    with_rag = not parser.parse_args().no_rag
     load_dotenv(ROOT / ".env", override=False)
     url = os.environ["DATABASE_URL"]
     engine = create_engine(url, pool_pre_ping=True)
-    print(f"worker: waiting for jobs (RAG {'on' if with_rag else 'OFF'})", flush=True)
+    print("worker: waiting for jobs", flush=True)
     while True:
         with Session(engine, expire_on_commit=False) as db:
             job = take_job(db)
@@ -210,7 +205,7 @@ def main() -> None:
             print(f"worker: job {job.id} ({job.type})", flush=True)
             try:
                 if job.type == "planning":
-                    run_planning_job(db, job, with_rag)
+                    run_planning_job(db, job)
                 elif job.type == "stop":
                     run_stop_job(db, job)
                 else:
