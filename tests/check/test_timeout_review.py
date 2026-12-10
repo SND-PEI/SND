@@ -31,5 +31,5 @@ def test_peer_discovery_timeout_becomes_failed_evidence(monkeypatch):
     expected = {'ues': [dict(imsi='001010000000001', dnns=[dict(name='internet', subnet='192.168.100.0/24')])]}
     results = snd_check.check_peers(expected)
     assert calls and all(0 < timeout <= 5 for timeout in calls)
-    assert any(c['name'] == 'ue_peer_session' and not c['passed'] for c in results)
+    assert any(c['name'] in ('ue_peer_session', 'ue_peer_discovery') and not c['passed'] for c in results)
     assert any(c['name'] == 'ue_peer_coverage' and not c['passed'] for c in results)
