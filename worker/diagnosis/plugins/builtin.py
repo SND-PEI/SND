@@ -21,7 +21,7 @@ class ChecksPlugin:
         return [PluginTool(
             name='get_checks',
             description='Refresh deployment-owned VM checks, including active ICMP; return actual evidence.',
-            input_model=NoArguments, handler=self.get_checks, read_only=False, effect='active_probe',
+            input_model=NoArguments, handler=self.get_checks, read_only=True, effect='observation',
         )]
 
     def get_checks(self, arguments: NoArguments) -> dict:
@@ -39,7 +39,7 @@ class LogsPlugin:
 
     def get_tools(self) -> list[PluginTool]:
         return [PluginTool(
-            name='read_logs', description='Read bounded current-invocation logs of a component in this deployment.',
+            name='read_logs', description='Read bounded logs since deploy or a number of minutes of a component in this deployment.',
             input_model=LogQuery, handler=self.read_logs, read_only=True, effect='observation',
         )]
 

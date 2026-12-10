@@ -38,7 +38,7 @@ def report(protocol='tcp'):
 
 
 def registry(request, active=True, enabled=True):
-    return create_registry(InMemoryPluginRepository([PluginMetadata(plugin_id='iperf', name='iperf',
+    return create_registry(InMemoryPluginRepository([PluginMetadata(plugin_id='iperf', agent='diagnosis', name='iperf',
         description='throughput', version='1.0.0', enabled=enabled)]), request, allow_active_probes=active)
 
 

@@ -28,12 +28,11 @@ class SQLAlchemyPluginRepository:
 
         return self._to_metadata(plugin)
 
-    async def list_enabled(self) -> list[PluginMetadata]:
-        result = await self.db.execute(
-            select(Plugin).where(
-                Plugin.enabled.is_(True)
-            )
-        )
+    async def list_enabled(self, agent: str | None = None) -> list[PluginMetadata]:
+        statement = select(Plugin).where(Plugin.enabled.is_(True))
+        if agent is not None:
+            statement = statement.where(Plugin.agent == agent)
+        result = await self.db.execute(statement)
 
         return [
             self._to_metadata(plugin)

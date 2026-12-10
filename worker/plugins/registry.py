@@ -20,10 +20,12 @@ class RegistryError(RuntimeError):
 class PluginRegistry:
     def __init__(
         self, repository: PluginRepository, factories: Mapping[str, Callable[[PluginMetadata], Plugin]], *,
+        agent: str | None = None,
         allowed_effects: frozenset[str] = frozenset({"observation"}),
     ) -> None:
         if not isinstance(allowed_effects, frozenset) or not allowed_effects <= {"observation", "active_probe"}:
             raise ValueError("Only observations and explicitly authorized active probes are supported.")
+        self._agent = agent
         self._allowed_effects = allowed_effects
         self._repository = repository
         # Lista explícita de implementações autorizadas, definida pela aplicação.
@@ -37,11 +39,13 @@ class PluginRegistry:
         self._tools = {}
         tools: dict[str, PluginTool] = {}
         try:
-            records = await self._repository.list_enabled()
+            records = await self._repository.list_enabled(self._agent) if self._agent else await self._repository.list_enabled()
         except Exception:
             raise RegistryError("Could not load plugin records.") from None
         seen_plugins: set[str] = set()
         for record in records:
+            if self._agent and record.agent != self._agent:
+                continue
             if record.enabled is not True:
                 continue
             if not re.fullmatch(r"[a-z][a-z0-9_-]*", record.plugin_id) or "__" in record.plugin_id:

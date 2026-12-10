@@ -10,7 +10,7 @@ from pydantic import Field, ValidationError, model_validator
 from shared.models.diagnosis import DiagnosisRequest, DiagnosisResult, Text
 from shared.models.network_spec import ContractModel
 from worker.planner.client import AssistantMessage, PlannerError
-from .evidence import EvidenceCollector, LogQuery, _bounded, _scrub
+from .evidence import EvidenceCollector, LogQuery, CORE_SOURCES, _bounded, _scrub
 
 MAX_ROUNDS = 8
 MAX_TOOL_CALLS = 12
@@ -63,7 +63,7 @@ def _json_object(content: str) -> dict:
 
 
 def _prompt() -> str:
-    return '''You are the SND Diagnosis agent. Respond in Portuguese using one JSON object.
+    return '''You are the SND Diagnosis agent. Respond in English using one JSON object.
 Use supplied observations and available diagnostic tools to explain what is wrong with the network.
 You are strictly informative. NEVER propose fixes, commands, replacement plans, configuration
 changes, troubleshooting instructions to repair a service, or actions for the user to apply.
@@ -87,8 +87,8 @@ Return JSON matching this schema, without Markdown or additional keys:
 ''' + json.dumps(AgentAnswer.model_json_schema(), ensure_ascii=False)
 
 
-def _tools() -> list[dict]:
-    return [
+def _tools(request: DiagnosisRequest) -> list[dict]:
+    tools = [
         {'type': 'function', 'function': {
             'name': 'get_checks', 'description': 'Refresh checks on the deployment VMs; returns attributed evidence.',
             'parameters': {'type': 'object', 'properties': {}, 'additionalProperties': False}}},
@@ -96,6 +96,12 @@ def _tools() -> list[dict]:
             'name': 'read_logs', 'description': 'Read current-invocation logs of a component in this deployment.',
             'parameters': LogQuery.model_json_schema()}},
     ]
+    for tool in tools:
+        if tool['function']['name'] == 'read_logs':
+            tool['function']['description'] = (
+                'Read logs since deploy or a number of minutes. Valid sources: '
+                + ', '.join(sorted(CORE_SOURCES | {'gnb'} | {f'ue:{g.id}' for g in request.spec.ue_groups})))
+    return tools
 
 
 def observed_health(request: DiagnosisRequest, evidence) -> str:
@@ -161,7 +167,7 @@ class DiagnosisAgent:
 
         spec = _bounded(request.spec.model_dump(mode='json'))
         if 'error' in spec:
-            return inconclusive('O plano excede os limites de contexto do diagnóstico.')
+            return inconclusive('The plan exceeds the diagnosis context limits.')
         context = dict(spec=spec, base_version=request.spec_version, purpose=request.purpose,
                        evidence=[e.model_dump(mode='json') for e in collector.evidence])
         messages = [{'role': 'system', 'content': _prompt()},
@@ -169,17 +175,22 @@ class DiagnosisAgent:
         used_ids: set[str] = set()
         calls_used = corrections = 0
         try:
+            deadline = asyncio.get_running_loop().time() + self.timeout_seconds
             async with asyncio.timeout(self.timeout_seconds):
                 await asyncio.to_thread(collector.checks)
                 health = observed_health(request, collector.evidence)
+                if health == 'healthy':
+                    return DiagnosisResult(**identity, health=health, outcome='healthy',
+                                           summary='The executed checks passed; unmeasured performance is outside this observation.',
+                                           evidence=collector.evidence)
                 context.update(observed_health=health, evidence=[e.model_dump(mode='json') for e in collector.evidence])
                 messages[1]['content'] = json.dumps(context, ensure_ascii=False)
-                for _ in range(self.max_rounds):
+                for round_index in range(self.max_rounds):
                     if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) > MAX_CONTEXT_BYTES:
-                        return inconclusive('O diagnóstico atingiu o limite de contexto.')
-                    answer = await self.client.complete(messages, _tools())
+                        return inconclusive('Diagnosis reached its context limit.')
+                    answer = await self.client.complete(messages, [] if calls_used >= self.max_tool_calls or collector.remaining_calls == 0 or round_index == self.max_rounds - 1 else _tools(request))
                     if len(answer.model_dump_json().encode('utf-8')) > MAX_MESSAGE_BYTES:
-                        return inconclusive('O modelo devolveu uma resposta demasiado extensa.')
+                        return inconclusive('The model returned an oversized response.')
                     calls = answer.tool_calls or []
                     if not calls:
                         try:
@@ -189,37 +200,47 @@ class DiagnosisAgent:
                             evidence = collector.evidence
                             if health == 'healthy':
                                 return DiagnosisResult(**identity, health=health, outcome='healthy',
-                                                       summary='Os checks executados passaram nesta observação; consulta a cobertura das ferramentas.',
+                                                       summary='The executed checks passed in this observation; health covers only the tests performed.',
                                                        evidence=evidence)
                             if parsed.outcome == 'healthy':
                                 raise ValueError('healthy requires complete successful observations')
                             by_id = {e.id: e for e in evidence}
                             for ref in parsed.cause_evidence_ids:
                                 item = by_id.get(ref)
-                                if item is None or not item.output or (isinstance(item.output, dict) and 'error' in item.output):
-                                    raise ValueError('unsupported evidence reference')
+                                if item is None:
+                                    raise ValueError(f'unknown evidence ID: {ref}')
+                                if not item.output or (isinstance(item.output, dict) and 'error' in item.output
+                                        and item.output['error'] not in {'vm_address_unavailable', 'checks_unavailable', 'logs_unavailable'}):
+                                    raise ValueError(f'unsupported evidence reference: {ref}')
                             result = DiagnosisResult(**identity, health=health, evidence=evidence,
                                                      **parsed.model_dump())
                             # Scrub model-generated free text as well as tool output.
                             return DiagnosisResult.model_validate_json(json.dumps(_scrub(result.model_dump(mode='json'))))
-                        except (ValueError, ValidationError, RecursionError):
+                        except (ValueError, ValidationError, RecursionError) as error:
                             if corrections >= self.max_corrections:
-                                return inconclusive('O modelo não produziu um diagnóstico válido dentro do limite de correções.')
+                                return inconclusive('The model did not produce a valid diagnosis within the correction limit.')
                             corrections += 1
                             messages.append({'role': 'user', 'content':
-                                             'Invalid result. Return only schema-valid JSON. Use existing evidence IDs, '
+                                             'Invalid result: ' + str(_scrub(str(error)))[:2000] + '. Return only schema-valid JSON. Use existing evidence IDs, '
                                              'no corrections, repair suggestions, identity or evidence fields. '
                                              'If uncertain return inconclusive. Do not invent observations.'})
                             continue
                     ids = [call.id for call in calls]
-                    if (len(calls) + calls_used > self.max_tool_calls or len(ids) != len(set(ids))
+                    if (len(ids) != len(set(ids))
                             or used_ids.intersection(ids) or any(not CALL_ID.fullmatch(i) for i in ids)):
-                        return inconclusive('O modelo excedeu os limites de chamadas ou devolveu identificadores inválidos.')
-                    calls_used += len(calls)
+                        return inconclusive('The model returned invalid tool call identifiers.')
                     used_ids.update(ids)
                     # No free-form assistant content or raw arguments are replayed.
                     assistant_calls, responses = [], []
                     for call in calls:
+                        if calls_used >= self.max_tool_calls or deadline - asyncio.get_running_loop().time() <= min(30, self.timeout_seconds / 4):
+                            assistant_calls.append({'id': call.id, 'type': 'function', 'function': {
+                                'name': 'unavailable_tool', 'arguments': '{}'}})
+                            responses.append({'role': 'tool', 'tool_call_id': call.id, 'content': json.dumps({
+                                'error': 'tool_budget_exhausted',
+                                'instruction': 'No more tool calls. Return a final answer using existing evidence.'})})
+                            continue
+                        calls_used += 1
                         arguments = {}
                         name = call.function.name
                         try:
@@ -239,8 +260,10 @@ class DiagnosisAgent:
                         except (ValueError, ValidationError, RecursionError):
                             arguments = {}
                             output = {'error': 'invalid_tool_or_arguments'}
-                        except RuntimeError:
-                            return inconclusive('O diagnóstico atingiu o limite de recolha de evidências.')
+                        except RuntimeError as error:
+                            if str(error) not in {'evidence call budget exhausted', 'insufficient evidence call budget for checks'}:
+                                raise
+                            output = {'error': 'evidence_budget_exhausted', 'instruction': 'No more evidence collection. Return a final answer using existing evidence.'}
                         assistant_calls.append({'id': call.id, 'type': 'function', 'function': {
                             'name': name if name in {'get_checks', 'read_logs'} else 'unavailable_tool',
                             'arguments': json.dumps(_scrub(arguments))}})
@@ -249,7 +272,7 @@ class DiagnosisAgent:
                     messages.append({'role': 'assistant', 'tool_calls': assistant_calls})
                     messages.extend(responses)
         except TimeoutError:
-            return inconclusive('O diagnóstico atingiu o tempo máximo de execução.')
+            return inconclusive('Diagnosis reached its execution time limit.')
         except PlannerError:
-            return inconclusive('O serviço do modelo não está disponível para concluir o diagnóstico.')
-        return inconclusive('O diagnóstico atingiu o limite de rondas do modelo.')
+            return inconclusive('The model service is unavailable to complete diagnosis.')
+        return inconclusive('Diagnosis reached its model round limit.')

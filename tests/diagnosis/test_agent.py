@@ -135,16 +135,17 @@ def test_duplicate_call_ids_stop_before_second_tool(diagnosis_request):
 
 
 def test_tool_budget_and_round_limit(diagnosis_request):
-    client = FakeClient(call('unknown', call_id='c1'), call('unknown', call_id='c2'))
-    assert run(client, diagnosis_request, max_tool_calls=1).outcome == 'inconclusive'
+    client = FakeClient(call('unknown', call_id='c1'), call('unknown', call_id='c2'), final())
+    assert run(client, diagnosis_request, max_tool_calls=1).outcome == 'diagnosed'
+    assert 'tool_budget_exhausted' in client.sent[-1][0][-1]['content']
     assert run(FakeClient(call('unknown')), diagnosis_request, max_rounds=1).outcome == 'inconclusive'
 
 
 def test_collector_budget_stops_even_with_calls_remaining(diagnosis_request, monkeypatch):
     monkeypatch.setattr('worker.diagnosis.agent.EvidenceCollector.logs',
-                        lambda *a: (_ for _ in ()).throw(RuntimeError('budget exhausted')))
-    result = run(FakeClient(call(arguments={'source': 'amf'})), diagnosis_request)
-    assert result.outcome == 'inconclusive'
+                        lambda *a: (_ for _ in ()).throw(RuntimeError('evidence call budget exhausted')))
+    result = run(FakeClient(call(arguments={'source': 'amf'}), final()), diagnosis_request)
+    assert result.outcome == 'diagnosed'
 
 
 def test_client_error_is_safe(diagnosis_request):
@@ -281,3 +282,29 @@ def test_prompt_and_schema_are_strictly_informative(diagnosis_request):
     assert '"proposed_spec"' not in prompt
     assert 'proposal' not in result.model_dump()
     assert result.evidence[1].result.status == 'fail'
+
+
+def test_healthy_initial_checks_skip_provider(diagnosis_request, monkeypatch):
+    data = diagnosis_request.model_dump(mode="json")
+    data.pop("include_peer_checks", None)
+    diagnosis_request = DiagnosisRequest.model_validate(data)
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(ok=True,
+                        checks=[dict(name='registration', passed=True)], error_lines=[]))
+    client = FakeClient()
+    result = run(client, diagnosis_request)
+    assert result.outcome == 'healthy' and result.evidence and not client.sent
+
+
+def test_specific_validation_feedback_and_log_sources(diagnosis_request):
+    client = FakeClient(final(cause_evidence_ids=['missing']), final())
+    assert run(client, diagnosis_request).outcome == 'diagnosed'
+    assert 'unknown evidence ID: missing' in client.sent[1][0][-1]['content']
+    logs = next(t for t in client.sent[0][1] if t['function']['name'] == 'read_logs')['function']
+    assert 'amf' in logs['description'] and 'ue:' + diagnosis_request.spec.ue_groups[0].id in logs['description']
+    assert 'since' in logs['parameters']['properties']
+
+
+def test_observed_vm_address_failure_can_support_cause(diagnosis_request):
+    diagnosis_request.failure.vms[0].ip = None
+    result = run(FakeClient(final(cause='VM has no available address', cause_evidence_ids=['e2'])), diagnosis_request)
+    assert result.outcome == 'diagnosed'
