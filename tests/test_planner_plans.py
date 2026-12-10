@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from shared.models.planner_history import HistoryMessage
 from worker.planner.client import PlannerError
 from worker.planner.conversation import PlannerConversation
-from worker.planner.results import PlanProposal, ClarificationRequest, PlanningBlocked, parse_result
+from worker.planner.results import PlanProposal, ClarificationRequest, PlanningBlocked, RESULT_ADAPTER, parse_result
 from test_planner_agent import build as build_agent, call, completion
 
 
@@ -435,3 +435,49 @@ def test_debug_write_failure_preserves_validation_error(tmp_path):
     with pytest.raises(PlannerError, match='Debug response could not be saved'):
         asyncio.run(agent.plan('Rede'))
     assert path.read_text() == 'existing'
+
+
+def test_truncated_json_is_corrected_with_server_schema_and_without_tools():
+    # Seen live on Skynet: the final "}" missing from a long proposal.
+    truncated = json.dumps(proposal())[:-1]
+    agent, requests, read, _ = build([completion(calls=[call()]), completion(content=truncated), final(proposal())])
+    assert isinstance(asyncio.run(agent.plan('Rede 5G com 2 UEs')), PlanProposal)
+    assert 'tools' in requests[0] and 'response_format' not in requests[0]
+    correction = requests[2]
+    assert 'tools' not in correction and 'tool_choice' not in correction
+    assert correction['response_format']['type'] == 'json_schema'
+    assert correction['response_format']['json_schema']['schema'] == RESULT_ADAPTER.json_schema()
+    # The tool results stay in the history the correction sees.
+    assert any(message['role'] == 'tool' for message in correction['messages'])
+    read.assert_awaited_once()
+
+
+def test_extra_key_is_corrected_with_server_schema():
+    extra = {**proposal(), 'note': 'not in the schema'}
+    agent, requests, _, _ = build([completion(calls=[call()]), final(extra), final(proposal())])
+    assert isinstance(asyncio.run(agent.plan('Rede')), PlanProposal)
+    assert 'response_format' in requests[2] and 'tools' not in requests[2]
+
+
+def test_missing_tool_correction_keeps_tools_and_no_schema():
+    agent, requests, _, _ = build([final(proposal()), completion(calls=[call()]), final(proposal())])
+    assert isinstance(asyncio.run(agent.plan('Rede')), PlanProposal)
+    assert 'tools' in requests[1] and 'response_format' not in requests[1]
+
+
+def test_constrained_correction_is_still_validated_and_bounded():
+    truncated = json.dumps(proposal())[:-1]
+    agent, requests, _, _ = build([completion(calls=[call()]), completion(content=truncated),
+                                   completion(content=truncated)], max_corrections=1)
+    with pytest.raises(PlannerError, match='correction limit'):
+        asyncio.run(agent.plan('Rede'))
+    assert len(requests) == 3
+
+
+def test_client_refuses_response_format_with_tools():
+    agent, requests, _, _ = build([])
+    with pytest.raises(ValueError, match='cannot be combined'):
+        asyncio.run(agent.client.complete([{'role': 'user', 'content': 'x'}],
+                                          [{'type': 'function', 'function': {'name': 't'}}],
+                                          response_format={'type': 'json_object'}))
+    assert requests == []
