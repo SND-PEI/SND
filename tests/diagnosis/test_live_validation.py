@@ -2,7 +2,6 @@ import asyncio
 import hashlib
 import importlib.util
 import json
-import shlex
 from pathlib import Path
 from uuid import uuid4
 
@@ -39,16 +38,10 @@ def metadata(request):
 @pytest.fixture
 def transport(monkeypatch,request_data):
     commands=[]
-    def ssh(host,command):
+    def ssh(host,command,**kwargs):
         commands.append(command)
         if '--runtime-info' in command:return 0,json.dumps(metadata(request_data))
         if 'snd-logs' in command:return 0,'[]'
-        if '--ping-json' in command:
-            args=shlex.split(command);src=args[args.index('--source-imsi')+1];dst=args[args.index('--destination-imsi')+1]
-            return 0,json.dumps(dict(schema_version='1.0',groups=[dict(dnn='internet',coverage=dict(strategy='single',requested=1,executed=1))],
-                probes=[dict(dnn='internet',source_imsi=src,destination_imsi=dst,source_ip='192.168.100.'+('21' if src==A else '42'),
-                destination_ip='192.168.100.'+('42' if dst==B else '21'),status='pass',detail='measured',measurements=[
-                dict(name='transmitted',value=3,unit='count'),dict(name='received',value=3,unit='count'),dict(name='loss',value=0,unit='percent')])]))
         if '--iperf-json' in command:
             protocol='udp' if '--protocol udp' in command else 'tcp'
             metrics=[dict(name='sent_bitrate',value=1000000,unit='bps'),dict(name='received_bitrate',value=900000,unit='bps')]
@@ -57,7 +50,7 @@ def transport(monkeypatch,request_data):
             return 0,json.dumps(dict(schema_version='1.0',dnn='internet',source_imsi=A,destination_imsi=B,
                 source_ip='192.168.100.21',destination_ip='192.168.100.42',protocol=protocol,duration=3,bitrate=1000000,
                 status='pass',detail='completed',measurements=metrics))
-        return 0,json.dumps(dict(ok=True,checks=[dict(name='service',passed=True)],error_lines=[]))
+        return 0,json.dumps(dict(ok=True,checks=[dict(name='service',passed=True),dict(name='ue_peer_coverage',target='internet',passed=True)],error_lines=[]))
     monkeypatch.setattr(agent_tools,'_ssh',ssh)
     return commands
 
@@ -100,8 +93,11 @@ def test_real_registry_adapter_flow_never_self_certifies_lab_acceptance(request_
     assert report['status']=='observed' and report['expectation']=='met'
     assert report['acceptance']=='pending_manual_review'
     assert report['cleanup']['status']=='no_new_processes_observed'
-    assert [e['tool'] for e in report['evidence']]==['deployment_result','get_checks','read_logs','ping','ping','iperf','iperf']
-    assert len(transport)==8 and transport[0]==transport[-1]=='sudo snd-check --runtime-info'
+    assert [e['tool'] for e in report['evidence']]==['deployment_result','get_checks','read_logs','iperf','iperf']
+    assert len(transport)==6 and transport[0]==transport[-1]=='sudo snd-check --runtime-info'
+    assert report['observed_health']=='healthy'
+    assert sum(command=='sudo snd-check --timeout 5' for command in transport)==1
+    assert not any('--ping-json' in command or '--ue-peers-only' in command for command in transport)
 
 
 def test_cleanup_detects_reused_pid_and_does_not_kill_processes(request_data):
@@ -184,3 +180,20 @@ def test_ready_preflight_is_not_a_live_pass(tmp_path,request_data):
     report=json.loads(output.read_text())
     assert report['status']=='not_run' and report['preflight']['status']=='ready'
     assert report['acceptance']=='pending_live_execution_and_manual_review'
+
+
+@pytest.mark.parametrize('case', ['icmp_blocked', 'missing_session'])
+def test_peer_fault_expectations_use_normal_check_evidence(request_data,transport,monkeypatch,case):
+    peer = (dict(name='ue_peer_ping',target=f'{A}/internet->{B}/internet',passed=False,detail='100% loss')
+            if case=='icmp_blocked' else
+            dict(name='ue_peer_coverage',target='internet',passed=False,detail='sampled session unavailable'))
+    monkeypatch.setattr(agent_tools,'get_checks',lambda vms:dict(ok=False,
+        checks=[dict(name='service',passed=True),peer],error_lines=[]))
+    if case=='missing_session':
+        monkeypatch.setattr(agent_tools,'run_ue_iperf',lambda *a,**k:{'error':'session absent'})
+    report=asyncio.run(live.validate(request_data,case=case))
+    assert report['status']=='observed' and report['expectation']=='met'
+    assert report['acceptance']=='pending_manual_review'
+    assert report['observed_health']==('unhealthy' if case=='icmp_blocked' else 'unknown')
+    assert [e['tool'] for e in report['evidence']]==['deployment_result','get_checks','read_logs','iperf','iperf']
+    assert not any('--ping-json' in command or '--ue-peers-only' in command for command in transport)

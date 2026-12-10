@@ -128,17 +128,19 @@ def expectation(case, evidence):
     if case == 'interrupted':
         return 'not_evaluated'  # The operator must interrupt a real in-flight probe and review cleanup.
     checks = [e for e in evidence if e.tool == 'get_checks']
-    pings = [e for e in evidence if e.tool == 'ping']
+    peer_checks = [check for item in checks if isinstance(item.output, dict)
+                   for check in item.output.get('checks', []) if isinstance(check, dict)]
     iperfs = [e for e in evidence if e.tool == 'iperf']
     status = lambda item: item.result.status if item.result else 'unavailable'
     if case in ('healthy', 'recovered'):
-        met = bool(checks) and len(pings) >= 2 and len(iperfs) == 2 and all(status(e) == 'pass' for e in evidence if e.tool != 'deployment_result')
+        met = bool(checks) and len(iperfs) == 2 and all(status(e) == 'pass' for e in checks + iperfs)
     elif case == 'service_failure':
         met = any(status(e) == 'fail' for e in checks)
     elif case == 'icmp_blocked':
-        met = any(status(e) == 'fail' for e in pings)
+        met = any(c.get('name') == 'ue_peer_ping' and c.get('passed') is False for c in peer_checks)
     elif case == 'missing_session':
-        met = any(status(e) in ('partial', 'unavailable') for e in pings) and any(status(e) == 'unavailable' for e in iperfs)
+        met = (any(c.get('name') == 'ue_peer_coverage' and c.get('passed') is False for c in peer_checks)
+               or any(status(e) in ('partial', 'unavailable') for e in checks)) and any(status(e) == 'unavailable' for e in iperfs)
     else:
         met = len(iperfs) == 2 and all(status(e) == 'unavailable' for e in iperfs)
     return 'met' if met else 'unmet'
@@ -177,10 +179,6 @@ async def validate(request, *, case='healthy', with_model=False, selection=None,
             await session.start()
             progress('logs')
             await session.execute('logs__read_logs', {'source': 'amf'})
-            progress('ping_forward')
-            await session.execute('ping__run', pair)
-            progress('ping_reverse')
-            await session.execute('ping__run', dict(dnn=pair['dnn'], source_imsi=pair['destination_imsi'], destination_imsi=pair['source_imsi']))
             for protocol in ('tcp', 'udp'):
                 progress('iperf_' + protocol)
                 await session.execute('iperf__run', pair | dict(protocol=protocol))

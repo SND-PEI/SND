@@ -21,6 +21,3 @@ worker/rag/.rag-*.tmp
 
 # Private live Diagnosis observations and laboratory reports.
 .diagnosis-lab/
-
-# Local Diagnosis planning context
-/docs/diagnosis-plan.md
