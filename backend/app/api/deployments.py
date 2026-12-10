@@ -1,7 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from app.api.dependencies import DB, CurrentUser, owned
-from app.api.utils import not_implemented
 from app.models.deployment import Deployment, DeploymentCheck, Node
 from app.models.job import Job
 from app.repositories.network_specs import get_version, validated_spec
@@ -78,11 +77,19 @@ async def get_deployment_checks(deployment_id: str, db: DB, user: CurrentUser):
     status_code=status.HTTP_202_ACCEPTED,
     response_model=JobAcceptedResponse,
     summary='Request network shutdown and resource release',
-    description='UC11; FR28, FR35. Stops the network, deletes its VMs and releases their resources. Stopped networks are not restarted; a new deployment is required. Acceptance does not mean resources have been released. Currently returns 501; business logic is not implemented.',
+    description='UC11; FR28, FR35. Stops the network, deletes its VMs and releases their resources. Stopped networks are not restarted; a new deployment is required. Acceptance does not mean resources have been released: the worker deletes the VMs; follow it in GET /jobs/{job_id}. A failed stop leaves the deployment failed with the VMs it could not delete, so stop can be retried.',
 )
-async def stop_deployment(deployment_id: str):
-    # TODO: Integrate the deployments service after its contract is specified.
-    not_implemented()
+async def stop_deployment(deployment_id: str, db: DB, user: CurrentUser):
+    row = await owned(db, Deployment, deployment_id, user.id, lock=True)
+    if row.status not in ("running", "failed"):
+        raise HTTPException(409, f"Deployment is {row.status}; only a running or failed deployment can be stopped")
+    job = Job(user_id=user.id, type="stop")
+    db.add(job)
+    await db.flush()
+    row.job_id = job.id  # the deployment's current job: the frontend follows the stop like the deploy
+    row.status = "stopping"
+    await db.flush()
+    return {"job_id": str(job.id)}
 
 
 @router.get(

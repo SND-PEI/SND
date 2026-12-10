@@ -20,6 +20,7 @@ from app.models.job import Job, JobStep
 from app.models.network_spec import NetworkSpecVersion
 from shared.models.network_spec import NetworkSpec
 from shared.models.statuses import JobStatus, JobStepStatus
+from worker.deployment.proxmox import delete_vm
 from worker.deployment.run import _vm_ids, run_deployment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ def now():
 
 def take_job(db: Session) -> Job | None:
     """The oldest pending job, marked running. SKIP LOCKED: two workers never take the same job."""
-    job = db.scalar(select(Job).where(Job.status == JobStatus.PENDING, Job.type == "deployment")
+    job = db.scalar(select(Job).where(Job.status == JobStatus.PENDING, Job.type.in_(("deployment", "stop")))
                     .order_by(Job.created_at).limit(1).with_for_update(skip_locked=True))
     if job is not None:
         job.status = JobStatus.RUNNING
@@ -81,6 +82,31 @@ def run_deployment_job(db: Session, job: Job) -> None:
     db.commit()
 
 
+def run_stop_job(db: Session, job: Job) -> None:
+    """Delete every VM of the deployment. A VM that can't be deleted stays saved, so stop can be retried."""
+    deployment = db.scalar(select(Deployment).where(Deployment.job_id == job.id))
+    step = JobStep(job_id=job.id, position=0, name="stop", status=JobStepStatus.RUNNING)
+    db.add(step)
+    db.commit()
+    errors = []
+    for node in db.scalars(select(Node).where(Node.deployment_id == deployment.id, Node.state != "deleted")):
+        try:
+            delete_vm(node.vmid, node.name.removeprefix("snd-"))
+            node.state = "deleted"
+        except Exception as error:
+            errors.append(f"could not delete VM {node.vmid}: {error}")
+        db.commit()
+    if errors:
+        step.status, step.error, step.error_lines = JobStepStatus.FAILED, "delete VMs", errors
+        deployment.status, deployment.error_lines = "failed", errors
+        job.status = JobStatus.FAILED
+    else:
+        step.status = JobStepStatus.SUCCEEDED
+        deployment.status, deployment.stopped_at = "stopped", now()
+        job.status = JobStatus.SUCCEEDED
+    db.commit()
+
+
 def fail(db: Session, job: Job, error: str) -> None:
     """An unexpected error (a bug, a spec render() refuses): the job and its deployment end as failed."""
     db.rollback()
@@ -106,7 +132,7 @@ def main() -> None:
                 continue
             print(f"worker: job {job.id} ({job.type})", flush=True)
             try:
-                run_deployment_job(db, job)
+                (run_stop_job if job.type == "stop" else run_deployment_job)(db, job)
             except Exception as error:
                 traceback.print_exc()
                 fail(db, job, f"{type(error).__name__}: {error}")

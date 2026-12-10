@@ -69,7 +69,7 @@ IMPLEMENTED = {"/auth", "/users", "/conversations", "/network-specs", "/config-g
 
 # Endpoints done inside a prefix that still has 501 placeholders.
 IMPLEMENTED_OPERATIONS = {("post", "/deployments"), ("get", "/deployments"), ("get", "/deployments/{deployment_id}"),
-                          ("get", "/deployments/{deployment_id}/checks")}
+                          ("get", "/deployments/{deployment_id}/checks"), ("post", "/deployments/{deployment_id}/stop")}
 
 
 def implemented(path, method=None):
