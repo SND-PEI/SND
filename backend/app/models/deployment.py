@@ -124,6 +124,12 @@ class Node(Base):
         nullable=True
     )
 
+    # Proxmox VM id; delete_vm needs it to remove the VM on stop.
+    vmid: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
+    )
+
     state: Mapped[str] = mapped_column(
         String,
         nullable=False
