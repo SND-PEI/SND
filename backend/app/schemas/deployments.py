@@ -16,7 +16,8 @@ class DeploymentAcceptedResponse(BaseModel):
 class NodeResponse(BaseModel):
     name: str
     type: str
-    address: str
+    address: str | None  # None when the VM never got an IP
+    vmid: int | None = None
     state: str
     created_by: str
 
@@ -26,6 +27,7 @@ class DeploymentResponse(BaseModel):
     spec_id: str
     version: int
     user_id: str
+    job_id: str | None = None
     status: DeploymentStatus
     startedAt: datetime | None
     stoppedAt: datetime | None
