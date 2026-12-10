@@ -1,235 +1,201 @@
-# Diagnosis contracts — informative assessment
+# Diagnosis
 
-This iteration defines the shared handoff for a Diagnosis agent that explains
-observations and problems. Diagnosis does not propose replacement plans,
-commands or repairs. Plugin implementations and agent integration follow in
-separate branches.
+Diagnosis observes a deployed SND network and explains its current state. It is
+strictly informative: it does not propose repairs, generate replacement plans,
+execute arbitrary commands or change network configuration. The agent responds
+in English and supports its explanation with collected evidence.
 
-`DiagnosisRequest` binds a validated NetworkSpec v3 and exact revision to
-backend deployment/job/spec IDs. The trusted caller supplies the deployment's
-VM list, supporting one `all` VM or split `core`, `gnb`, `ue` roles, including
-partial failures and null addresses. Duplicate roles/VM IDs are rejected.
-`purpose=health_check` accepts a previously successful deployment; the legacy
-`failure` field holds the previous observation, not proof of present health.
+## Request and result
 
-`DiagnosisResult` contains health (`healthy`, `unhealthy`, `unknown`), outcome
-(`healthy`, `diagnosed`, `inconclusive`), summary, optional probable cause and
-actual evidence. Diagnosed causes need unique valid evidence references.
-Healthy/inconclusive results cannot claim a cause. Unknown extra fields,
-including correction proposals and commands, are rejected. Identity and evidence
-must be attached by code, not accepted from model assertions. Traceability alone
-does not prove that a causal explanation is correct.
+`DiagnosisRequest` binds a validated NetworkSpec v3 and its exact revision to
+`deployment_id`, `job_id` and `spec_id`. The trusted caller supplies the deployment's
+VM inventory: one `all` VM or separate `core`, `gnb` and `ue` VMs. Partial deployment
+failures and missing VM addresses can be represented. The caller must authorize
+the request and its targets before invoking Diagnosis; the operator CLI trusts
+its input file and does not perform backend ownership checks.
 
-`DiagnosticTestResult` prepares a common result format for existing tools and
-generic measurement plugins: pass, fail, unavailable, not_applicable, not_run or
-partial; targets; detail; optional coverage and measurements with explicit
-units. Incomplete/empty coverage cannot pass. Unexecuted tests cannot claim
-measurements. Non-finite/negative values and invalid percentages are rejected.
-This schema does not implement iperf or judge unconfigured throughput thresholds.
-`DiagnosisEvidence.result` may hold this normalized result alongside bounded
-raw output. Generic measurement contracts and the reserved iperf evidence identity remain available.
+Use `purpose="health_check"` to inspect a previously successful deployment. The
+request's `failure` field contains the previous deployment observation, not proof
+of present health. Diagnosis refreshes checks before interpreting the network.
 
-Legacy fix-proposal database models/API stubs predate Diagnosis and remain
-outside this flow. Their placeholder schemas are not connected to the agent;
-no unrelated history or table is deleted here. Existing diagnosis routes still
-return 501. No ownership enforcement, persistence, network calls, approval or
-repair execution is introduced by this contract branch.
+`DiagnosisResult` contains:
 
-Runtime integration must distinguish unavailable observations from network
-failures and report actual coverage. A healthy claim requires the expected
-fresh checks to pass, not an earlier deployment's success or absent evidence.
-The next branches retain real SSH probes and make the agent strictly informative;
-then add a shared plugin registry, contextual measurement tools, agent integration,
-live acceptance, persistence, jobs/API and UI. Correction review/execution is
-outside the current plan. Real laboratory acceptance remains mandatory; schema
-unit tests do not establish live network/model accuracy.
+| Field | Meaning |
+| --- | --- |
+| `health` | `healthy`, `unhealthy` or `unknown`, computed from fresh observations. |
+| `outcome` | `healthy`, `diagnosed` or `inconclusive`. |
+| `summary` | An explanation of the observations and their limits. |
+| `cause` | An optional probable cause, supported by evidence. |
+| `cause_evidence_ids` | Unique references to evidence attached by the application. |
+| `evidence` | Attributed, scrubbed observations collected for this request. |
 
-## Evidence implementation
+Healthy and inconclusive results cannot claim a cause. Unknown fields, including
+repair proposals and commands, are rejected. Python attaches deployment identity
+and actual evidence; the model cannot replace them. An observed SSH/VM availability
+failure can support an availability explanation, but it does not establish an
+underlying cause. Invalid arguments, malformed tool output and exhausted budgets
+are not evidence of network faults.
 
-`EvidenceCollector` copies the trusted request, calls existing tools over real
-SSH, attributes records to VM roles and returns defensive copies. Checks query
-each VM separately; logs are restricted to known core functions, gNB and UE
-groups in the spec. Missing targets, timeouts and malformed JSON become explicit errors. Large
-check reports retain bounded details plus exact counts and explicit omissions. Twelve attempts and 16 KiB per output bound a
-session; logs accept at most 100 lines and a 200-character filter. Credential
-scrubbing is best-effort; raw SSH/journal capture still buffers before this cap.
+## Evidence collection
 
-The normal `snd-check`, installed by the existing Ansible check role, discovers
-UE namespaces/current TUN IPs and probes a directed ring in each DNN. It selects
-up to 64 UEs per DNN before discovery. Coverage reports total UEs, selected UEs,
-discovered sample sessions, expected probes, started probes and measured probes.
-Successful sampling of 64 out of 100 UEs passes sample coverage; the remaining
-36 UEs are explicitly outside this sample, not missing sessions. Missing sampled
-sessions and expired discovery/start windows prevent complete sample coverage.
-Discovery alternates between DNNs, with a fair share of the discovery time
-budget per DNN and bounded command timeouts; probe starts also alternate.
-With two UEs it tests both directions; with one, peer traffic is not applicable.
-It uses live PDU addresses, never changes routes/firewalls, and does not claim
-all-pairs coverage. Existing VMs need the updated script. The same normal report
-also tests services, subscribers, gNB/UE registration, PDU sessions, slices,
-NAT/forwarding and Internet/gateway ICMP. `get_checks` is the only connectivity
-evidence source; there is no separate peer command, tool or request flag.
+`EvidenceCollector` copies the trusted request and uses fixed commands over SSH.
+The model can select a supported query, but cannot supply a host, credential or
+shell command. `get_checks` runs `snd-check` separately on each VM so a connection
+failure does not hide observations from other VMs. Checks cover services,
+subscribers, registration, PDU sessions, slices, forwarding/NAT and connectivity.
+An earlier successful deployment does not substitute for these fresh checks.
 
-Each record additionally exposes a normalized `DiagnosticTestResult`. Absent
-or invalid reports are unavailable; actual failed checks fail; limited coverage
-is partial; single-UE ring coverage explicitly states that traffic is not applicable. Scrubbed
-output is retained within the bounds described below. Measurements are not invented from exit codes.
-This collector is the executor boundary for later registry adapters, not the
-plugin registry itself. Live acceptance, plugin integration, persistence and
-API execution remain separate work; no correction operations are introduced.
+`read_logs` accepts these validated arguments:
 
-## Informational agent and operator CLI
+| Argument | Behaviour |
+| --- | --- |
+| `source` | A supported core NF, `gnb`, or `ue:<group>` for a group in the request's spec. The agent receives the valid source names. |
+| `since` | `"deploy"` by default, or a string containing a number of minutes, such as `"30"`. Minute queries can include earlier service invocations and crashes before a restart. |
+| `contains` | Optional case-insensitive text filter, at most 200 characters. |
+| `limit` | At most 100 lines; default 50. |
 
-`DiagnosisAgent` uses the existing async Skynet client and a bounded tool loop.
-Its output schema exposes only outcome, summary, optional cause and supporting
-evidence references. There is no proposal/repair field or correction generator.
-The prompt explicitly excludes repair suggestions and instructions; unexpected
-fields such as proposal/remediation/commands are rejected. Cause references and
-identity are checked locally against the collector's actual records. Model text
-is not proof of causal correctness; live model acceptance remains necessary.
+Core sources come from the existing snd-logs NF definitions; VM selection reuses
+the deployment tool's routing. A successful log read is an observation with
+`result.status="not_run"`, not a passed network health test. An empty log does
+not prove that a service is healthy. Unavailable observations and measured failed
+checks remain distinct. Result states also include `partial` and `not_applicable`
+when their coverage requires them; no measurements are invented from exit codes.
 
-Fresh baseline checks run once at the start, including the same-DNN ring through
-normal snd-check on the UE VM. The model may refresh them with get_checks and
-read logs. There is no separate tool or automatic second call for UE traffic.
-Health describes the executed checks/sample, not acceptable loss/RTT, iperf or
-all-pairs coverage. A failed/incomplete selected sample cannot establish healthy
-coverage. The agent tool list is still explicit; the shared plugin registry
-exists for checks/logs. Iperf, agent registry integration and Diagnosis RAG
-retrieval belong to later branches. Existing RAG and generic plugin support are
-preserved; this correction adds no QoS or universal performance baseline.
+Each tool output is bounded to 16,384 serialized UTF-8 bytes. Large log responses
+retain whole scrubbed entries with explicit truncation and omission counts.
+Credential scrubbing is best-effort: SSH and journal output are buffered before
+the context cap, so the cap is not a transport-memory limit. Returned evidence
+is copied so callers cannot mutate the collector's stored observations.
 
-The CLI uses actual SSH and, by default, actual Skynet, loading the root `.env`
-like Planner without overriding exported variables:
+## Agent execution
+
+`DiagnosisAgent` uses the existing asynchronous Skynet client. Complete healthy
+initial checks return their evidence immediately without invoking the model.
+Missing, failed or incomplete observations do not use that shortcut. Health
+covers only the observations performed: it does not certify unmeasured
+performance, all-pairs connectivity or an unobserved root cause.
+
+Otherwise, the model can request the available tools and produce a final answer.
+Logs, tool output and other supplied text are untrusted data. The agent validates
+schema fields and evidence references locally, scrubs generated text, and returns
+the concrete validation error to the model for bounded correction attempts.
+
+Tool calls above the allowed budget are refused without discarding existing
+evidence. Budget feedback lets the model finish with the information already
+collected. Further tool execution is stopped near the overall deadline to leave
+time for the final answer. Cancellation and unexpected internal errors are not
+classified as evidence-budget exhaustion.
+
+## Operator CLI
+
+Prepare an operator-owned request JSON from the actual deployment's NetworkSpec,
+revision, IDs, VM inventory and saved deployment result. Do not use fixture IPs
+or another deployment's targets.
 
 ```bash
-python -m worker.diagnosis --request /private/request.json --checks-only
 python -m worker.diagnosis --request /private/request.json --checks-only
 python -m worker.diagnosis --request /private/request.json
 ```
 
-Prepare the trusted operator-owned request from the exact deployed NetworkSpec,
-its IDs/revision and saved run_deployment result, never fixture IPs. Configure
-SND_SSH_KEY and the existing SKYNET_* variables; DIAGNOSIS_MODEL optionally
-overrides PLANNER_MODEL. Checks-only needs no model credentials. Help/import do
-not contact the network. The CLI trusts the request file; authenticated backend
-ownership checks will be implemented in the dedicated integration branch.
+The first command performs real SSH collection without contacting the model.
+The second uses Skynet when the initial observations need interpretation.
+Configure `SND_SSH_KEY` and the existing `SKYNET_*` settings;
+`DIAGNOSIS_MODEL` optionally overrides `PLANNER_MODEL`. The CLI loads the root
+`.env` without overriding exported variables. Importing the module or requesting
+`--help` does not contact the network.
 
-Limits remain 8 model rounds, 12 model tool invocations and 12 remote attempts,
-2 invalid-answer correction attempts, 64 KiB per model message, 256 KiB serialized
-context and 300 seconds overall (configurable to 600). Known model failures and
-budget/time limits preserve evidence with safe explanations. Caller cancellation
-propagates; an in-flight read-only SSH thread may finish under the per-VM SSH
-timeout. It cannot change a returned snapshot. No automatic repair runs.
+## Connectivity
 
-The [current plan](diagnosis-plan.md) adds registry, ping/iperf plugins and agent
-integration before real one/three-VM acceptance, persistence, jobs/API and UI.
-Automated mocks are confined to tests; they validate code paths but do not
-replace live acceptance. Diagnosis API endpoints remain 501. No database or
-approval workflow is activated here.
+Baseline checks include Internet/gateway ICMP. The UE peer checker uses
+dynamically discovered namespaces and current TUN IPs to probe a directed ring
+within each DNN. Two UEs are checked both ways; a single UE is not a successful
+peer-traffic test. Missing sessions, out-of-pool/duplicate addresses and incomplete
+coverage are explicit. A selected probe that is unavailable or partial cannot
+establish healthy coverage.
 
+Interpret the checker report's actual sample, targets and directions; a ring is
+not an all-pairs or cross-DNN policy test. Packet loss and RTT, when reported,
+are observations rather than universal performance verdicts. UERANSIM RTT depends
+on topology and VM load and does not establish mobile radio latency or QoS.
+Available CLI options can be inspected with `python -m worker.diagnosis --help`.
 
-## Shared registry (iteration 4)
+## Plugin registry
 
-`worker.diagnosis.plugins.create_registry` now discovers `checks__get_checks`
-and `logs__read_logs` and executes the real evidence collector, sharing its
-session budget. The common registry lives in `worker/plugins`; existing Planner
-imports retain an observation-only facade. Checks include ICMP and are explicitly
-active probes, disabled unless the application passes `allow_active_probes=True`.
-Mutation tools cannot be enabled through that policy. Calls/reloads are serialized
-per deployment session; cancellation retires the session rather than reusing a
-collector while an old SSH thread might still finish.
+`worker.diagnosis.plugins.create_registry` exposes the deployment-bound adapters
+of the existing collectors. The agent and CLI use their explicit tool list;
+registry execution is also available directly as a library.
 
-See [the plugin usage and policies](../worker/diagnosis/plugins/README.md).
-Discovery performs no network calls, metadata selects only installed local
-handlers, and strict schemas exclude caller-selected hosts/commands. Ping/iperf
-plugins and agent/CLI discovery integration remain later steps. Earlier references
-to the registry as future work describe the agent connection, not this new library.
+| Tool | Effect | Behaviour |
+| --- | --- | --- |
+| `checks__get_checks` | `observation`, `read_only=True` | Refresh checks on the request's VMs. |
+| `logs__read_logs` | `observation`, `read_only=True` | Read bounded logs using the validated log query. |
 
-## PR #94 review: bounded connectivity evidence
+Both built-ins are available with the default policy when enabled in metadata.
+`allow_active_probes=False` does not hide normal checks. Other tools classified
+as active probes require explicit application authorization and enabled metadata;
+mutation tools cannot be enabled. Plugin classifications come from installed
+local code, not model input or database configuration.
 
-The normal checker runs `ping -n -q -c 3 -W 2`, with a separate
-`communicate` timeout and owned-process cleanup. It does not use a ping deadline
-that could increase transmitted packets beyond the requested count. Captured
-real iputils 20240117 success and total-loss outputs are regression fixtures. Additional
-cases cover partial loss, one/two transmitted packets and execution errors.
-A valid zero-reply summary is measured 100% loss without a fabricated zero RTT.
-Execution failures/timeouts/invalid output remain unavailable observations.
+The shared implementation lives in `worker/plugins/`. Compatibility exports in
+`worker/planner/plugins/` preserve the Planner's observation-only interface.
+Plugin metadata uses the existing `plugins` table with an `agent` owner. Repository
+queries and registry loading filter records by owner, so another agent's enabled
+plugins do not break discovery. An unknown enabled plugin still fails within its
+owner's scope. Migration `f719c6a08321` preserves existing records, assigning
+`checks`/`logs` to Diagnosis and other legacy records to Planner. Apply the migration
+before using the SQL-backed repository; new metadata should declare its owner.
 
-Checks contain loss (%) and available average RTT (ms) in `detail`, without
-redundant measurement lists. Isolation details distinguish the gateway address
-and external 8.8.8.8 destination. A reachable gateway and measured total external
-loss satisfy isolation; an unavailable external probe never proves isolation.
-A reply establishes reachability, not acceptable network performance.
+```python
+from shared.models.plugin import PluginMetadata
+from worker.diagnosis.plugins import create_registry, InMemoryPluginRepository
 
-The 16,384-byte and 100-item context limits remain unchanged. Reports that fit
-are preserved. Larger reports contain up to 100 check details, prioritizing
-failures and sample coverage, plus `report_summary`: total/pass/fail counts,
-counts by check name, original error-line count, and exact counts of omitted
-passed/failed details and error lines. `details_complete=false` explicitly
-identifies detail aggregation. Oversized individual entries are omitted whole,
-not silently cut. If grouped names themselves exceed the budget, group detail
-omission is explicit while overall failure counts remain. Redaction precedes
-size selection. Normalization/observed health use full-report counts, so an
-omitted failure/error cannot become a successful observation. Generic Diagnosis
-measurement contracts are retained for other plugins.
+async def collect(request):
+    repository = InMemoryPluginRepository([
+        PluginMetadata(plugin_id=name, agent="diagnosis", name=name,
+                       description="Deployment observations", version="1.0.0",
+                       enabled=True)
+        for name in ("checks", "logs")
+    ])
+    registry = create_registry(repository, request)
+    await registry.load()
+    checks = await registry.execute("checks__get_checks", {})
+    logs = await registry.execute("logs__read_logs", {
+        "source": "amf", "since": "30", "limit": 20,
+    })
+    return checks, logs, registry.evidence
+```
 
-Controlled-runtime size measurements (JSON UTF-8 bytes, not VM observations):
+Loading validates IDs, versions, configuration and schemas without executing
+SSH or model calls. Metadata selects installed factories; it cannot provide code,
+hosts, credentials or commands. The built-ins require empty plugin configuration.
+Enable/disable changes take effect on reload; a failed reload makes the registry
+unavailable rather than retaining stale tools.
 
-| Scenario | Checks | Before (663224f) | Checker now | Agent output | Omitted check details |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| S1, 1 UE | 21 | 2,226 | 2,099 | 2,099 | 0 |
-| S2, 10 UEs | 67 | 14,069 | 7,275 | 7,275 | 0 |
-| S3, 1 UE / 2 DNNs | 24 | 3,180 | 2,742 | 2,742 | 0 |
-| S3, 2 UEs / 2 DNNs | 34 | 6,763 | 3,987 | 3,987 | 0 |
-| 64 UEs | 337 | 82,163 | 37,569 | 14,253 | 237 |
-| 65 UEs | 341 | 82,917 | 37,965 | 14,206 | 241 |
-| 100 UEs | 481 | 109,243 | 52,041 | 12,825 | 381 |
+Create one registry per authorized diagnosis attempt. Execution and reload are
+serialized, and both adapters share the collector's evidence and remote-call
+budget. Results contain `evidence` and `remaining_calls`. Cancellation retires
+the session because an in-flight SSH thread may still finish; create a new
+registry instead of reusing it. The caller owns authorization and the overall
+deadline. Invalid arguments raise Pydantic `ValidationError`; discovery and
+handler failures are exposed as sanitized `RegistryError` messages.
 
-These measurements run actual checker code with controlled services/sessions and
-iputils summaries using generated scenario expectations. They do not measure
-live get_checks on a clone. Before the sample fix, the healthy 65/100-UE cases
-failed coverage; the revised checker passes these selected samples explicitly.
+## Limits and failure handling
 
-No universal loss/RTT thresholds or numeric RAG baselines are introduced.
-UERANSIM measurements depend on topology, VM load and where traffic crosses
-VMs, and cannot establish mobile radio latency or QoS. The agent interprets the
-observations and deployment context, with applicable Knowledge Base documents
-when supplied by the subsequent RAG integration. Without contextual expectations
-it reports measurements without asserting good/bad performance.
+Defaults are eight model rounds, twelve model tool calls, twelve remote
+collection attempts, two invalid-answer corrections, 64 KiB per model message,
+256 KiB serialized context and 300 seconds overall. The agent's timeout can be
+configured up to 600 seconds. A three-VM check consumes three remote attempts.
+Existing SSH limits bound individual remote calls. Cancelling an asyncio task
+cannot terminate an already running SSH worker thread; that operation may finish
+under its existing transport timeout.
 
-Automated validation: the full suite passed with 853 tests and 18 skipped
-(database integration without a configured disposable database). Regression
-coverage includes loss/errors, 1/2/64/65/100 UEs, multi-DNN fairness, missing
-sampled sessions, deadlines, redaction-aware evidence limits, omitted failures
-and actual delivery of aggregated observations to the model loop.
+There is no iperf execution or configured performance acceptance threshold in
+this implementation. Diagnosis does not expose authenticated API execution or
+persist diagnosis results here; existing placeholder diagnosis routes return
+501. These limits must not be interpreted as implemented measurements or services.
 
-### Live acceptance — blocking before merge
-
-Actual S2/S3 clones and a deployment with more than 64 UEs have not been tested.
-The inspected workspace has no root .env, exported SSH/Proxmox credentials or
-identified disposable deployment request. Host ping execution is not clone
-acceptance. Do not merge until the operator supplies dedicated test clones and
-access, installs this checker via the deployment check role, and records:
-
-1. S2: normal snd-check, sampled UE traffic, loss/RTT, get_checks JSON bytes and
-   agent evidence delivery without output_limit_exceeded.
-2. S3: internal traffic, gateway reachability, measured 100% external loss on ims
-   and successful isolation, with failures/timeouts distinguished from loss.
-3. More than 64 UEs: explicit sample coverage and no missing-session claims for
-   unselected UEs, including multiple DNNs and time-budget exhaustion.
-
-The private deployment request must use the actual spec/revision, IDs and VM
-inventory. Run `python -m worker.diagnosis --request /private/request.json
---checks-only` for production SSH collectors, then the model path if configured.
-Measure the raw get_checks and bounded evidence separately. Tests use controlled
-transport; no clone/Skynet success is claimed.
-
-### Dependent PR compatibility
-
-This removes the old peer CLI modes, request flag, transport/collector method,
-model tool and `ping`/`ue_connectivity` evidence identities. Later branches must
-rebase and remove their PingQuery imports, ping metadata, initial peer dispatch,
-queue/API/UI flags and dedicated validation probes, using get_checks instead.
-Old request JSON containing the removed flag is rejected, not silently ignored.
-No dependent branch is changed here. Generic plugins, iperf measurements and
-existing RAG code remain intact.
+Automated tests use controlled transports. Before merge, live model acceptance
+must cover a healthy and a failing deployment, valid log-source selection,
+evidence references, validation feedback, budget exhaustion and execution within
+the overall deadline. Automated results do not establish live network access or
+model causal accuracy.
