@@ -1,7 +1,12 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, HTTPException, status
+from app.api.dependencies import DB, CurrentUser
 from app.api.utils import not_implemented
+from app.models.deployment import Deployment
+from app.models.job import Job
+from app.repositories.network_specs import get_version, validated_spec
 from app.schemas.deployments import (
     CreateDeploymentRequest,
+    DeploymentAcceptedResponse,
     DeploymentCheckResponse,
     DeploymentResponse,
 )
@@ -13,13 +18,24 @@ router = APIRouter(prefix='/deployments', tags=['Deployments'], responses={501: 
 @router.post(
     '',
     status_code=status.HTTP_202_ACCEPTED,
-    response_model=JobAcceptedResponse,
+    response_model=DeploymentAcceptedResponse,
     summary='Request deployment of an approved specification',
-    description='UC09, UC14; FR10, FR18, FR22-FR27, FR31, FR35. Requires validation and exact-version approval. Acceptance does not mean deployment is complete. Currently returns 501; business logic is not implemented.',
+    description='UC09, UC14; FR10, FR18, FR22-FR27, FR31, FR35. Requires validation and exact-version approval. '
+                'Acceptance does not mean deployment is complete: the worker runs the job; follow it in '
+                'GET /jobs/{job_id}/steps and GET /deployments/{deployment_id}.',
 )
-async def create_deployment(data: CreateDeploymentRequest):
-    # TODO: Integrate the deployments service after its contract is specified.
-    not_implemented()
+async def create_deployment(data: CreateDeploymentRequest, db: DB, user: CurrentUser):
+    row = await get_version(db, data.spec_id, data.version, user.id)
+    validated_spec(row)
+    if row.approved_at is None:
+        raise HTTPException(409, "Specification version is not approved")
+    job = Job(user_id=user.id, type="deployment")
+    db.add(job)
+    await db.flush()
+    deployment = Deployment(user_id=user.id, spec_id=row.spec_id, version=row.version, job_id=job.id, status="pending")
+    db.add(deployment)
+    await db.flush()
+    return {"deployment_id": str(deployment.id), "job_id": str(job.id)}
 
 
 @router.get(

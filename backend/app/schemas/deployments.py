@@ -8,6 +8,11 @@ class CreateDeploymentRequest(BaseModel):
     version: int
 
 
+class DeploymentAcceptedResponse(BaseModel):
+    deployment_id: str
+    job_id: str
+
+
 class NodeResponse(BaseModel):
     name: str
     type: str
