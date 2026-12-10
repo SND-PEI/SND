@@ -100,8 +100,8 @@ def test_check(monkeypatch):
 def test_peer_probes_use_live_addresses_and_namespaces(monkeypatch):
     dnn = dict(name='internet', subnet='192.168.100.0/24')
     expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn: f'ns-{imsi}')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns: {'ns-ue0': '192.168.100.17', 'ns-ue1': '192.168.100.42',
+    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: f'ns-{imsi}')
+    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: {'ns-ue0': '192.168.100.17', 'ns-ue1': '192.168.100.42',
                                                       'ns-ue2': '192.168.100.99'}[ns])
     sent = []
     class Ping:
@@ -119,8 +119,8 @@ def test_peer_probes_use_live_addresses_and_namespaces(monkeypatch):
 def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     dnn = dict(name='ims', subnet='192.168.100.0/24')
     expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn: imsi)
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns: None if ns == 'ue2' else '192.168.100.17')
+    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: imsi)
+    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: None if ns == 'ue2' else '192.168.100.17')
     results = snd_check.check_peers(expected)
     assert any(c['name'] == 'ue_address_unique' and not c['passed'] for c in results)
     assert any(c['name'] == 'ue_peer_session' and not c['passed'] for c in results)
@@ -130,8 +130,8 @@ def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
 
 def test_peer_single_ue_is_not_a_fake_ping(monkeypatch):
     expected = dict(ues=[dict(imsi='ue1', dnns=[dict(name='ims', subnet='192.168.100.0/24')])])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda *args: 'ns1')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda *args: '192.168.100.23')
+    monkeypatch.setattr(snd_check, 'namespace_for', lambda *args, **kw: 'ns1')
+    monkeypatch.setattr(snd_check, 'tun_ip', lambda *args, **kw: '192.168.100.23')
     results = snd_check.check_peers(expected)
     assert results == [dict(name='ue_peer_coverage', target='ims', passed=True,
                            detail='not applicable: one expected UE; 1/1 sessions')]

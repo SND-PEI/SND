@@ -25,8 +25,8 @@ SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+)
 NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
-def run(*cmd: str) -> tuple[int, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+def run(*cmd: str, timeout: float | None = None) -> tuple[int, str]:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     return p.returncode, p.stdout + p.stderr
 
 
@@ -54,8 +54,9 @@ class Waiter:
             time.sleep(1)
 
 
-def tun_ip(namespace: str) -> str | None:
-    code, out = run("ip", "netns", "exec", namespace, "ip", "-4", "-o", "addr", "show")
+def tun_ip(namespace: str, *, timeout: float | None = None) -> str | None:
+    args = ("ip", "netns", "exec", namespace, "ip", "-4", "-o", "addr", "show")
+    code, out = run(*args, **({"timeout": timeout} if timeout is not None else {}))
     if code != 0:
         return None
     for line in out.splitlines():
@@ -64,8 +65,8 @@ def tun_ip(namespace: str) -> str | None:
     return None
 
 
-def namespace_for(imsi: str, dnn: str) -> str | None:
-    _, out = run("ip", "netns", "list")
+def namespace_for(imsi: str, dnn: str, *, timeout: float | None = None) -> str | None:
+    _, out = run("ip", "netns", "list", **({"timeout": timeout} if timeout is not None else {}))
     prefix = f"ueransim-{imsi}-{dnn}-psi"
     for line in out.splitlines():
         name = line.split()[0] if line.strip() else ""
@@ -256,8 +257,8 @@ def check_peers(expected: dict, max_probes: int = 64) -> list[dict]:
                 break
             target = f'{imsi}/{name}'
             try:
-                ns = namespace_for(imsi, name)
-                ip = tun_ip(ns) if ns else None
+                ns = namespace_for(imsi, name, timeout=max(.001, min(5, deadline - time.monotonic())))
+                ip = tun_ip(ns, timeout=max(.001, min(5, deadline - time.monotonic()))) if ns else None
                 if not ip or ipaddress.ip_address(ip) not in ipaddress.ip_network(dnn['subnet']):
                     add('ue_peer_session', target, False, 'missing session or address outside DNN pool')
                     continue

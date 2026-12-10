@@ -25,19 +25,20 @@ PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-
 
 
 def _compact_logs(lines):
-    """Retain complete scrubbed log entries with explicit omission counts."""
+    """Prefer the newest complete entries, returning them oldest first."""
     lines = _scrub(lines)
     def size(value):
         return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode('utf-8'))
     if size(lines) <= MAX_OUTPUT_BYTES:
         return lines
     result = dict(lines=[], truncated=True, total_lines=len(lines), omitted_lines=len(lines))
-    for line in lines:
+    for line in reversed(lines):
         result['lines'].append(line)
         if size(result) > MAX_OUTPUT_BYTES:
             result['lines'].pop()
             continue
         result['omitted_lines'] -= 1
+    result['lines'].reverse()
     return result
 
 
