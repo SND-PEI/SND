@@ -189,8 +189,9 @@ Existing SSH limits bound individual remote calls. Cancelling an asyncio task
 cannot terminate an already running SSH worker thread; that operation may finish
 under its existing transport timeout.
 
-There is no iperf execution or configured performance acceptance threshold in
-this implementation. Diagnosis does not expose authenticated API execution or
+The optional iperf plugin is callable through the registry; the model/CLI
+discovery integration belongs to the next PR. No performance acceptance
+threshold is configured. Diagnosis does not expose authenticated API execution or
 persist diagnosis results here; existing placeholder diagnosis routes return
 501. These limits must not be interpreted as implemented measurements or services.
 
@@ -199,3 +200,50 @@ must cover a healthy and a failing deployment, valid log-source selection,
 evidence references, validation feedback, budget exhaustion and execution within
 the overall deadline. Automated results do not establish live network access or
 model causal accuracy.
+
+### iperf3 plugin
+
+The MVP includes `iperf__run` for real TCP/UDP measurements between authorized
+same-DNN UEs. The caller selects bitrate per stream, duration, parallel streams,
+UE pair and forward/reverse direction. Operator configuration bounds aggregate
+bitrate, duration, streams and requested traffic volume; the VM lock permits one
+test at a time. Enable Diagnosis-owned metadata for `plugin_id=iperf`, version
+`1.0.0`, and construct the registry with `allow_active_probes=True`. Arguments
+are `dnn`, `source_imsi`, `destination_imsi`, `protocol` (tcp/udp), `duration`
+(default 3 seconds), `bitrate` (default 1,000,000 bps per stream), `streams`
+(default 1) and `direction` (forward/reverse, default forward). There is no
+model-supplied host, namespace, port or command.
+
+Operator defaults in `shared/iperf_limits.py` are 100,000,000 aggregate bps,
+30 seconds, four streams and 375,000,000 requested payload bytes. Provision
+`/etc/snd/iperf-limits.json` on worker/VM, or set `SND_IPERF_LIMITS`, to override
+`max_aggregate_bitrate`, `max_duration`, `max_streams` and `max_bytes`.
+Unknown keys, nonpositive/noninteger values and explicitly missing configuration
+fail closed. These are resource budgets, never performance criteria. The shared
+12-call budget and one-test-per-VM lock bound repeated/concurrent load.
+
+Source is the client and destination the owned temporary server; reverse mode
+changes the sender. The executor discovers live PDU namespaces/IPs, validates
+same-DNN membership, checks listener process-group ownership and kills/reaps only
+owned groups. For duration D, client/server watchdogs are D+10/D+20 seconds,
+the remote command timeout is D+40 and SSH timeout D+50. Missing tools, unsafe
+configuration, changed sessions, unknown errors and interruption are unavailable.
+Recognized connection errors require unchanged live sessions and a still-owned
+operational listener to establish failure. Failed/unavailable tests invent no
+zero-valued metrics.
+
+The template preparation playbook installs iperf3. Deployments do not install
+this optional tool or contact Ubuntu mirrors for it. Metrics include sent and
+received bitrate, TCP retransmissions, and UDP receiver jitter/loss. A completed
+valid test is `pass`, observed communication failure with operational tools and
+active sessions is `fail`, and missing prerequisites/execution errors are
+`unavailable`. Only pass has measurements; pass/fail count as executed coverage.
+The normalized evidence carries these states to the diagnostic report/health.
+
+Radio is simulated and subscriber bitrate is not guaranteed performance. These
+measurements describe the virtualized environment; no QoS tests or acceptance
+thresholds exist. The plugin collects; the agent interprets using explicit user
+requirements and deployment/knowledge context, acknowledging missing references.
+Agent registry discovery, original-prompt handoff and RAG belong to subsequent
+integration branches. The plugin is callable directly through the registry now.
+Real clone acceptance in S2 and S3 is required before merge and remains pending.
