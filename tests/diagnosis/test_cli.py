@@ -85,7 +85,26 @@ def test_cli_prints_text_and_saves_private_json(tmp_path, monkeypatch, capsys):
     assert cli.main(['--request', str(request), '--output', str(output)]) == 0
     text = capsys.readouterr().out
     assert 'Not enough observations.' in text
+    assert 'The available observations cannot confirm the network state.' in text
     assert not text.startswith('{')
     assert json.loads(output.read_text())['health'] == 'unknown'
     assert output.stat().st_mode & 0o777 == 0o600
     assert cli.main(['--request', str(request), '--output', str(output)]) == 2
+
+
+def test_default_output_keeps_separate_complete_results(tmp_path, monkeypatch, capsys):
+    request = tmp_path / 'request.json'
+    request.write_text(live_request().model_dump_json())
+    monkeypatch.chdir(tmp_path)
+    result = dict(health='unknown', summary='Not enough observations.', evidence=[])
+
+    async def execute(*args, **kwargs):
+        return result
+
+    monkeypatch.setattr(cli, 'execute', execute)
+    for _ in range(2):
+        assert cli.main(['--request', str(request)]) == 0
+    outputs = list((tmp_path / '.diagnosis-lab').glob('diagnosis-*.json'))
+    assert len(outputs) == 2
+    assert all(json.loads(path.read_text()) == result for path in outputs)
+    assert capsys.readouterr().out.count('Full JSON result:') == 2

@@ -19,7 +19,7 @@ from .session import DiagnosisSession
 from .plugins import InMemoryPluginRepository, RegistryError
 from .iperf import IperfQuery
 from .presentation import report_text
-from .validate_live import save_report
+from .reporting import save_report
 
 
 class IperfTest(ContractModel):

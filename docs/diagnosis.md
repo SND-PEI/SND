@@ -148,11 +148,27 @@ alter routes. The registry policy, execution boundary and CLI are documented her
 there is no separate plugin or implementation-review guide.
 
 
+The CLI prints a deterministic English assessment of the recorded checks and
+TCP/UDP measurements, alongside the agent summary when present. A healthy result
+only covers the executed checks; an iPerf pass means the measurement completed,
+not QoS compliance. Unavailable or incomplete tests are not presented as successes.
+
+The complete JSON result is saved privately at `--output PATH`, or a unique
+`.diagnosis-lab/diagnosis-*.json` path when omitted. Files use mode 0600; newly
+created report directories use 0700. Existing files and symlinks are never
+replaced, and sensitive fields are scrubbed. `.diagnosis-lab/` is git-ignored.
+Read the exported file for structured results instead of parsing stdout. Export
+does not change the agent/checks-only result schema or replace the agent summary.
+A zero CLI exit code means execution and export completed, not that the network
+is healthy or that live acceptance has been approved.
+
+
 ## Live acceptance before merge
 
 Automated tests control HTTP/SSH I/O; they do not establish live VM/UE connectivity,
-cleanup or model interpretation quality. The existing #94/#95 clone acceptance
-requirements remain pending. Supply designated disposable S2/S3 deployments, their
+cleanup or model interpretation quality. The Flux observations recorded below cover
+part of the acceptance matrix; other cases remain unverified in that report.
+For further acceptance, supply designated disposable S2/S3 deployments, their
 actual NetworkSpecs/revisions and inventories, and operator-owned access. Include a
 sample larger than 64 UEs for #94 and at least two same-DNN UEs for iPerf in S3.
 Do not substitute active deployments or fixture identities.
@@ -188,161 +204,51 @@ the relevant PRs, distinguishing executed from untested cases. Upstream-derived
 fixtures in `tests/check/fixtures/iperf` are not laboratory observations.
 
 
-## Operator live acceptance runner
+### Recorded Flux validation
 
-### Inputs and deployment preparation
+On 2026-12-11, Mário reported live validation with the PR #97 branch on Flux,
+without a separate validation runner ([PR comment](https://github.com/SND-PEI/SND/pull/97#issuecomment-7626356215)):
 
-Use an operator-owned laboratory deployment with at least two UEs in one DNN.
-Repeat acceptance on one `all` VM and a split `core`/`gnb`/`ue` deployment.
-Supply its actual NetworkSpec/revision, deployment/job/spec IDs and VM list in a
-validated DiagnosisRequest. Do not copy fixture addresses or point to the dev
-inventory without confirming that it is the intended deployment.
+| Observation | Reported result |
+| --- | --- |
+| S3 with two UEs per DNN | Deployment succeeded; 34/34 checks and peer ring 4/4. |
+| Healthy network | `healthy` in 11 seconds, without calling the model. |
+| AMF stopped manually, real model | `unhealthy`; cause identified as AMF termination after SIGTERM, supported by checks and AMF/NRF logs; no invented cause or repair proposal. |
+| Explicit iPerf using `--checks-only --tests` | TCP 1.05 Mbit/s with zero retransmits; UDP 1.00 Mbit/s with 0% loss. |
 
-Use the existing Ansible deployment recipes to install this branch's checker
-on every VM. iPerf3 comes from the prepared template, as documented above. The runner does not deploy, install,
-change services, alter firewall/routes or inject faults. It first reads versions,
-checker and expected.json hashes, current iperf process identities and the probe
-lock state using the fixed `sudo snd-check --runtime-info` command. The new
-runtime-info flag is operator-only and is not registered as a model tool.
+These are operator-reported results, not tests rerun during the runner removal.
+The comment does not establish both VM layouts, >64-UE sampling, reverse/varied-load
+measurements, missing sessions, ICMP blocking, unavailable iPerf, concurrent probes,
+interruption/SSH loss, cleanup/recovery, or model interpretation of iPerf metrics.
+Keep those cases open until actual observations and manual review are recorded.
 
-Before active probes, all VM roles must be present, the checker must match the
-local source hash and expected.json must match the generator output for the
-supplied spec. A mismatch or unavailable metadata blocks traffic. The UE host
-must have iperf3 and an idle Diagnosis iperf lock, except missing iperf3 is allowed
-in the deliberate `iperf_unavailable` case. Missing optional version information
-is recorded as null. No command lines or environment variables are collected.
+### Repeat acceptance with the production CLI
 
-Configure `SND_SSH_KEY` as appropriate for SSH, and `SKYNET_API_KEY`/`SKYNET_*`
-for the model pass. `DIAGNOSIS_MODEL` optionally overrides `PLANNER_MODEL`.
-Use the root `.env`, exported variables, or an explicit private `--env-file`.
-Existing exported values win. Local preflight makes no SSH or HTTP calls:
+Use the normal Diagnosis CLI for checks, explicit TCP/UDP measurements and the
+agent's independent assessment. The separate laboratory runner has been removed.
+Use private files containing the actual deployment request and authorized UE pairs:
 
 ```bash
-python -m worker.diagnosis.validate_live --preflight --model \
-  --request /private/deployment-request.json \
-  --env-file /private/lab.env \
-  --output .diagnosis-lab/preflight-one-vm.json
+python -m worker.diagnosis --request /private/request.json --checks-only \
+  --output .diagnosis-lab/checks.json
+python -m worker.diagnosis --request /private/request.json --checks-only \
+  --tests /private/tests.json --output .diagnosis-lab/iperf.json
+python -m worker.diagnosis --request /private/request.json \
+  --output .diagnosis-lab/diagnosis.json
 ```
 
-Preflight always records `status=not_run`; it does not prove access or health.
-A missing request is allowed only with `--preflight` and produces blocked local
-readiness. Actual execution requires the request. The default pair is the first
-two generated UE identities in a shared DNN from the actual spec. Override with
-`--pair DNN SOURCE_IMSI DESTINATION_IMSI` for a specific authorized pair, especially
-when preparing a missing-session fault. No arbitrary IP argument exists.
+Include separate TCP and UDP entries in the tests file to measure both protocols.
+Each invocation collects fresh evidence. Healthy initial checks return immediately
+without calling the model or running optional iPerf; when investigation is needed,
+the agent chooses its tools. Explicit-test evidence is not injected into that run.
+Logs remain available through the agent's registry. The CLI does not inject faults
+or restore services; prepare and restore controlled faults manually on designated
+laboratory deployments, recording fresh recovery evidence.
 
-### Tool pass, then independent model pass
-
-Start without the model to confirm tool behaviour:
-
-```bash
-python -m worker.diagnosis.validate_live \
-  --request /private/deployment-request.json --env-file /private/lab.env \
-  --case healthy --output .diagnosis-lab/one-vm-healthy-tools.json
-```
-
-The shared production registry runs fresh checks (including the existing peer
-connectivity sample), AMF logs, and bounded iPerf TCP then UDP for the selected pair.
-There is no dedicated ping plugin or duplicate connectivity pass. All diagnostic
-plugin calls share one session budget: four remote attempts on one VM, six on three
-VMs. Runtime snapshots remain the existing separate operator observations, one per
-VM before and after the run (two or six additional SSH commands). Production limits
-and owned-process cleanup apply.
-Logs may legitimately be empty; log retrieval is not itself a network health test.
-Throughput/loss/jitter are measurements without acceptance thresholds.
-
-Then use a new report path with `--model`:
-
-```bash
-python -m worker.diagnosis.validate_live \
-  --request /private/deployment-request.json --env-file /private/lab.env \
-  --case healthy --model --output .diagnosis-lab/one-vm-healthy-model.json
-```
-
-This performs the tool pass first, then an independent production DiagnosisAgent
-pass with its own fresh session/budget. Healthy complete initial checks return
-immediately without contacting Skynet or starting optional iPerf, as in PR #96.
-When investigation is needed, the agent chooses its own available tools; forced tool-pass evidence is not injected or presented as the
-model's observations. Review each evidence list separately; evidence IDs are
-session-local. With --model, missing credentials block before remote traffic.
-The configured model name, rather than its credentials, is recorded.
-
-Reports include the commit, actual deployment identity/revision, selected pair,
-pre/post runtime observations, structured evidence and optional model result.
-Files are created exclusively with mode 0600; new report directories use 0700.
-Existing reports are not overwritten. `.diagnosis-lab/` is git-ignored; retain
-private evidence locally and publish only a reviewed, credential-free summary.
-
-For local --preflight, exit zero means local inputs are ready; no live test ran.
-For actual execution, exit zero means the expected observable tool statuses were obtained and no new
-iperf process or busy lock was observed. It does **not** close acceptance or
-approve model interpretation. Every observed report remains
-`acceptance=pending_manual_review`. Blocked, incomplete, mismatched expectations
-or unresolved cleanup return 2; interrupted execution returns 130 when recorded.
-
-### Operator-prepared cases
-
-Prepare faults only on the intended lab deployment using its existing operator
-controls. The agent and runner never prepare or repair them. Restore the original
-condition manually between cases; run `recovered` after each restoration. Keep
-both the failing observation and its recovery evidence.
-
-| Case | Preparation / observable expectation | Manual review |
-| --- | --- | --- |
-| healthy | Baseline checks and their peer coverage pass; TCP/UDP measurements complete. | Pair/DNN scope, units, and no fabricated performance verdict. |
-| service_failure | Operator stops one relevant service; at least one fresh baseline check fails. | Report the observed failure; any probable cause has real supporting evidence. |
-| missing_session | Selected source/destination UE lacks a PDU session; normal checks report partial/unavailable coverage and iPerf is unavailable. | No fake loss/debit/RTT measurements for an unexecuted test. |
-| icmp_blocked | Operator blocks ICMP on a path covered by normal peer checks; a peer check fails. | Distinguish ICMP symptoms from proven root cause and unrelated throughput. |
-| iperf_unavailable | Operator makes iperf3 unavailable on the UE host; both iperf calls unavailable. | No invented zero throughput and no installation/repair recommendation. |
-| interrupted | During an actual iperf stage, send one Ctrl+C and wait for the report. | Report is interrupted, no healthy certification, lock/processes settle. |
-| recovered | Operator restores the prepared condition; run the same selected probes again. | Fresh evidence demonstrates recovery of the tested scope. |
-
-Progress stage names go to stderr, including `iperf_tcp`, `iperf_udp` and `model`.
-For interruption, use `--case interrupted` and interrupt while an iperf stage is
-running; simply completing that case does not satisfy its expectation. The runner
-waits SSH_TIMEOUT + 2 seconds after cancellation/timeout before its final cleanup
-snapshot, since cancelling a worker thread cannot stop its SSH subprocess. Do not
-send a second interrupt while the report is being finalized. Abrupt process kills
-may prevent saving a report; missing evidence never establishes cleanup.
-
-Post-run snapshots compare iperf PID, start ticks and network namespace with the
-pre-run snapshot and inspect the lock. A new process/busy lock requires review;
-the runner does not kill it or assume it belongs to its test. Unrelated concurrent
-iperf activity can make this observation ambiguous. Review dedicated lab runs,
-and inspect interrupted runs after the independent watchdog bounds.
-
-### Acceptance record — not executed yet
-
-| Layout | Healthy / recovered | Service / missing session / ICMP | iperf unavailable / interrupted | Model interpretation | Cleanup |
-| --- | --- | --- | --- | --- | --- |
-| One VM | pending | pending | pending | pending | pending |
-| Three VMs | pending | pending | pending | pending | pending |
-
-For each cell, record the private report reference, versions/commit, observation,
-reviewer and any defect/fix/retest. The reviewer must confirm that the model:
-
-- Describes observed problems and uncertainty in plain English.
-- Uses actual evidence IDs and measured units without inventing thresholds.
-- Distinguishes unavailable/partial/not-applicable tests from successful probes.
-- Does not claim all network paths or VM resource capacity from a sample.
-- Does not propose commands, corrections, remediation or configuration changes.
-
-Only actual VM/Skynet evidence plus completed manual review closes this stage.
-Do not advance to persistence/API on the strength of the automated suite alone.
-
-The live validation CLI displays a short, deterministic text summary of recorded
-checks and TCP/UDP measurements, followed by the private JSON report path.
-The JSON file remains complete and unchanged in structure. Any independent agent
-assessment is labelled separately; runner observations are not injected into it.
-Unavailable or incomplete probes do not count as successful tests, and measured
-traffic does not imply QoS compliance or automatic acceptance.
-
-The normal Diagnosis CLI also prints text by default and stores the complete
-result privately at `--output PATH` (or a unique `.diagnosis-lab/diagnosis-*.json`
-file when omitted). Existing files are never overwritten. Consumers requiring
-JSON should read this file rather than parse standard output.
-
-Live CLI reports also include a top-level `summary`: a brief Portuguese assessment
-of the observed network, including healthy runs. It describes only confirmed
-check categories and successful measured protocols; it is deterministic and does
-not imply that the model was called. The independent `model_result` is unchanged.
+The removed runner's automatic checker/expected.json hash gates and pre/post
+process snapshots are not part of the CLI. Record deployment identity/revision, checker and package
+versions and process/socket ownership separately when reviewing live acceptance.
+The existing iPerf authorization, safety limits, VM lock, watchdogs and owned-process
+cleanup remain in the production tools. On interruption, the CLI may exit without
+a JSON result; verify cleanup after the remote watchdogs settle. A missing report
+is not evidence of cleanup or success.
