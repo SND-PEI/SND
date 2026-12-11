@@ -16,7 +16,8 @@ import {
 import './chat.css'
 import { useJobStatus } from '../../hooks/useJobStatus.js'
 import { getMessages } from '../../api/conversations.js'
-import { getNetworkSpecVersion } from '../../api/networkSpecs.js'
+import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
+import { downloadConfigGeneration } from '../../api/configurations.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
@@ -91,11 +92,13 @@ function ChatPage() {
   const bottomRef = useRef(null)
   const pendingBackendId = useRef(null)
   const fetchedMessagesForJobRef = useRef(null)
+  const downloadedConfigJobsRef = useRef(new Set())
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [activeJob, setActiveJob] = useState(null)
   const [networkSpecs, setNetworkSpecs] = useState({})
+  const [configRequest, setConfigRequest] = useState(null)
 
   const activeJobId = activeJob && activeJob.conversationId === id ? activeJob.jobId : null
 
@@ -104,6 +107,70 @@ function ChatPage() {
     loading: jobLoading,
     error: jobError,
   } = useJobStatus(activeJobId)
+
+  const {
+    job: configJob,
+    status: configJobStatus,
+    loading: configJobLoading,
+    error: configJobError,
+  } = useJobStatus(configRequest?.jobId ?? null)
+
+  useEffect(() => {
+    const jobId = configRequest?.jobId
+
+    if (!jobId || configJobStatus !== 'succeeded') return
+
+    if (downloadedConfigJobsRef.current.has(jobId)) return
+    downloadedConfigJobsRef.current.add(jobId)
+
+    const generationId = configJob?.generation_id
+
+    async function startDownload() {
+      if (!generationId) {
+        setConfigRequest((current) =>
+          current?.jobId === jobId
+            ? { ...current, downloadError: 'Generation ID not found' }
+            : current
+        )
+        return
+      }
+
+      setConfigRequest((current) =>
+        current?.jobId === jobId
+          ? { ...current, downloadState: 'downloading', downloadingError: null }
+          : current
+      )
+
+      try {
+        const blob = await downloadConfigGeneration(generationId)
+        const url = URL.createObjectURL(blob)
+
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `snd-${generationId}.zip`
+
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+
+        setConfigRequest((current) =>
+          current?.jobId === jobId
+            ? { ...current, downloadState: 'started' }
+            : current
+        )
+      } catch (error) {
+        setConfigRequest((current) =>
+          current?.jobId === jobId
+            ? { ...current, downloadState: 'error', downloadError: `Download failed (HTTP ${error.status ?? 'unknown'})` }
+            : current
+        )
+      }
+    }
+    
+    startDownload()
+  }, [configRequest?.jobId, configJobStatus, configJob?.generation_id])
 
   useEffect(() => {
     if (!USE_BACKEND || !activeJobId || !id || jobStatus !== 'succeeded') return
@@ -170,6 +237,18 @@ function ChatPage() {
       conversationId: id,
     })
     markSaved(id, message.id, networkId)
+  }
+
+  async function handleConfigsOnly(message) {
+    setConfigRequest({ messageId: message.id, loading: true, error: null, jobId: null })
+
+    try {
+      const result = await createConfigGeneration(message.specId, message.specVersion)
+      setConfigRequest({ messageId: message.id, loading: false, error: null, jobId: result.job_id })
+    } catch (error) {
+      setConfigRequest({ messageId: message.id, loading: false, error: `Failed to request configurations (HTTP ${error.status ?? 'unknown'}).`, jobId: null })
+    }
+
   }
 
   async function handleSend(text) {
@@ -268,6 +347,46 @@ function ChatPage() {
                             proposal={networkSpecToProposal(networkSpecs[m.id])}
                             level={2}
                           />
+                          <hr />
+                          <div className="proposal-actions">
+                            <button
+                              type="button"
+                              className="pill-btn pill-btn--soft"
+                              onClick={() => handleConfigsOnly(m)}
+                              disabled={configRequest?.messageId === m.id && configRequest.loading}
+                            >
+                              {configRequest?.messageId === m.id && configRequest.loading
+                                ? 'Requesting...'
+                                : 'Configs only'}
+                            </button>
+                          </div>
+                          {configRequest?.messageId === m.id && (
+                            <p role="status">
+                              {configRequest.error || configRequest.downloadError
+                                ? configRequest.error || configRequest.downloadError
+                                : configRequest.loading
+                                  ? 'Requesting configuration files...'
+                                  : configJobError
+                                    ? `Job error: ${configJobError.message}`
+                                    : configJobLoading
+                                      ? 'Checking generation status...'
+                                      : configJobStatus === 'pending'
+                                        ? 'Configuration generation queued...'
+                                        : configJobStatus === 'running'
+                                          ? 'Generating configuration files...'
+                                          : configJobStatus === 'failed'
+                                            ? 'Configuration generation failed.'
+                                            : configRequest.downloadState === 'downloading'
+                                              ? 'Downloading configuration files...'
+                                              : configRequest.downloadState === 'started'
+                                                ? 'Configuration ZIP download started.'
+                                                : configJobStatus === 'succeeded'
+                                                  ? 'Preparing configuration download...'
+                                                  : configRequest.jobId
+                                                    ? 'Configuration generation requested.'
+                                                    : ''}
+                            </p>
+                          )}
                         </article>
                       ) : (
                         <p>{m.text}</p>
