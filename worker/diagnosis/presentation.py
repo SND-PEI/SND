@@ -7,37 +7,37 @@ STATUS = {'pass': 'passed', 'fail': 'failed', 'partial': 'partially completed',
 def network_assessment(report):
     """Brief assessment bounded by the observations, including healthy runs."""
     if report.get('status') != 'observed':
-        return 'A avaliação da rede está incompleta; não é possível confirmar o seu funcionamento.'
+        return 'The network assessment is incomplete; its operation cannot be confirmed.'
     health = report.get('observed_health', 'unknown')
-    opening = {'healthy': 'A rede está operacional no âmbito dos checks realizados.',
-               'unhealthy': 'Foram detetadas falhas nos testes da rede.',
-               'unknown': 'As observações disponíveis não permitem confirmar o estado da rede.'}[health]
+    opening = {'healthy': 'The network is operational within the scope of the executed checks.',
+               'unhealthy': 'Failures were detected in the network tests.',
+               'unknown': 'The available observations cannot confirm the network state.'}[health]
     evidence = report.get('evidence', [])
     checks = [check for item in evidence if item['tool'] == 'get_checks'
               and isinstance(item.get('output'), dict)
               for check in item['output'].get('checks', [])]
-    categories = {'nf_running': 'serviços do core', 'gnb_connected': 'ligação do gNB',
-                  'ue_registered': 'registo dos UEs', 'pdu_session': 'sessões PDU',
-                  'nat': 'NAT', 'vm_internet': 'acesso da VM à Internet',
-                  'ue_peer_ping': 'comunicação entre UEs'}
+    categories = {'nf_running': 'core services', 'gnb_connected': 'gNB connectivity',
+                  'ue_registered': 'UE registration', 'pdu_session': 'PDU sessions',
+                  'nat': 'NAT', 'vm_internet': 'VM Internet access',
+                  'ue_peer_ping': 'UE peer connectivity'}
     confirmed = [label for name, label in categories.items()
                  if any(c.get('name') == name for c in checks)
                  and all(c.get('passed') is True for c in checks if c.get('name') == name)]
     sentences = [opening]
     if checks:
-        sentences.append(f'Dos {len(checks)} checks registados, '
-                         f'{sum(c.get("passed") is True for c in checks)} passaram e '
-                         f'{sum(c.get("passed") is False for c in checks)} falharam.')
+        sentences.append(f'Of {len(checks)} recorded checks, '
+                         f'{sum(c.get("passed") is True for c in checks)} passed and '
+                         f'{sum(c.get("passed") is False for c in checks)} failed.')
     if confirmed:
-        sentences.append('Os resultados confirmam: ' + ', '.join(confirmed) + '.')
+        sentences.append('The results confirm: ' + ', '.join(confirmed) + '.')
     probes = [item for item in evidence if item['tool'] == 'iperf']
     protocols = {item['output'].get('protocol') for item in probes
                  if isinstance(item.get('output'), dict) and (item.get('result') or {}).get('status') == 'pass'}
     if {'tcp', 'udp'} <= protocols:
-        sentences.append('Os testes iPerf confirmaram passagem de tráfego TCP e UDP entre os UEs selecionados.')
+        sentences.append('iPerf tests confirmed TCP and UDP traffic between the selected UEs.')
     if any((item.get('result') or {}).get('status') != 'pass' for item in probes):
-        sentences.append('Há testes iPerf sem sucesso confirmado; os detalhes distinguem falhas de indisponibilidades.')
-    sentences.append('A conclusão limita-se ao que foi medido e não certifica QoS nem a ausência de outros problemas.')
+        sentences.append('Some iPerf tests have no confirmed success; the details distinguish failures from unavailable tests.')
+    sentences.append('This assessment covers only the recorded observations and does not certify QoS or the absence of other problems.')
     return ' '.join(sentences)
 
 
@@ -45,7 +45,7 @@ def report_text(report):
     lines = [network_assessment(report)]
     state = report.get('status')
     if state != 'observed':
-        lines.append(f'Validation {state}: a complete network assessment is not available.')
+        lines.append(f'Observation {state}: a complete network assessment is not available.')
     evidence = report.get('evidence', [])
     for item in evidence:
         if item['tool'] not in ('get_checks', 'iperf'):
@@ -77,9 +77,5 @@ def report_text(report):
     lines.append({'healthy': 'The network checks passed within the observed scope.',
                   'unhealthy': 'Network failures were observed; review the failed checks.',
                   'unknown': 'The network state remains undetermined or incompletely observed.'}[health])
-    if report.get('model_result'):
-        lines.append('Independent agent assessment: ' + report['model_result']['summary'])
-    if report.get('cleanup', {}).get('status') == 'review_required':
-        lines.append('Post-test cleanup observations require manual review.')
-    lines.append('These observations do not establish QoS compliance. Manual review is still required.')
+    lines.append('These observations do not establish QoS compliance.')
     return '\n'.join(lines)

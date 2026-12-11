@@ -137,12 +137,64 @@ def test_model_cannot_change_template_resources(field,value):
     assert 'template 136' in requests[2]['messages'][-1]['content']
 
 
+def three_vm_proposal():
+    candidate=proposal()
+    net=candidate['network_spec']
+    template=net['virtual_machines'][0]
+    net['virtual_machines']=[{**template,'id':f'{role}-vm','name':f'snd-{role}'} for role in ('core','gnb','ue')]
+    net['core']['vm_id']='core-vm'
+    net['gnbs'][0]['vm_id']='gnb-vm'
+    for group in net['ue_groups']:
+        group['vm_id']='ue-vm'
+    return candidate
+
+
+def test_three_vm_layout_is_accepted():
+    from worker.planner.results import parse_result
+    result=parse_result(json.dumps(three_vm_proposal()))
+    assert [vm.id for vm in result.network_spec.virtual_machines]==['core-vm','gnb-vm','ue-vm']
+
+
 def test_two_vms_rejected_before_proposal():
     from worker.planner.results import parse_result
     candidate=proposal()
-    candidate['network_spec']['virtual_machines'].append({**candidate['network_spec']['virtual_machines'][0],'id':'second'})
-    with pytest.raises(ValidationError,match='exactly one VM'):
+    net=candidate['network_spec']
+    net['virtual_machines'].append({**net['virtual_machines'][0],'id':'second'})
+    net['ue_groups'][0]['vm_id']='second'
+    with pytest.raises(ValidationError,match='three different VMs'):
         parse_result(json.dumps(candidate))
+
+
+def test_unused_vm_rejected_before_proposal():
+    from worker.planner.results import parse_result
+    candidate=proposal()
+    candidate['network_spec']['virtual_machines'].append({**candidate['network_spec']['virtual_machines'][0],'id':'second'})
+    with pytest.raises(ValidationError,match='Nothing runs on VM'):
+        parse_result(json.dumps(candidate))
+
+
+def test_ue_groups_split_over_vms_rejected():
+    from worker.planner.results import parse_result
+    candidate=three_vm_proposal()
+    net=candidate['network_spec']
+    net['ue_groups'].append({**net['ue_groups'][0],'id':'more','vm_id':'gnb-vm'})
+    with pytest.raises(ValidationError,match='three different VMs'):
+        parse_result(json.dumps(candidate))
+
+
+def test_every_vm_keeps_template_sizes():
+    from worker.planner.results import parse_result
+    candidate=three_vm_proposal()
+    candidate['network_spec']['virtual_machines'][2]['memory_mib']=8192
+    with pytest.raises(ValidationError,match='every VM'):
+        parse_result(json.dumps(candidate))
+
+
+def test_three_vm_proposal_survives_agent_and_reaches_deployer_layout():
+    from worker.config_generator.render import vm_count
+    agent, _, _, _=build([completion(calls=[call()]),final(three_vm_proposal())])
+    result=asyncio.run(agent.plan('Separa core, gNB e UEs em 3 VMs'))
+    assert vm_count(result.network_spec)==3
 
 
 def test_old_resource_contract_is_not_reinterpreted():

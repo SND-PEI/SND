@@ -91,3 +91,61 @@ def test_http_failure_is_sanitized_through_registry():
             await registry.execute('proxmox__get_resources', {})
         assert 'test-secret' not in str(error.value)
     asyncio.run(check())
+
+
+SHARED_TOKEN_ENV = {'PROXMOX_AUTH_METHOD': 'token', 'PROXMOX_POOL': 'test', 'PROXMOX_STORAGE': 'performance',
+                    'PROXMOX_TEMPLATE_ID': '1', 'PROXMOX_HOST': 'https://example.test:8006', 'PROXMOX_NODE': 'flux-node5',
+                    'PROXMOX_TOKEN_NAME': 'deployer@pve!snd', 'PROXMOX_TOKEN_VALUE': 'deployer-secret'}
+
+
+@pytest.fixture
+def shared_token(monkeypatch):
+    """The Deployer's token in PROXMOX_*; no PLANNER_PROXMOX_* unless a test sets it."""
+    for field in ('AUTH_METHOD', 'USERNAME', 'PASSWORD', 'TOKEN_NAME', 'TOKEN_VALUE'):
+        monkeypatch.delenv(f'PLANNER_PROXMOX_{field}', raising=False)
+    for key, value in SHARED_TOKEN_ENV.items():
+        monkeypatch.setenv(key, value)
+    return monkeypatch
+
+
+def test_planner_uses_shared_credentials_without_planner_variables(shared_token):
+    from worker.planner.plugins.proxmox import planner_settings
+    settings = planner_settings()
+    assert settings.auth_method == 'token' and settings.token_name == 'deployer@pve!snd'
+
+
+def test_planner_credentials_replace_the_deployer_token(shared_token):
+    from worker.planner.plugins.proxmox import planner_settings
+    for key, value in {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve',
+                       'PLANNER_PROXMOX_PASSWORD': 'reader-secret'}.items():
+        shared_token.setenv(key, value)
+    settings = planner_settings()
+    assert (settings.auth_method, settings.username) == ('password', 'reader@pve')
+    assert settings.password.get_secret_value() == 'reader-secret'
+    # Never mixed with the Deployer's token; infrastructure still from PROXMOX_*.
+    assert settings.token_name is None and settings.token_value is None
+    assert (settings.node, settings.pool, settings.template_id) == ('flux-node5', 'test', 1)
+
+
+def test_plugin_built_from_environment_uses_planner_credentials(shared_token):
+    for key, value in {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve',
+                       'PLANNER_PROXMOX_PASSWORD': 'reader-secret'}.items():
+        shared_token.setenv(key, value)
+    plugin = ProxmoxPlugin(metadata())
+    assert plugin._settings.username == 'reader@pve' and plugin._settings.token_name is None
+
+
+@pytest.mark.parametrize('env', [
+    {'PLANNER_PROXMOX_USERNAME': 'reader@pve', 'PLANNER_PROXMOX_PASSWORD': 'x'},  # no auth method
+    {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve'},  # no password
+    {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'no-realm',
+     'PLANNER_PROXMOX_PASSWORD': 'reader-secret'},
+])
+def test_incomplete_planner_credentials_fail_without_falling_back(shared_token, env):
+    from infrastructure.proxmox import ProxmoxError
+    from worker.planner.plugins.proxmox import planner_settings
+    for key, value in env.items():
+        shared_token.setenv(key, value)
+    with pytest.raises(ProxmoxError) as error:
+        planner_settings()
+    assert 'secret' not in str(error.value)

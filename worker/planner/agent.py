@@ -12,7 +12,8 @@ from .client import PlannerError, SkynetClient
 from .debug import save_invalid_response
 from .plugins import PluginRegistry, RegistryError
 from .prompts import SYSTEM_PROMPT, planning_prompt
-from .results import PlannerResult, PlanProposal, ObservedPlanProposal, RESULT_ADAPTER, ResultFormatError, parse_result
+from .results import (PlannerResult, PlanProposal, ObservedPlanProposal, RESULT_ADAPTER, RESULT_RESPONSE_FORMAT,
+                      ResultFormatError, parse_result)
 from infrastructure.proxmox.client import NodeResources
 
 
@@ -94,12 +95,20 @@ class PlannerAgent:
         successful_tools: set[str] = set()
         observed_resources: NodeResources | None = None
         available_tools = {tool['function']['name'] for tool in tools}
+        # After an invalid final answer, the correction is asked without tools and with the result schema
+        # enforced by the server (Skynet refuses both at once); the tools already ran in this conversation.
+        constrained = False
         for _ in range(self.max_rounds):
-            answer = await self.client.complete(messages, tools)
+            if constrained:
+                answer = await self.client.complete(messages, [], response_format=RESULT_RESPONSE_FORMAT)
+            else:
+                answer = await self.client.complete(messages, tools)
+            constrained = False
             calls = answer.tool_calls or []
             if not calls:
                 if not planning:
                     return answer.content or ""
+                missing_tools = False
                 try:
                     parsed = parse_result(answer.content or "")
                 except ValidationError as error:
@@ -118,6 +127,7 @@ class PlannerAgent:
                     if isinstance(parsed, PlanProposal) and missing:
                         feedback = [{"message": "A proposal requires successful tool results in this run.",
                                      "missing_tools": sorted(missing)}]
+                        missing_tools = True
                     else:
                         if isinstance(parsed, PlanProposal):
                             if observed_resources is None:
@@ -136,6 +146,8 @@ class PlannerAgent:
                     raise PlannerError("Planner could not produce a valid result within the correction limit. "
                                        "Last validation: " + _validation_diagnostic(feedback) + debug_note)
                 corrections += 1
+                # A missing tool result needs the tools again; a format or schema error does not.
+                constrained = not missing_tools
                 messages.append(answer.model_dump(exclude_none=True))
                 messages.append({"role": "user", "content": json.dumps({
                     "validation_errors": feedback,

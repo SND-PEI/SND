@@ -603,59 +603,9 @@ def iperf_ues(expected, *, dnn, source_imsi, destination_imsi, protocol='tcp', d
     return result
 
 
-def runtime_info() -> dict:
-    """Fixed laboratory observations only: versions, hashes, process identities and lock state."""
-    import fcntl
-    import hashlib
-    import platform
-    from pathlib import Path
-
-    def digest(path):
-        try:
-            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-        except OSError:
-            return None
-
-    versions = {}
-    for name, command in {'iperf3': ('iperf3', '--version'),
-                          'open5gs': ('dpkg-query', '-W', '-f=${Version}', 'open5gs'),
-                          'mongo': ('dpkg-query', '-W', '-f=${Version}', 'mongodb-org-server')}.items():
-        try:
-            code, output = run(*command)
-            versions[name] = output.splitlines()[0][:200] if code == 0 and output.strip() else None
-        except (OSError, subprocess.TimeoutExpired):
-            versions[name] = None
-    processes = []
-    for directory in Path('/proc').iterdir():
-        if not directory.name.isdigit():
-            continue
-        try:
-            if (directory / 'comm').read_text().strip() != 'iperf3':
-                continue
-            stat = (directory / 'stat').read_text().rsplit(')', 1)[1].split()
-            processes.append(dict(pid=int(directory.name), start_ticks=int(stat[19]),
-                                  net_namespace=os.readlink(directory / 'ns/net')))
-        except (OSError, IndexError, ValueError):
-            continue  # Process exited while observed; never read its command line or environment.
-    lock_busy = None
-    try:
-        with open('/run/snd-iperf.lock', 'a') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                lock_busy = False
-            except BlockingIOError:
-                lock_busy = True
-    except OSError:
-        pass
-    return dict(schema_version='1.0', python=platform.python_version(), os=platform.platform(),
-                checker_sha256=digest(__file__), expected_sha256=digest(EXPECTED), versions=versions,
-                iperf_processes=sorted(processes, key=lambda p: p['pid']), iperf_lock_busy=lock_busy)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check the deployed 5G network.")
     parser.add_argument("--expected", default=EXPECTED)
-    parser.add_argument("--runtime-info", action="store_true", help="fixed laboratory version/process observations")
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for the network")
     parser.add_argument("--roles", default=",".join(ROLES), help="parts on this VM, e.g. core or gnb,ue")
     parser.add_argument('--iperf-json', action='store_true')
@@ -672,10 +622,6 @@ def main() -> int:
     if os.geteuid() != 0:
         print("snd-check must run as root", file=sys.stderr)
         return 2
-
-    if args.runtime_info:
-        print(json.dumps(runtime_info(), allow_nan=False))
-        return 0
 
     with open(args.expected) as f:
         expected = json.load(f)
