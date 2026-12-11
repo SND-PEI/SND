@@ -129,7 +129,7 @@ export function useConversations() {
         )
 
         const newMessages = backendMessages.filter((message) => {
-          if (message.role !== 'assistant' || typeof message.text !== 'string' || !message.id) return false
+          if (message.sender !== 'assistant' || typeof message.text !== 'string' || !message.id) return false
 
           if (existingIds.has(message.id)) return false
 

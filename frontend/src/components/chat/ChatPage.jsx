@@ -75,7 +75,7 @@ function networkSpecToProposal(response) {
         title: 'Virtual machine resources',
         rows: spec.virtual_machines.map((vm) => [
           vm.name,
-          `${vm.vcpu_count} vCPU, ${vm.memory_mb} MB RAM, ${vm.disk_gb} GB disk`
+          `${vm.vcpu_count} vCPU, ${vm.memory_mib / 1024} GiB RAM, ${vm.disk_mib / 1024} GiB disk`
         ])
       }
     ]
@@ -120,7 +120,7 @@ function ChatPage() {
 
         for (const message of result) {
           if (
-            message.role === 'assistant' && message.spec_id && message.spec_version != null
+            message.sender === 'assistant' && message.spec_id && message.spec_version != null
           ) {
             const networkSpec = await getNetworkSpecVersion(
               message.spec_id,
@@ -206,7 +206,12 @@ function ChatPage() {
       if (error.conversationId) {
         pendingBackendId.current = error.conversationId
       }
-      setSendError(error.status == 501 ? 'The conversations API is not implemented yet (HTTP 501).' : 'Failed to send message. Please try again.')
+      setSendError(
+        error.status === 401 
+          ? 'Authentication required to use backend'
+          : error.status === 501
+            ? 'This backend operation is not implemented yet (HTTP 501).'
+            : 'Failed to send message. Please try again.')
       return false
     } finally {
       setSending(false)
