@@ -1,34 +1,32 @@
 """A fresh deployment-bound registry shared by the model loop and operator CLI."""
 import asyncio
-import os
+import json
 from shared.models.diagnosis import DiagnosisRequest
 from shared.models.plugin import PluginMetadata
 from .health import observed_health
-from .plugins import create_registry, InMemoryPluginRepository, RegistryError
+from .plugins import create_registry, InMemoryPluginRepository
 
 
 # Local installed-plugin metadata only. Handlers always use production SSH tools.
-def default_repository():
-    records = [
-        PluginMetadata(plugin_id=name, name=name, description=description, version='1.0.0', enabled=True)
+def default_repository(*, allow_rag=False):
+    return InMemoryPluginRepository([
+        PluginMetadata(plugin_id=name, agent='diagnosis', name=name, description=description, version='1.0.0', enabled=True)
         for name, description in [('checks', 'Deployment VM checks'), ('logs', 'Deployment component logs'),
-                                  ('ping', 'Measured same-DNN UE ICMP'), ('iperf', 'Bounded same-DNN UE TCP/UDP')]]
-    if os.getenv('DIAGNOSIS_RAG_ENABLED', '').lower() == 'true':
-        records.append(PluginMetadata(plugin_id='rag', name='Knowledge', description='Technical references', version='1.0.0', enabled=True))
-    return InMemoryPluginRepository(records)
+                                  ('iperf', 'Bounded same-DNN UE TCP/UDP')] +
+                                 ([('rag', 'Technical references')] if allow_rag else [])])
 
 
 class DiagnosisSession:
-    def __init__(self, request, repository=None, *, allow_active_probes=False, on_evidence=None):
+    def __init__(self, request, repository=None, *, allow_active_probes=False, on_evidence=None, allow_rag=False):
         self.on_evidence = on_evidence
         self.request = DiagnosisRequest.model_validate_json(request.model_dump_json())
-        self.registry = create_registry(default_repository() if repository is None else repository,
-                                        self.request, allow_active_probes=allow_active_probes)
+        self.registry = create_registry(default_repository(allow_rag=allow_rag) if repository is None else repository,
+                                        self.request, allow_active_probes=allow_active_probes, allow_rag=allow_rag)
+        self.knowledge_sources = {}
+        self.knowledge_unavailable = False
         self.missing_initial = set()
         self.pending_probes = set()
         self.descriptors = {}
-        self.initial_knowledge = None
-        self.knowledge_sources = {}
         self._execution_lock = asyncio.Lock()
 
     @property
@@ -48,31 +46,11 @@ class DiagnosisSession:
     async def start(self):
         await self.registry.load()
         self.descriptors = {item['name']: item for item in self.registry.list_tools()}
-        for name in ['checks__get_checks'] + (['ping__run'] if self.request.include_peer_checks else []):
+        for name in ['checks__get_checks']:
             if name in self.descriptors:
                 await self.execute(name, {})
             else:
                 self.missing_initial.add(name)
-
-    async def retrieve_initial_knowledge(self):
-        if 'rag__search' not in self.descriptors:
-            return None
-        symptoms=[]
-        for item in self.evidence:
-            if item.tool == 'get_checks' and isinstance(item.output, dict):
-                for check in item.output.get('checks', []):
-                    if isinstance(check, dict) and check.get('passed') is False:
-                        name=check.get('name')
-                        if isinstance(name, str):
-                            symptoms.append(name[:80])
-        if not symptoms:
-            return None
-        query='SND diagnostic observations: ' + ', '.join(dict.fromkeys(symptoms))
-        try:
-            self.initial_knowledge=await self.execute('rag__search', {'query':query[:512], 'top_k':3})
-        except RegistryError:
-            self.initial_knowledge={'error':'knowledge_search_unavailable'}
-        return self.initial_knowledge
 
     async def execute(self, name, arguments):
         async with self._execution_lock:
@@ -80,31 +58,36 @@ class DiagnosisSession:
 
     async def _execute(self, name, arguments):
         active = self.descriptors.get(name, {}).get('effect') == 'active_probe'
-        if active:
-            self.pending_probes.add(name)
-        try:
-            result = await self.registry.execute(name, arguments)
-        except asyncio.CancelledError:
-            # A cancelled SSH thread can still finish; never certify an in-flight probe.
-            raise
-        except RegistryError:
-            # Execution did not produce evidence for this selected active probe.
-            # Keep it unresolved until an authorized retry completes.
-            raise
-        except Exception:
+        key = None
+
+        def started(validated):
+            nonlocal key
             if active:
-                self.pending_probes.discard(name)
-            raise
+                # Include defaults, direction, protocol and targets in the retry scope.
+                key = (name, json.dumps(validated, sort_keys=True, separators=(',', ':')))
+                self.pending_probes.add(key)
+
+        # Registry calls started only after schema validation and local preflight.
+        # Rejections leave previous observations AND previous pending attempts intact.
+        # Cancellation/handler/serialization failures keep admitted probes pending.
+        result = await self.registry.execute(name, arguments, on_started=started)
+        if key is not None:
+            # A returned payload alone is not evidence that the probe completed.
+            ids = {e['id'] for e in result.get('evidence', []) if isinstance(e, dict) and 'id' in e}
+            completed = any(e.id in ids and e.result and e.result.status in ('pass', 'fail')
+                            for e in self.evidence)
+            if completed:
+                self.pending_probes.discard(key)
+
         if name == 'rag__search' and isinstance(result, dict):
             from shared.models.diagnosis import KnowledgeReference
+            self.knowledge_unavailable |= 'error' in result
             for section in result.get('sections', []):
                 try:
-                    source=KnowledgeReference(id=section['id'],source=section['source'],content=section['content'])
-                    self.knowledge_sources.setdefault(source.id,source)
+                    source = KnowledgeReference(id=section['id'], source=section['source'], content=section['content'])
+                    self.knowledge_sources.setdefault(source.id, source)
                 except (ValueError, KeyError, TypeError):
                     continue
-        if active:
-            self.pending_probes.discard(name)
         if self.on_evidence is not None:
             await self.on_evidence(self.evidence)
         return {**result, 'observed_health': self.health,

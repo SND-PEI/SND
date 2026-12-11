@@ -64,7 +64,6 @@ class Deployment(Base):
         nullable=True
     )
 
-    diagnosis_inventory: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     error_lines: Mapped[list] = mapped_column(
         JSONB,
@@ -73,7 +72,6 @@ class Deployment(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("id", "spec_id", "version", name="uq_deployments_diagnosis_context"),
         ForeignKeyConstraint(
             ["spec_id", "version"],
             [
@@ -127,6 +125,12 @@ class Node(Base):
         nullable=True
     )
 
+    # Proxmox VM id; delete_vm needs it to remove the VM on stop.
+    vmid: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True
+    )
+
     state: Mapped[str] = mapped_column(
         String,
         nullable=False
@@ -163,6 +167,12 @@ class DeploymentCheck(Base):
     name: Mapped[str] = mapped_column(
         String,
         nullable=False
+    )
+
+    # What the check looked at (an NF, an IMSI, IMSI/DNN); None for whole-network checks.
+    target: Mapped[str | None] = mapped_column(
+        String,
+        nullable=True
     )
 
     passed: Mapped[bool] = mapped_column(

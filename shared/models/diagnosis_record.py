@@ -1,12 +1,20 @@
-"""Stored attempt lifecycle, separate from observed network health and job scheduling."""
+"""Persistence views; execution state belongs to the associated job."""
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
+from pydantic import Field, model_validator
 from shared.models.network_spec import ContractModel, PositiveInteger
 from shared.models.diagnosis import DiagnosisEvidence, DiagnosisResult
+from shared.models.statuses import JobStatus
 
-ExecutionState = Literal['pending', 'running', 'succeeded', 'failed', 'cancelled']
-FailureCode = Literal['execution_failed', 'timeout']
+
+class PartialDiagnosisResult(ContractModel):
+    evidence: list[DiagnosisEvidence] = Field(default_factory=list)
+
+    @model_validator(mode='after')
+    def unique_evidence(self):
+        if len({item.id for item in self.evidence}) != len(self.evidence):
+            raise ValueError('Evidence identifiers must be unique.')
+        return self
 
 
 class DiagnosisRecord(ContractModel):
@@ -15,12 +23,8 @@ class DiagnosisRecord(ContractModel):
     job_id: UUID
     spec_id: UUID
     spec_version: PositiveInteger
-    status: ExecutionState
-    purpose: Literal['investigate', 'health_check']
-    include_peer_checks: bool
+    with_rag: bool = Field(default=False, strict=True)
+    status: JobStatus
     created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
-    error_code: Literal['execution_failed', 'timeout', 'cancelled'] | None
     evidence: list[DiagnosisEvidence]
     result: DiagnosisResult | None
