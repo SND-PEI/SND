@@ -70,6 +70,7 @@ def test_queue_terminal_paths_preserve_database_state(monkeypatch, mode):
             assert calls[0].purpose == ('investigate' if mode == 'failed_deployment' else 'health_check')
         else:
             assert stored.result is None
+            assert stored.error_code == ('cancelled' if mode == 'cancelled' else 'execution_failed')
         assert worked is (mode != 'cancelled')
         # Cancellation at evidence save must terminate one run, not the consumer.
         assert await run_next(factory) is False
