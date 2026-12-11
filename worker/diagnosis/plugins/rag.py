@@ -1,4 +1,6 @@
 """Opt-in bounded retrieval using the Planner index and embedding infrastructure."""
+import re
+
 from pydantic import Field, field_validator
 from worker.plugins import PluginTool
 from worker.planner.plugins.rag import RagPlugin, SearchArguments, RagConfig
@@ -15,6 +17,7 @@ class DiagnosisSearchArguments(SearchArguments):
     def generic_query(cls, value):
         if '\n' in value or '\r' in value:
             raise ValueError('Use a short technical question, not copied logs')
+        value = re.sub(r'\b\d{15}\b', '[subscriber]', value)
         return scrub(value)
 
 
