@@ -18,6 +18,8 @@ import { useJobStatus } from '../../hooks/useJobStatus.js'
 import { getMessages } from '../../api/conversations.js'
 import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
 import { downloadConfigGeneration } from '../../api/configurations.js'
+import { approveNetworkSpec } from '../../api/networkSpecs.js'
+import { createDeployment } from '../../api/deployments.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 const DEPLOY_STEP_MS = 900
@@ -99,6 +101,7 @@ function ChatPage() {
   const [activeJob, setActiveJob] = useState(null)
   const [networkSpecs, setNetworkSpecs] = useState({})
   const [configRequest, setConfigRequest] = useState(null)
+  const [deployRequest, setDeployRequest] = useState(null)
 
   const activeJobId = activeJob && activeJob.conversationId === id ? activeJob.jobId : null
 
@@ -239,6 +242,44 @@ function ChatPage() {
     markSaved(id, message.id, networkId)
   }
 
+  async function handleDeploy(message) {
+    const confirmed = window.confirm(
+      'Approve this network specification and request deployment?'
+    )
+
+    if (!confirmed) return
+
+    setDeployRequest({ 
+      messageId: message.id, 
+      loading: true, 
+      error: null,
+      deploymentId: null,
+      jobId: null,
+    })
+
+    try {
+      await approveNetworkSpec(message.specId, message.specVersion)
+
+      const result = await createDeployment(message.specId, message.specVersion)
+
+      setDeployRequest({ 
+        messageId: message.id, 
+        loading: false, 
+        error: null,
+        deploymentId: result.deployment_id,
+        jobId: result.job_id,
+      })
+    } catch (error) {
+      setDeployRequest({ 
+        messageId: message.id, 
+        loading: false, 
+        error: `Failed to request deployment (HTTP ${error.status ?? 'unknown'}).`,
+        deploymentId: null,
+        jobId: null,
+      })
+    }
+  }
+
   async function handleConfigsOnly(message) {
     setConfigRequest({ messageId: message.id, loading: true, error: null, jobId: null })
 
@@ -351,6 +392,20 @@ function ChatPage() {
                           <div className="proposal-actions">
                             <button
                               type="button"
+                              className="pill-btn pill-btn--deploy"
+                              onClick={() => handleDeploy(m)}
+                              disabled={
+                                deployRequest?.messageId === m.id &&
+                                (deployRequest.loading || Boolean(deployRequest.jobId))
+                              }
+                            >
+                              {deployRequest?.messageId === m.id && deployRequest.loading
+                                ? 'Requesting...'
+                                : 'Deploy'}
+                            </button>
+
+                            <button
+                              type="button"
                               className="pill-btn pill-btn--soft"
                               onClick={() => handleConfigsOnly(m)}
                               disabled={configRequest?.messageId === m.id && configRequest.loading}
@@ -360,6 +415,17 @@ function ChatPage() {
                                 : 'Configs only'}
                             </button>
                           </div>
+                          {deployRequest?.messageId === m.id && (
+                            <p role="status">
+                              {deployRequest.error
+                                ? deployRequest.error
+                                : deployRequest.loading
+                                  ? 'Approving configuration and requesting deployment...'
+                                  : deployRequest.jobId
+                                    ? 'Deployment requested successfully.'
+                                    : ''}
+                            </p>
+                          )}
                           {configRequest?.messageId === m.id && (
                             <p role="status">
                               {configRequest.error || configRequest.downloadError

@@ -10,3 +10,9 @@ export function createConfigGeneration(specId, version) {
         body: { version },
     })
 }
+
+export function approveNetworkSpec(specId, version) {
+    return apiRequest(`/network-specs/${specId}/versions/${version}/approve`, {
+        method: 'POST',
+    })
+}
