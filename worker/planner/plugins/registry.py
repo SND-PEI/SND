@@ -4,7 +4,7 @@ from worker.plugins.registry import PluginRegistry as SharedPluginRegistry, Regi
 
 class PluginRegistry(SharedPluginRegistry):
     def __init__(self, repository, factories):
-        super().__init__(repository, factories, allowed_effects=frozenset({'observation'}))
+        super().__init__(repository, factories, agent='planner', allowed_effects=frozenset({'observation'}))
 
     def list_tools(self) -> list[dict]:
         # Preserve the Planner's public descriptor format.

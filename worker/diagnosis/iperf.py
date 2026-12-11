@@ -2,10 +2,11 @@
 import json
 from typing import Annotated, Literal
 from ipaddress import IPv4Address
-from pydantic import Field
+from pydantic import Field, model_validator
+from shared.iperf_limits import validate_load
 from shared.models.network_spec import ContractModel, Identifier
 from shared.models.diagnosis import DiagnosticTestResult, Measurement, TestCoverage, Text
-from .ping import Imsi, PingQuery, authorized_pairs
+from .authorization import Imsi, authorize_ue_pair
 
 
 class IperfQuery(ContractModel):
@@ -13,8 +14,16 @@ class IperfQuery(ContractModel):
     source_imsi: Imsi
     destination_imsi: Imsi
     protocol: Literal['tcp', 'udp'] = 'tcp'
-    duration: Annotated[int, Field(strict=True, ge=1, le=5)] = 3
-    bitrate: Annotated[int, Field(strict=True, ge=1000, le=10000000)] = 1000000
+    duration: Annotated[int, Field(strict=True, ge=1, le=2147483647)] = 3
+    bitrate: Annotated[int, Field(strict=True, ge=1000, le=2147483647)] = 1000000
+
+    streams: Annotated[int, Field(strict=True, ge=1, le=2147483647)] = 1
+    direction: Literal['forward', 'reverse'] = 'forward'
+
+    @model_validator(mode='after')
+    def operational_limits(self):
+        validate_load(self.duration, self.bitrate, self.streams)
+        return self
 
 
 class IperfReport(ContractModel):
@@ -25,16 +34,17 @@ class IperfReport(ContractModel):
     source_ip: IPv4Address | None
     destination_ip: IPv4Address | None
     protocol: Literal['tcp', 'udp']
-    duration: Annotated[int, Field(strict=True, ge=1, le=5)]
-    bitrate: Annotated[int, Field(strict=True, ge=1000, le=10000000)]
-    status: Literal['pass', 'unavailable']
+    duration: Annotated[int, Field(strict=True, ge=1, le=2147483647)]
+    bitrate: Annotated[int, Field(strict=True, ge=1000, le=2147483647)]
+    streams: Annotated[int, Field(strict=True, ge=1)] = 1
+    direction: Literal['forward', 'reverse'] = 'forward'
+    status: Literal['pass', 'fail', 'unavailable']
     detail: Text
     measurements: list[Measurement] = Field(default_factory=list, max_length=7)
 
 
 def authorize(request, query):
-    return authorized_pairs(request, PingQuery(dnn=query.dnn, source_imsi=query.source_imsi,
-                                               destination_imsi=query.destination_imsi))
+    return authorize_ue_pair(request, query.dnn, query.source_imsi, query.destination_imsi)
 
 
 def validate_report(request, query, raw):
@@ -48,9 +58,11 @@ def validate_report(request, query, raw):
     metrics = {m.name: m for m in report.measurements}
     if len(metrics) != len(report.measurements):
         raise ValueError('duplicate metric')
-    if report.status == 'unavailable':
+    if report.status != 'pass':
         if metrics:
-            raise ValueError('unavailable test cannot claim measurements')
+            raise ValueError('incomplete test cannot claim measurements')
+        if report.status == 'fail' and (report.source_ip is None or report.destination_ip is None or report.source_ip == report.destination_ip):
+            raise ValueError('communication failure needs distinct live addresses')
     else:
         if report.source_ip is None or report.destination_ip is None or report.source_ip == report.destination_ip:
             raise ValueError('measurement needs distinct live addresses')
@@ -68,8 +80,8 @@ def validate_report(request, query, raw):
             if packets <= 0 or lost > packets or abs(metrics['loss'].value - 100*lost/packets) > .11:
                 raise ValueError('inconsistent UDP loss')
     return report.model_dump(mode='json'), DiagnosticTestResult(
-        status=report.status, targets=[f'{query.source_imsi}->{query.destination_imsi}/{query.dnn}'],
+        status=report.status, targets=[f'{query.source_imsi}->{query.destination_imsi}/{query.dnn}/{query.direction}'],
         detail=('Bounded iperf measurement; no performance acceptance threshold configured'
-                if report.status == 'pass' else 'No complete iperf measurement is available'),
+                if report.status == 'pass' else report.detail),
         measurements=report.measurements,
-        coverage=TestCoverage(strategy='single', requested=1, executed=int(report.status == 'pass')))
+        coverage=TestCoverage(strategy='single', requested=1, executed=int(report.status in ('pass', 'fail'))))

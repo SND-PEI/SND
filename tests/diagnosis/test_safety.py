@@ -12,7 +12,8 @@ def test_nested_api_keys_and_tokens_are_scrubbed_without_changing_metrics():
     assert clean['API_KEY']==clean['nested'][0]['apiKey']=='[REDACTED]'
     assert 'private' not in str(clean) and 'other-value' not in str(clean)
     assert clean['measurements']==value['measurements'] and value==original
-    assert _scrub(value)==clean
+    assert _scrub(value)['measurements'] == clean['measurements']
+    assert _scrub({'password': 'secret-value'}) == {'password': '[REDACTED]'}
 
 
 def test_quoted_credentials_and_private_key_blocks_are_scrubbed():

@@ -30,9 +30,15 @@ class RagPlugin:
     plugin_id = 'rag'
     version = '1.0.0'
 
-    def __init__(self, metadata: PluginMetadata, *, index: KnowledgeIndex | None = None):
+    def __init__(self, metadata: PluginMetadata, *, index: KnowledgeIndex | None = None, include_diagnosis: bool = False):
         RagConfig.model_validate(metadata.config)
         self._index = index if index is not None else load_index(RagSettings.from_env())
+        if not include_diagnosis:
+            # Keep diagnostic-only material out of Planner rankings, reusing vectors.
+            selected = [(chunk, vector) for chunk, vector in zip(self._index.chunks, self._index.vectors)
+                        if not chunk.source.startswith('snd_diagnosis_')]
+            self._index = KnowledgeIndex([c for c, _ in selected], self._index.embedder,
+                                         [v for _, v in selected], self._index.content_hash)
 
     def get_tools(self) -> list[PluginTool]:
         return [PluginTool(

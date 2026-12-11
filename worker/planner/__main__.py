@@ -18,6 +18,20 @@ from .conversation import PlannerConversation
 from .plugins import InMemoryPluginRepository, RegistryError, create_registry
 
 
+async def demo_registry(with_rag: bool = False):
+    """Catálogo em memória (Proxmox e, opcionalmente, RAG), sem BD."""
+    records = [PluginMetadata(
+        plugin_id="proxmox", name="Proxmox", description="Observed resources",
+        version="1.0.0", enabled=True,
+    )]
+    if with_rag:
+        records.append(PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
+                                      version="1.0.0", enabled=True))
+    registry = create_registry(InMemoryPluginRepository(records))
+    await registry.load()
+    return registry
+
+
 async def run(request: str | None, demo_proxmox: bool, *, user_id: UUID | None = None,
               conversation_id: UUID | None = None, chat: bool = False, with_rag: bool = False, planning: bool = False, debug: bool = False) -> str:
     client = SkynetClient(SkynetSettings.from_env())
@@ -26,15 +40,7 @@ async def run(request: str | None, demo_proxmox: bool, *, user_id: UUID | None =
         if demo_proxmox:
             if user_id is not None or conversation_id is not None:
                 raise PlannerError("Database conversation IDs cannot be used in demo mode.")
-            records = [PluginMetadata(
-                plugin_id="proxmox", name="Proxmox", description="Observed resources",
-                version="1.0.0", enabled=True,
-            )]
-            if with_rag:
-                records.append(PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
-                                              version="1.0.0", enabled=True))
-            registry = create_registry(InMemoryPluginRepository(records))
-            await registry.load()
+            registry = await demo_registry(with_rag)
         else:
             try:
                 from app.db.session import AsyncSessionLocal, engine
