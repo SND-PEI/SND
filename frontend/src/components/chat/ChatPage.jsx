@@ -102,6 +102,8 @@ function ChatPage() {
   const [networkSpecs, setNetworkSpecs] = useState({})
   const [configRequest, setConfigRequest] = useState(null)
   const [deployRequest, setDeployRequest] = useState(null)
+  const [cancelledProposalIds, setCancelledProposalIds] = useState([])
+  const [refiningProposalId, setRefiningProposalId] = useState(null)
 
   const activeJobId = activeJob && activeJob.conversationId === id ? activeJob.jobId : null
 
@@ -296,6 +298,8 @@ function ChatPage() {
     if (!USE_BACKEND) {
       const conversationId = send(id ?? null, text)
       if (!id) navigate(`/chat/${conversationId}`)
+
+      setRefiningProposalId(null)
       return true
     }
 
@@ -389,32 +393,69 @@ function ChatPage() {
                             level={2}
                           />
                           <hr />
-                          <div className="proposal-actions">
-                            <button
-                              type="button"
-                              className="pill-btn pill-btn--deploy"
-                              onClick={() => handleDeploy(m)}
-                              disabled={
-                                deployRequest?.messageId === m.id &&
-                                (deployRequest.loading || Boolean(deployRequest.jobId))
-                              }
-                            >
-                              {deployRequest?.messageId === m.id && deployRequest.loading
-                                ? 'Requesting...'
-                                : 'Deploy'}
-                            </button>
+                          {cancelledProposalIds.includes(m.id) ? (
+                            <p className="decision">Proposal cancelled.</p>
+                          ) : (
+                            <>
+                              <div className="proposal-actions">
+                                <button
+                                  type="button"
+                                  className="pill-btn pill-btn--deploy"
+                                  onClick={() => handleDeploy(m)}
+                                  disabled={
+                                    deployRequest?.messageId === m.id &&
+                                    (deployRequest.loading || Boolean(deployRequest.jobId))
+                                  }
+                                >
+                                  {deployRequest?.messageId === m.id && deployRequest.loading
+                                    ? 'Requesting...'
+                                    : 'Deploy'}
+                                </button>
 
-                            <button
-                              type="button"
-                              className="pill-btn pill-btn--soft"
-                              onClick={() => handleConfigsOnly(m)}
-                              disabled={configRequest?.messageId === m.id && configRequest.loading}
-                            >
-                              {configRequest?.messageId === m.id && configRequest.loading
-                                ? 'Requesting...'
-                                : 'Configs only'}
-                            </button>
-                          </div>
+                                <button
+                                  type="button"
+                                  className="pill-btn pill-btn--soft"
+                                  onClick={() => handleConfigsOnly(m)}
+                                  disabled={configRequest?.messageId === m.id && configRequest.loading}
+                                >
+                                  {configRequest?.messageId === m.id && configRequest.loading
+                                    ? 'Requesting...'
+                                    : 'Configs only'}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="pill-btn pill-btn--soft"
+                                  onClick={() =>
+                                    setRefiningProposalId((current) =>
+                                      current === m.id ? null : m.id
+                                    )
+                                  }
+                                >
+                                  Refine
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="pill-btn pill-btn--outline"
+                                  onClick={() =>
+                                    setCancelledProposalIds((current) => [...current, m.id])
+                                  }
+                                  disabled={
+                                    deployRequest?.messageId === m.id &&
+                                    (deployRequest.loading || Boolean(deployRequest.jobId))
+                                  }
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                              {refiningProposalId === m.id && (
+                                <p className="decision">
+                                  Describe the changes you'd like to make in the chat below.
+                                </p>
+                              )}
+                            </>
+                          )}
                           {deployRequest?.messageId === m.id && (
                             <p role="status">
                               {deployRequest.error
