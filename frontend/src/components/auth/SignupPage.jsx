@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { authRequest } from '../../utils/session.js'
 import { useNavigate } from 'react-router-dom'
 import AuthLayout, { FormField, SubmitButton } from './AuthLayout.jsx'
 import { useForm } from '../../utils/useForm.js'
@@ -10,9 +12,20 @@ function SignupPage() {
     validateSignup,
   )
 
-  function onValid() {
-    // TODO: call FastAPI signup endpoint once the backend exists
-    navigate('/chat')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function onValid({ email, password }) {
+    setBusy(true)
+    setError('')
+    try {
+      await authRequest('register', { email, password })
+      navigate('/login')
+    } catch (reason) {
+      setError(reason.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -50,7 +63,8 @@ function SignupPage() {
           showToggle={false}
           {...fieldProps('confirm')}
         />
-        <SubmitButton>Create Account</SubmitButton>
+        {error && <p role="alert">{error}</p>}
+        <SubmitButton disabled={busy}>{busy ? 'Creating account…' : 'Create Account'}</SubmitButton>
       </form>
     </AuthLayout>
   )

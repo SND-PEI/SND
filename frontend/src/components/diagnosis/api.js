@@ -6,11 +6,13 @@ export async function diagnosisRequest(path, token, { signal, method = 'GET', bo
   })
   if (!response.ok) {
     const messages = {
-      401: 'A sessão expirou ou o token é inválido.', 404: 'Deployment ou diagnóstico não encontrado.',
-      409: 'Operação indisponível: confirme o inventário do deployment, o seu estado e se já existe um diagnóstico ativo.',
-      422: 'Os dados enviados não são válidos.', 503: 'O serviço está temporariamente indisponível.',
+      401: 'Your session expired. Please sign in again.',
+      404: 'Deployment or diagnosis not found.',
+      409: 'Operation unavailable: check the deployment inventory, status and active diagnoses.',
+      422: 'The submitted data is invalid.',
+      503: 'The service is temporarily unavailable.',
     }
-    throw new Error(messages[response.status] || 'Não foi possível contactar a API de diagnóstico.')
+    throw new Error(messages[response.status] || 'Could not contact the diagnosis API.')
   }
   return response.json()
 }

@@ -1,0 +1,46 @@
+[
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Connection timed out",
+    "status": "fail"
+  },
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Connection refused",
+    "status": "fail"
+  },
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: No route to host",
+    "status": "fail"
+  },
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Network is unreachable",
+    "status": "fail"
+  },
+  {
+    "error": "unable to create a new stream: Connection refused",
+    "status": "unavailable"
+  },
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Permission denied",
+    "status": "unavailable"
+  },
+  {
+    "error": "unable to connect to server - server may have stopped running or use a different port, firewall issue, etc.: Connection timed out (retry)",
+    "status": "unavailable"
+  },
+  {
+    "error": "unable to connect to server socket: Connection refused",
+    "status": "unavailable"
+  },
+  {
+    "error": "Connection refused",
+    "status": "unavailable"
+  },
+  {
+    "error": null,
+    "status": "unavailable"
+  },
+  {
+    "error": 42,
+    "status": "unavailable"
+  }
+]

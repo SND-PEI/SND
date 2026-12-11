@@ -84,9 +84,9 @@ export function FormField({ label, hint, error, type = 'text', showToggle = true
   )
 }
 
-export function SubmitButton({ children }) {
+export function SubmitButton({ children, disabled = false }) {
   return (
-    <button type="submit" className="btn-primary">
+    <button type="submit" className="btn-primary" disabled={disabled}>
       {children}
       <Icon name="chevronRight" />
     </button>

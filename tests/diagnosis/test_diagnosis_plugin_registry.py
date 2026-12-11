@@ -44,12 +44,10 @@ def test_discovery_does_not_execute_and_default_policy_is_observation_only(deplo
     registry = create_registry(repository(), deployment_request)
     asyncio.run(registry.load())
     tools = registry.list_tools()
-    assert [t['name'] for t in tools] == ['logs__read_logs']
+    assert [t['name'] for t in tools] == ['checks__get_checks', 'logs__read_logs']
     assert tools[0]['read_only'] and tools[0]['effect'] == 'observation'
     assert tools[0]['input_schema']['additionalProperties'] is False
     assert registry.remaining_calls == 12 and len(registry.evidence) == 1
-    with pytest.raises(RegistryError):
-        asyncio.run(registry.execute('checks__get_checks', {}))
 
 
 def test_explicit_probe_policy_exposes_checks_with_correct_effect(deployment_request, monkeypatch):
@@ -62,7 +60,7 @@ def test_explicit_probe_policy_exposes_checks_with_correct_effect(deployment_req
     asyncio.run(registry.load())
     check = registry.list_tools()[0]
     assert check['name'] == 'checks__get_checks'
-    assert check['effect'] == 'active_probe' and check['read_only'] is False
+    assert check['effect'] == 'observation' and check['read_only'] is True
     result = asyncio.run(registry.execute('checks__get_checks', {}))
     assert hosts == [('10.0.0.5', 'sudo snd-check --timeout 5')]
     assert result['evidence'][0]['result']['status'] == 'fail'
@@ -117,9 +115,9 @@ def test_uninstalled_or_mutation_tools_are_unavailable(deployment_request, name)
         asyncio.run(registry.execute(name, {}))
 
 
-@pytest.mark.parametrize('plugin_id', ['unknown'])
+@pytest.mark.parametrize('plugin_id', ['ping', 'unknown'])
 def test_enabled_uninstalled_plugin_fails_closed(deployment_request, plugin_id):
-    registry = create_registry(repository(metadata(plugin_id)), deployment_request)
+    registry = create_registry(repository(metadata(plugin_id, agent='diagnosis')), deployment_request)
     with pytest.raises(RegistryError):
         asyncio.run(registry.load())
     with pytest.raises(RegistryError): registry.list_tools()
@@ -289,3 +287,21 @@ def test_separate_requests_cannot_redirect_each_others_ssh(deployment_request, m
         assert a.remaining_calls == b.remaining_calls == 11
     asyncio.run(scenario())
     assert sorted(hosts) == ['10.0.0.5', '10.0.0.9']
+
+
+def test_checks_keep_existing_ping_metrics_without_extra_ping_tool(deployment_request, monkeypatch):
+    calls = []
+    def ssh(host, command):
+        calls.append(command)
+        return 0, json.dumps(dict(ok=True, checks=[dict(name='ue_peer_ping', target='ue1->ue2/internet',
+            passed=True, detail='loss 33.3333%; RTT avg 2.2 ms')], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    registry = create_registry(repository(), deployment_request, allow_active_probes=True)
+    asyncio.run(registry.load())
+    assert {t['name'] for t in registry.list_tools()} == {'checks__get_checks', 'logs__read_logs'}
+    result = asyncio.run(registry.execute('checks__get_checks', {}))
+    assert calls == ['sudo snd-check --timeout 5']
+    evidence = result['evidence'][0]
+    assert evidence['output']['checks'][0]['detail'] == 'loss 33.3333%; RTT avg 2.2 ms'
+    assert 'measurements' not in evidence['output']['checks'][0]
+    assert evidence['result']['status'] == 'pass'

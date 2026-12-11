@@ -16,6 +16,9 @@ worker/rag/.rag-*.tmp
 # Respostas inválidas do Planner: diagnóstico local opt-in.
 .planner-debug/
 
+# Local Diagnosis planning context
+/docs/diagnosis-plan.md
+
 # Private live Diagnosis observations and laboratory reports.
 .diagnosis-lab/
 

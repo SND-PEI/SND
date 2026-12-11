@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { login } from '../../utils/session.js'
 import { useNavigate } from 'react-router-dom'
 import AuthLayout, { FormField, SubmitButton } from './AuthLayout.jsx'
 import { useForm } from '../../utils/useForm.js'
@@ -7,9 +10,21 @@ function LoginPage() {
   const navigate = useNavigate()
   const { fieldProps, handleSubmit } = useForm({ email: '', password: '' }, validateLogin)
 
-  function onValid() {
-    // TODO: call FastAPI auth endpoint once the backend exists
-    navigate('/chat')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const location = useLocation()
+
+  async function onValid({ email, password }) {
+    setBusy(true)
+    setError('')
+    try {
+      await login(email, password)
+      navigate(location.state?.from?.startsWith('/diagnosis') ? '/diagnosis' : '/implementations')
+    } catch (reason) {
+      setError(reason.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -29,7 +44,8 @@ function LoginPage() {
           autoComplete="current-password"
           {...fieldProps('password')}
         />
-        <SubmitButton>Log In</SubmitButton>
+        {error && <p role="alert">{error}</p>}
+        <SubmitButton disabled={busy}>{busy ? 'Signing in…' : 'Log In'}</SubmitButton>
       </form>
     </AuthLayout>
   )

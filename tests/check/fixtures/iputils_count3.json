@@ -1,0 +1,32 @@
+[
+  {
+    "command": [
+      "ping",
+      "-n",
+      "-q",
+      "-c",
+      "3",
+      "-W",
+      "2",
+      "127.0.0.1"
+    ],
+    "returncode": 0,
+    "stdout": "PING 127.0.0.1 (127.0.0.1) 56(84) bytes of data.\n\n--- 127.0.0.1 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2064ms\nrtt min/avg/max/mdev = 0.083/0.094/0.104/0.008 ms\n",
+    "stderr": ""
+  },
+  {
+    "command": [
+      "ping",
+      "-n",
+      "-q",
+      "-c",
+      "3",
+      "-W",
+      "2",
+      "192.0.2.1"
+    ],
+    "returncode": 1,
+    "stdout": "PING 192.0.2.1 (192.0.2.1) 56(84) bytes of data.\n\n--- 192.0.2.1 ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 2042ms\n\n",
+    "stderr": ""
+  }
+]

@@ -105,9 +105,25 @@ def test_incomplete_coverage_cannot_pass():
         DiagnosticTestResult(status='pass', detail='Incomplete', coverage=Coverage(strategy='ring', requested=3, executed=2))
 
 
-def test_peer_probing_is_opt_in_and_strict(request_data):
-    assert DiagnosisRequest.model_validate(request_data).include_peer_checks is False
+@pytest.mark.parametrize('tool', ['ping', 'ue_connectivity'])
+def test_obsolete_ping_evidence_is_rejected(tool):
+    from shared.models.diagnosis import DiagnosisEvidence
+    with pytest.raises(ValidationError):
+        DiagnosisEvidence(id='e1', tool=tool, output={})
+
+
+def test_removed_peer_selection_is_not_silently_ignored(request_data):
     request_data['include_peer_checks'] = True
-    assert DiagnosisRequest.model_validate(request_data).include_peer_checks is True
-    request_data['include_peer_checks'] = 'true'
-    with pytest.raises(ValidationError): DiagnosisRequest.model_validate(request_data)
+    with pytest.raises(ValidationError):
+        DiagnosisRequest.model_validate(request_data)
+
+
+@pytest.mark.parametrize('output,status', [({}, 'pass'), ({'error': 'unavailable'}, 'pass'), ({'ok': True}, 'unavailable'), ({'ok': True}, 'not_applicable')])
+def test_cause_requires_usable_evidence_in_shared_contract(output, status):
+    from uuid import uuid4
+    from shared.models.diagnosis import DiagnosisResult
+    with pytest.raises(ValueError, match='usable evidence'):
+        DiagnosisResult(deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(), spec_version=1,
+            health='unhealthy', outcome='diagnosed', summary='Observed failure', cause='Supported explanation',
+            cause_evidence_ids=['e1'], evidence=[dict(id='e1', tool='get_checks', output=output,
+                result=dict(status=status, detail='Observation'))])

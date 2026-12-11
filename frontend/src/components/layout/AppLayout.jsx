@@ -1,3 +1,5 @@
+import { useSession } from '../../utils/useSession.js'
+import { logout } from '../../utils/session.js'
 import { useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
@@ -9,6 +11,7 @@ import { useNetworks } from '../../utils/useNetworks.js'
 import './layout.css'
 
 function AppLayout() {
+  const session = useSession()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -93,9 +96,9 @@ function AppLayout() {
           <div className="workspace-status label">
             <span>
               <span className="status-dot" />
-              Demo workspace
+              {session.token ? 'Connected workspace' : 'Demo workspace'}
             </span>
-            <span className="muted">Simulation only</span>
+            <span className="muted">{session.token ? 'API session active' : 'Simulation only'}</span>
           </div>
 
           <div
@@ -115,9 +118,9 @@ function AppLayout() {
               aria-expanded={menuOpen}
               aria-controls="user-dropdown"
             >
-              <span className="avatar">{currentUser.initials}</span>
+              <span className="avatar">{session.email ? session.email.slice(0, 2).toUpperCase() : currentUser.initials}</span>
               <span className="user-info label">
-                <strong>{currentUser.name}</strong>
+                <strong>{session.email || currentUser.name}</strong>
                 <span>{currentUser.role}</span>
               </span>
               <span className="label">
@@ -126,7 +129,10 @@ function AppLayout() {
             </button>
             {menuOpen && (
               <div className="user-dropdown" id="user-dropdown">
-                <button type="button" onClick={() => navigate('/login')}>
+                <button type="button" onClick={() => {
+                  logout().catch(() => {})
+                  navigate('/login')
+                }}>
                   <Icon name="logout" size={16} />
                   Log out
                 </button>

@@ -1,3 +1,4 @@
+import DeploymentDiagnoses from '../diagnosis/DeploymentDiagnoses.jsx'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
@@ -44,6 +45,8 @@ function ImplementationsPage() {
           New network request
         </button>
       </div>
+
+      <DeploymentDiagnoses />
 
       <div className="impl-toolbar">
         <h2>

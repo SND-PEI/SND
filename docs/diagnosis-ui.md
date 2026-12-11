@@ -1,39 +1,30 @@
-# Diagnosis UI
+# Diagnosis interface
 
-Route /diagnosis uses the actual same-origin /api proxy. No simulated diagnostic
-results or localStorage token persistence are introduced. The existing frontend
-login remains a demonstration; supply a real backend bearer token in the page.
-It stays in React memory and is cleared by Disconnect or leaving the page.
+Sign in through the existing login screen using a backend account. Registration,
+login and logout call `/auth/register`, `/auth/login`, `/auth/logout`. The revocable
+bearer token is held only in shared React-session memory, never localStorage or
+URLs. Reloading requires sign-in again. Authentication failures are explicit.
 
-Select an owned deployment UUID, load its latest 20 diagnoses, optionally request
-initial peer checks and start a diagnosis. Active results refresh every two
-seconds; refreshing stops after completion/error/unmount. Retry uses Atualizar.
-Cancel acts on the selected active diagnosis. Consumer must run separately:
-PYTHONPATH=.:backend python -m worker.diagnosis.queue
+Implementations displays an additional real deployment list from authenticated
+`GET /deployments`, with a diagnosis link per deployment. Existing saved-plan demo
+cards remain identified as simulated and do not manufacture deployment inventory.
+`/diagnosis` also lists the owner's deployments; users do not paste tokens or UUIDs.
+Only running/failed deployments offer Start. Backend authorization is authoritative.
 
-The provisioner must register Deployment.diagnosis_inventory. Missing inventory,
-unavailable deployments and duplicate active requests produce a visible 409
-message; the UI cannot supply SSH hosts, VM IDs or commands. The backend deployment
-listing endpoint remains a stub, so selection is currently by actual UUID rather
-than an invented deployment dropdown.
+Diagnosis displays observed health, grounded explanation, incomplete results,
+checks/metrics and documentary references separately. English text and compact
+summaries precede expandable details and complete API JSON. RAG authorization is
+an unchecked optional box; `with_rag` is persisted by the API and shown per result.
+Authorization does not force retrieval. No repair controls or QoS verdicts exist.
 
-Evidence includes tool/role, status, targets, coverage, metrics with units, and
-expandable per-pair raw observations. Documentary sources/citations are separate.
-Empty, loading, authentication, API failure and incomplete-result states are
-explicit. React renders document/log content as text, never raw HTML. There are
-no repair controls or performance acceptance thresholds.
+Active history polls every two seconds and stops on terminal states/error/unmount.
+Refresh retries; cancellation acts on pending/running jobs. Changing deployment or
+leaving aborts pending requests. The shared `PYTHONPATH=.:backend python -m worker.jobs`
+consumer is required; #109 provides deployment jobs and the real node inventory.
 
-Verification: npm ci --ignore-scripts; npm run build; npm run lint; node --test
-frontend/tests/diagnosis-api.test.js (run at repository root for the node command).
-Build/lint and controlled fetch tests passed. Browser visual/accessibility and
-real authenticated VM/Skynet acceptance are still pending. Manually check keyboard
-navigation and 320/768/1024/1440px widths, loading/errors, ownership, cancellation,
-metrics and cited sources. Existing dependency audit findings were reported by
-npm ci; package/lock versions were not changed by this feature.
-
-Depends on the existing Diagnosis workflow/RAG branches. No merge is performed.
-
-The default result view shows the diagnostic text and a short summary of recorded
-checks and iPerf measurements. Test details and the complete API result JSON are
-collapsed and can be opened explicitly. This presentation does not run extra tests
-or change the agent assessment, evidence contracts or performance criteria.
+Validation uses controlled fetch/session tests, production build, ESLint and the
+integrated Python/PostgreSQL suite. Browser visual/accessibility testing and a real
+browser/API/VM/model session have not been performed. Other chat/saved-plan screens
+still include demo flows; this PR connects authentication and Diagnosis, not a
+complete replacement of those screens. No model/embedding calls or deployments
+were executed as part of this UI review.
