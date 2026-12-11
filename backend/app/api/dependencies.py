@@ -42,8 +42,9 @@ def resource_id(value: str) -> UUID:
         raise HTTPException(404, "Resource not found") from None
 
 
-async def owned(db: AsyncSession, model, value: str, user_id: UUID):
-    row = await db.scalar(select(model).where(model.id == resource_id(value), model.user_id == user_id))
+async def owned(db: AsyncSession, model, value: str, user_id: UUID, *, lock: bool = False):
+    query = select(model).where(model.id == resource_id(value), model.user_id == user_id)
+    row = await db.scalar(query.with_for_update() if lock else query)
     if row is None:
         raise HTTPException(404, "Resource not found")
     return row

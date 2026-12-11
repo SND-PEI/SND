@@ -35,7 +35,7 @@ OPERATIONS = [
     ('post', '/network-specs/{spec_id}/config-generations', 202, 'JobAcceptedResponse'),
     ('get', '/config-generations/{generation_id}', 200, 'ConfigGenerationResponse'),
     ('get', '/config-generations/{generation_id}/download', 200, 'binary'),
-    ('post', '/deployments', 202, 'JobAcceptedResponse'),
+    ('post', '/deployments', 202, 'DeploymentAcceptedResponse'),
     ('get', '/deployments', 200, 'DeploymentResponse[]'),
     ('get', '/deployments/{deployment_id}', 200, 'DeploymentResponse'),
     ('get', '/deployments/{deployment_id}/checks', 200, 'DeploymentCheckResponse[]'),
@@ -67,8 +67,14 @@ REQUESTS = [
 IMPLEMENTED = {"/auth", "/users", "/conversations", "/network-specs", "/config-generations", "/jobs", "/saved-networks"}
 
 
-def implemented(path):
-    return any(path == prefix or path.startswith(prefix + "/") for prefix in IMPLEMENTED)
+# Endpoints done inside a prefix that still has 501 placeholders.
+IMPLEMENTED_OPERATIONS = {("post", "/deployments"), ("get", "/deployments"), ("get", "/deployments/{deployment_id}"),
+                          ("get", "/deployments/{deployment_id}/checks"), ("post", "/deployments/{deployment_id}/stop")}
+
+
+def implemented(path, method=None):
+    return ((method, path) in IMPLEMENTED_OPERATIONS
+            or any(path == prefix or path.startswith(prefix + "/") for prefix in IMPLEMENTED))
 
 
 REQUEST_MAP = {(method, path): (schema, body) for method, path, schema, body in REQUESTS}
@@ -126,7 +132,7 @@ def test_exact_operation_inventory(openapi):
 def test_openapi_contract(openapi, method, path, status, response_model):
     operation = openapi['paths'][path][method]
     assert operation['summary'] and operation['description'] and operation['tags']
-    if not implemented(path):
+    if not implemented(path, method):
         assert '501' in operation['responses']
     success = operation['responses'][str(status)]
     if status == 204:
@@ -156,7 +162,7 @@ def test_openapi_contract(openapi, method, path, status, response_model):
         assert parameter['schema']['type'] == ('integer' if name == 'version' else 'string')
 
 
-@pytest.mark.parametrize('method,path,status,response_model', [op for op in OPERATIONS if not implemented(op[1])])
+@pytest.mark.parametrize('method,path,status,response_model', [op for op in OPERATIONS if not implemented(op[1], op[0])])
 def test_valid_requests_reach_placeholder(client, method, path, status, response_model):
     kwargs = {'json': REQUEST_MAP[method, path][1]} if (method, path) in REQUEST_MAP else {}
     response = client.request(method, concrete(path), **kwargs)

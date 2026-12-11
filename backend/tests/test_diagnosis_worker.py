@@ -23,7 +23,7 @@ def test_recovery_does_not_touch_pending_or_recent_runs():
     db.scalars.return_value=rows
     assert asyncio.run(recover(factory_for(db)))==0
     query=str(db.scalars.await_args.args[0].compile(dialect=postgresql.dialect()))
-    assert 'started_at <' in query and 'SKIP LOCKED' in query
+    assert 'updated_at <' in query and 'SKIP LOCKED' in query
 
 
 def test_model_override_preserves_skynet_configuration(monkeypatch):

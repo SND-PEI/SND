@@ -267,3 +267,24 @@ before marking an interrupted job failed. Cancellation uses the existing failed-
 representation and step error; Job currently has no separate cancelled status.
 Owner-scoped writes validate identities, redact secrets and limit JSON payload size.
 Authenticated API/worker integration remains subsequent work; live acceptance is pending.
+
+
+## API and shared jobs workflow
+
+Authenticated owners can POST `/deployments/{id}/diagnoses` with `{}`, list
+`/deployments/{id}/diagnoses`, read `/diagnoses/{id}`, and POST
+`/diagnoses/{id}/cancel`. Only running or failed deployments with a valid real
+`nodes` inventory are eligible. Failed deployments use `investigate`; running
+ones use `health_check`. Clients cannot supply VM addresses or specification data.
+
+This branch depends on #109's shared `worker.jobs` infrastructure and `nodes.vmid`.
+Run `PYTHONPATH=.:backend python -m worker.jobs`; there is no separate Diagnosis
+queue. The shared claim uses job status/type and SKIP LOCKED. Diagnosis runs outside
+long database transactions and saves append-only evidence after completed tools.
+Job inputs capture the revision and inventory at enqueue; execution revalidates
+them against the owned deployment and nodes. Changed context fails closed.
+Duplicate active requests are rejected under a deployment lock. Cancellation uses
+job status `failed` and step error `cancelled`, preserving evidence; it does not
+stop the worker. Abandoned Diagnosis jobs older than 660 seconds become failed
+with step error `timeout`. Remote SSH/watchdogs still bound admitted probes.
+Live acceptance of this API/worker flow remains separate from automated mocks.
