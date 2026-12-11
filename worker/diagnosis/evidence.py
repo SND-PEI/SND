@@ -13,17 +13,9 @@ from worker.deployment import agent_tools
 from infrastructure.ansible.roles.check.files.snd_logs import NFS, validate_since
 
 MAX_CALLS = 12
-MAX_OUTPUT_BYTES = 16_384
+from shared.diagnosis_safety import MAX_OUTPUT_BYTES, scrub as _scrub, bounded as _bounded
 MAX_ITEMS = 100
 CORE_SOURCES = frozenset(NFS)
-SECRET_KEY = re.compile(r'password|passwd|secret|token|authorization|private.?key|(^|_)(ki|opc|op)($|_)', re.I)
-SECRET_VALUE = re.compile(
-    r"(?i)\b(password|passwd|secret|token|api[_-]?key|ki|opc)\b[\"']?\s*[:=]\s*"
-    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;\"'}]+)")
-BEARER = re.compile(r'(?i)\bBearer\s+[^\s,;"\x27]+')
-PEM = re.compile(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----', re.S)
-
-
 def _compact_logs(lines):
     """Prefer the newest complete entries, returning them oldest first."""
     lines = _scrub(lines)
@@ -54,31 +46,6 @@ class LogQuery(ContractModel):
 
     contains: Annotated[str, Field(max_length=200)] | None = None
     limit: Annotated[StrictInt, Field(ge=1, le=MAX_ITEMS)] = 50
-
-
-def _scrub(value):
-    if isinstance(value, dict):
-        return {key: '[REDACTED]' if SECRET_KEY.search(key) else _scrub(item)
-                for key, item in value.items()}
-    if isinstance(value, list):
-        return [_scrub(item) for item in value]
-    if isinstance(value, str):
-        return BEARER.sub('Bearer [REDACTED]', SECRET_VALUE.sub(r'\1=[REDACTED]', PEM.sub('[REDACTED]', value)))
-    return value
-
-
-def _bounded(value):
-    """Never return a partial JSON object that could masquerade as complete evidence."""
-    try:
-        raw = json.dumps(value, ensure_ascii=False, allow_nan=False)
-        if len(raw.encode('utf-8')) > MAX_OUTPUT_BYTES:
-            return {'error': 'output_limit_exceeded'}
-        scrubbed = _scrub(value)
-        if len(json.dumps(scrubbed, ensure_ascii=False).encode('utf-8')) > MAX_OUTPUT_BYTES:
-            return {'error': 'output_limit_exceeded'}
-        return scrubbed
-    except (TypeError, ValueError, RecursionError):
-        return {'error': 'invalid_tool_output'}
 
 
 def _compact_checks(report):
