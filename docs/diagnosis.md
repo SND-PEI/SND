@@ -106,19 +106,78 @@ Configure `SND_SSH_KEY` and the existing `SKYNET_*` settings;
 
 ## Connectivity
 
-Baseline checks include Internet/gateway ICMP. Additional same-DNN UE traffic
-uses dynamically discovered namespaces and current TUN IPs. Initial peer probes
-are selected with `DiagnosisRequest.include_peer_checks` (default `false`) or
-CLI `--ue-peers`; the model can also request the peer tool when relevant.
+Baseline checks include Internet/gateway ICMP. The UE peer checker uses
+dynamically discovered namespaces and current TUN IPs to probe a directed ring
+within each DNN. Two UEs are checked both ways; a single UE is not a successful
+peer-traffic test. Missing sessions, out-of-pool/duplicate addresses and incomplete
+coverage are explicit. A selected probe that is unavailable or partial cannot
+establish healthy coverage.
 
-```bash
-python -m worker.diagnosis --request /private/request.json --checks-only --ue-peers
+Interpret the checker report's actual sample, targets and directions; a ring is
+not an all-pairs or cross-DNN policy test. Packet loss and RTT, when reported,
+are observations rather than universal performance verdicts. UERANSIM RTT depends
+on topology and VM load and does not establish mobile radio latency or QoS.
+Available CLI options can be inspected with `python -m worker.diagnosis --help`.
+
+## Plugin registry
+
+`worker.diagnosis.plugins.create_registry` exposes the deployment-bound adapters
+of the existing collectors. The agent and CLI use their explicit tool list;
+registry execution is also available directly as a library.
+
+| Tool | Effect | Behaviour |
+| --- | --- | --- |
+| `checks__get_checks` | `observation`, `read_only=True` | Refresh checks on the request's VMs. |
+| `logs__read_logs` | `observation`, `read_only=True` | Read bounded logs using the validated log query. |
+
+Both built-ins are available with the default policy when enabled in metadata.
+`allow_active_probes=False` does not hide normal checks. Other tools classified
+as active probes require explicit application authorization and enabled metadata;
+mutation tools cannot be enabled. Plugin classifications come from installed
+local code, not model input or database configuration.
+
+The shared implementation lives in `worker/plugins/`. Compatibility exports in
+`worker/planner/plugins/` preserve the Planner's observation-only interface.
+Plugin metadata uses the existing `plugins` table with an `agent` owner. Repository
+queries and registry loading filter records by owner, so another agent's enabled
+plugins do not break discovery. An unknown enabled plugin still fails within its
+owner's scope. Migration `f719c6a08321` preserves existing records, assigning
+`checks`/`logs` to Diagnosis and other legacy records to Planner. Apply the migration
+before using the SQL-backed repository; new metadata should declare its owner.
+
+```python
+from shared.models.plugin import PluginMetadata
+from worker.diagnosis.plugins import create_registry, InMemoryPluginRepository
+
+async def collect(request):
+    repository = InMemoryPluginRepository([
+        PluginMetadata(plugin_id=name, agent="diagnosis", name=name,
+                       description="Deployment observations", version="1.0.0",
+                       enabled=True)
+        for name in ("checks", "logs")
+    ])
+    registry = create_registry(repository, request)
+    await registry.load()
+    checks = await registry.execute("checks__get_checks", {})
+    logs = await registry.execute("logs__read_logs", {
+        "source": "amf", "since": "30", "limit": 20,
+    })
+    return checks, logs, registry.evidence
 ```
 
-The peer checker probes a directed ring within each DNN. Two UEs are checked
-both ways; a single UE is not a successful peer-traffic test. Missing sessions,
-out-of-pool/duplicate addresses and incomplete coverage are explicit. A selected
-probe that is unavailable or partial cannot establish healthy coverage.
+Loading validates IDs, versions, configuration and schemas without executing
+SSH or model calls. Metadata selects installed factories; it cannot provide code,
+hosts, credentials or commands. The built-ins require empty plugin configuration.
+Enable/disable changes take effect on reload; a failed reload makes the registry
+unavailable rather than retaining stale tools.
+
+Create one registry per authorized diagnosis attempt. Execution and reload are
+serialized, and both adapters share the collector's evidence and remote-call
+budget. Results contain `evidence` and `remaining_calls`. Cancellation retires
+the session because an in-flight SSH thread may still finish; create a new
+registry instead of reusing it. The caller owns authorization and the overall
+deadline. Invalid arguments raise Pydantic `ValidationError`; discovery and
+handler failures are exposed as sanitized `RegistryError` messages.
 
 ## Limits and failure handling
 

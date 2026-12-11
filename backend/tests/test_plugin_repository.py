@@ -65,3 +65,13 @@ def test_list_enabled(session, plugin, empty):
     statement = session.execute.await_args.args[0]
     assert "plugins.enabled IS true" in str(statement)
     session.commit.assert_not_awaited()
+
+
+def test_list_enabled_filters_owner_in_sql(session):
+    query_result = MagicMock()
+    query_result.scalars.return_value.all.return_value = []
+    session.execute.return_value = query_result
+    asyncio.run(SQLAlchemyPluginRepository(session).list_enabled('diagnosis'))
+    statement = session.execute.await_args.args[0]
+    assert 'plugins.agent' in str(statement)
+    assert 'diagnosis' in statement.compile().params.values()
