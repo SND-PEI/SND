@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.deployment import Deployment
 from app.models.diagnosis import Diagnosis
-from app.models.job import Job
+from app.models.job import Job, JobStep
 from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
 from shared.diagnosis_safety import scrub
 from shared.interfaces.diagnosis_repository import DiagnosisAccessError, DiagnosisConflictError
@@ -58,11 +58,17 @@ class SQLAlchemyDiagnosisRepository:
 
     async def _view(self, row):
         job, deployment = await self._context(row)
+        error_code = None
+        if job.status == 'failed':
+            error_code = await self.db.scalar(select(JobStep.error).where(
+                JobStep.job_id == job.id, JobStep.position == 0))
+            if error_code not in ('cancelled', 'timeout', 'execution_failed'):
+                error_code = 'execution_failed'
         complete = 'outcome' in row.result
         payload = (DiagnosisResult if complete else PartialDiagnosisResult).model_validate_json(json.dumps(row.result))
         return DiagnosisRecord(id=row.id, deployment_id=row.deployment_id, job_id=row.job_id,
             spec_id=deployment.spec_id, spec_version=deployment.version, status=job.status,
-            created_at=row.created_at, evidence=payload.evidence, result=payload if complete else None)
+            created_at=row.created_at, evidence=payload.evidence, error_code=error_code, result=payload if complete else None)
 
     async def _deployment(self, user_id, deployment_id):
         row = await self.db.scalar(select(Deployment).join(NetworkSpecModel, NetworkSpecModel.id == Deployment.spec_id)

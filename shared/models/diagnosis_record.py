@@ -1,6 +1,7 @@
 """Persistence views; execution state belongs to the associated job."""
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 from pydantic import Field, model_validator
 from shared.models.network_spec import ContractModel, PositiveInteger
 from shared.models.diagnosis import DiagnosisEvidence, DiagnosisResult
@@ -23,6 +24,7 @@ class DiagnosisRecord(ContractModel):
     job_id: UUID
     spec_id: UUID
     spec_version: PositiveInteger
+    error_code: Literal['cancelled', 'timeout', 'execution_failed'] | None = None
     status: JobStatus
     created_at: datetime
     evidence: list[DiagnosisEvidence]
