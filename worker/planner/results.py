@@ -22,12 +22,14 @@ class PlanProposal(ResultModel):
 
     @field_validator("network_spec")
     @classmethod
-    def single_vm_mvp(cls, spec: NetworkSpec) -> NetworkSpec:
-        if len(spec.virtual_machines) != 1:
-            raise ValueError("Planner MVP supports exactly one VM for all services.")
-        vm = spec.virtual_machines[0]
-        if (vm.vcpu_count, vm.memory_mib, vm.disk_mib) != (VCPU_COUNT, MEMORY_MIB, DISK_MIB):
-            raise ValueError(f"MVP template 136 requires {VCPU_COUNT} vCPUs, {MEMORY_MIB} MiB RAM and {DISK_MIB} MiB disk; sizes are not selected by the model.")
+    def deployable_vm_layout(cls, spec: NetworkSpec) -> NetworkSpec:
+        # The deployer's own rule (1 VM, or core / gNB / all UE groups on 3), so the Planner
+        # never proposes a layout the deployment would refuse.
+        from worker.config_generator.render import vm_count
+        vm_count(spec)
+        for vm in spec.virtual_machines:
+            if (vm.vcpu_count, vm.memory_mib, vm.disk_mib) != (VCPU_COUNT, MEMORY_MIB, DISK_MIB):
+                raise ValueError(f"MVP template 136 requires {VCPU_COUNT} vCPUs, {MEMORY_MIB} MiB RAM and {DISK_MIB} MiB disk on every VM; sizes are not selected by the model.")
         return spec
 
 
@@ -76,6 +78,10 @@ PlannerResult = Annotated[
     PlanProposal | ClarificationRequest | PlanningBlocked, Field(discriminator='status')
 ]
 RESULT_ADAPTER = TypeAdapter(PlannerResult)
+# Server-side constrained decoding for corrections: syntactically valid JSON that follows the schema
+# (no missing braces, no extra keys). Pydantic still validates every rule the grammar cannot express.
+RESULT_RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {
+    "name": "planner_result", "schema": RESULT_ADAPTER.json_schema(), "strict": True}}
 
 
 class ResultFormatError(ValueError):

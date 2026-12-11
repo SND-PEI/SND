@@ -16,9 +16,9 @@ class InMemoryPluginRepository:
         record = self._records.get(plugin_id)
         return record.model_copy(deep=True) if record is not None else None
 
-    async def list_enabled(self) -> list[PluginMetadata]:
+    async def list_enabled(self, agent: str | None = None) -> list[PluginMetadata]:
         return [record.model_copy(deep=True)
-                for _, record in sorted(self._records.items()) if record.enabled]
+                for _, record in sorted(self._records.items()) if record.enabled and (agent is None or record.agent == agent)]
 
     async def set_enabled(self, plugin_id: str, enabled: bool) -> PluginMetadata | None:
         record = self._records.get(plugin_id)

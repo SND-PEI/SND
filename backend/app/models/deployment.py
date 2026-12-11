@@ -73,7 +73,6 @@ class Deployment(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("id", "spec_id", "version", name="uq_deployments_diagnosis_context"),
         ForeignKeyConstraint(
             ["spec_id", "version"],
             [

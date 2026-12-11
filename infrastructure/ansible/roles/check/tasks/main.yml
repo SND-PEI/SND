@@ -1,19 +1,8 @@
-# Provision the probe binary, never a permanent iperf service. Applies to existing templates too.
-- name: Disable automatic iperf3 daemon setup
-  ansible.builtin.debconf:
-    name: iperf3
-    question: iperf3/start_daemon
-    value: "false"
-    vtype: boolean
-  when: "'ue' in group_names"
-
-- name: Install bounded throughput probe dependency
-  ansible.builtin.apt:
-    name: iperf3
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when: "'ue' in group_names"
+- name: Install shared iPerf operational budget validation
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../shared/iperf_limits.py"
+    dest: /usr/local/bin/snd_iperf_limits.py
+    mode: "0644"
 
 # After the network is up: is it working? snd-check compares it with expected.json.
 

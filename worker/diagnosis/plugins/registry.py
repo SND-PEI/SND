@@ -6,7 +6,6 @@ from shared.models.diagnosis import DiagnosisRequest, DiagnosisEvidence
 from worker.plugins import PluginRegistry, RegistryError
 from worker.diagnosis.evidence import EvidenceCollector
 from .builtin import ChecksPlugin, LogsPlugin
-from .ping import PingPlugin
 from .iperf import IperfPlugin
 
 
@@ -21,9 +20,8 @@ class DiagnosisPluginRegistry(PluginRegistry):
         super().__init__(repository, {
             'checks': lambda metadata: ChecksPlugin(metadata, self._collector),
             'logs': lambda metadata: LogsPlugin(metadata, self._collector),
-            'ping': lambda metadata: PingPlugin(metadata, self._collector),
             'iperf': lambda metadata: IperfPlugin(metadata, self._collector),
-        }, allowed_effects=effects)
+        }, agent='diagnosis', allowed_effects=effects)
 
     @property
     def evidence(self) -> list[DiagnosisEvidence]:
@@ -39,12 +37,12 @@ class DiagnosisPluginRegistry(PluginRegistry):
                 raise RegistryError('Cancelled diagnosis session cannot be reused.')
             await super().load()
 
-    async def execute(self, name: str, arguments: dict) -> object:
+    async def execute(self, name: str, arguments: dict, *, on_started=None) -> object:
         # Serializing also protects the shared collector budget when tools are
         # requested concurrently, and prevents reload from racing with execution.
         async with self._lock:
             try:
-                return await super().execute(name, arguments)
+                return await super().execute(name, arguments, on_started=on_started)
             except asyncio.CancelledError:
                 # asyncio cannot stop an in-flight SSH worker thread. Retire this
                 # session so a new call cannot race against that collector.
