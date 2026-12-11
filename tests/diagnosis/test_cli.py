@@ -1,0 +1,71 @@
+import asyncio
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+
+from shared.models.diagnosis import DiagnosisRequest
+from worker.diagnosis import __main__ as cli
+from worker.deployment import agent_tools
+from worker.planner.client import SkynetClient
+
+
+def live_request():
+    return DiagnosisRequest(purpose='health_check', include_peer_checks=True, deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(),
+                            spec_version=1,
+                            spec=json.loads(Path('shared/examples/scenarios/s1.json').read_text()),
+                            failure=dict(status='ok', vms=[dict(role='all', vmid=130, ip='10.0.0.5')]))
+
+
+def test_checks_only_executes_production_tools_without_model(monkeypatch):
+    calls = []
+    def ssh(host, cmd):
+        calls.append((host, cmd))
+        name = 'ue_peer_coverage' if '--ue-peers-only' in cmd else 'pdu_session'
+        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    result = asyncio.run(cli.execute(live_request(), checks_only=True))
+    assert calls == [('10.0.0.5', 'sudo snd-check --timeout 5'),
+                     ('10.0.0.5', 'sudo snd-check --ue-peers-only')]
+    assert result['health'] == 'healthy'
+
+
+def test_default_cli_path_uses_skynet_client_and_real_tool_adapters(monkeypatch):
+    monkeypatch.setenv('SKYNET_API_KEY', 'unit-test-key')
+    monkeypatch.setenv('DIAGNOSIS_MODEL', 'diagnosis-test-model')
+    def ssh(host, cmd):
+        name = 'ue_peer_coverage' if '--ue-peers-only' in cmd else 'pdu_session'
+        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    def handler(request):
+        payload = json.loads(request.content)
+        assert payload['model'] == 'diagnosis-test-model'
+        assert 'ue_peer_coverage' in payload['messages'][1]['content']
+        assert 'observed_health' in payload['messages'][1]['content']
+        return httpx.Response(200, json=dict(choices=[dict(finish_reason='stop', message=dict(
+            role='assistant', content=json.dumps(dict(outcome='healthy', summary='Checks passed'))))]))
+    monkeypatch.setattr(cli, 'SkynetClient', lambda settings: SkynetClient(settings, transport=httpx.MockTransport(handler)))
+    assert asyncio.run(cli.execute(live_request()))['health'] == 'healthy'
+
+
+def test_invalid_operator_input_is_safe(tmp_path, capsys):
+    path = tmp_path / 'request.json'
+    path.write_text('{"secret":"do not print"}')
+    assert cli.main(['--request', str(path)]) == 2
+    captured = capsys.readouterr()
+    assert 'do not print' not in captured.err + captured.out
+
+
+def test_default_probe_selection_does_not_send_peer_traffic(monkeypatch):
+    request = live_request()
+    request.include_peer_checks = False
+    commands = []
+    def ssh(host, cmd):
+        commands.append(cmd)
+        return 0, json.dumps(dict(ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+    monkeypatch.setattr(agent_tools, '_ssh', ssh)
+    result = asyncio.run(cli.execute(request, checks_only=True))
+    assert commands == ['sudo snd-check --timeout 5']
+    assert result['health'] == 'healthy'
+    assert all(e['tool'] != 'ue_connectivity' for e in result['evidence'])

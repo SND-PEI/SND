@@ -135,3 +135,17 @@ def test_peer_single_ue_is_not_a_fake_ping(monkeypatch):
     results = snd_check.check_peers(expected)
     assert results == [dict(name='ue_peer_coverage', target='ims', passed=True,
                            detail='not applicable: one expected UE; 1/1 sessions')]
+
+
+def test_peer_limits_and_failed_ping_are_explicit(monkeypatch):
+    expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dict(name='internet', subnet='192.168.100.0/24')]) for i in range(3)])
+    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn: imsi)
+    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns: f'192.168.100.{int(ns[-1])+10}')
+    class Ping:
+        def wait(self, **kw): return 1
+        def poll(self): return 1
+    monkeypatch.setattr(snd_check, 'start_ping', lambda *args: Ping())
+    results = snd_check.check_peers(expected, max_probes=2)
+    assert any(c['name'] == 'ue_peer_coverage' and not c['passed'] for c in results)
+    assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
+    assert len([c for c in results if c['name'] == 'ue_peer_ping']) == 2
