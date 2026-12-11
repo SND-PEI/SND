@@ -40,7 +40,6 @@ class DeploymentFailure(ContractModel):
 class DiagnosisRequest(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     purpose: Literal["investigate", "health_check"] = "investigate"
-    include_peer_checks: Annotated[bool, Field(strict=True)] = False
     deployment_id: UUID
     job_id: UUID
     spec_id: UUID
@@ -104,7 +103,7 @@ class DiagnosticTestResult(ContractModel):
 
 class DiagnosisEvidence(ContractModel):
     id: Text
-    tool: Literal["deployment_result", "get_checks", "read_logs", "ue_connectivity", "ping", "iperf"]
+    tool: Literal["deployment_result", "get_checks", "read_logs", "iperf"]
     # VM attribution is optional for merged checks or deployment-level failures.
     vm_role: Role | None = None
     source: Text | None = None

@@ -14,7 +14,7 @@ from worker.planner.client import AssistantMessage, PlannerError
 
 @pytest.fixture
 def diagnosis_request():
-    return DiagnosisRequest(deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(), spec_version=1, include_peer_checks=True,
+    return DiagnosisRequest(deployment_id=uuid4(), job_id=uuid4(), spec_id=uuid4(), spec_version=1,
                             spec=json.loads(Path('shared/examples/scenarios/s1.json').read_text()),
                             failure=dict(status='deploy_failed', failed_step='Core', checks=[],
                                          error_lines=['configuration failed'],
@@ -28,8 +28,6 @@ def no_ssh(monkeypatch):
     monkeypatch.setattr(agent_tools, '_ssh', fail)
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
         ok=False, checks=[dict(name='pdu_session', passed=False)], error_lines=[]))
-    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda _: dict(
-        ok=True, checks=[dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
 
 
 class FakeClient:
@@ -67,18 +65,18 @@ def test_diagnosis_keeps_trusted_identity_and_collected_evidence(diagnosis_reque
     assert result.outcome == 'diagnosed' and result.evidence[0].id == 'e1'
     assert result.deployment_id == diagnosis_request.deployment_id
     assert result.spec_id == diagnosis_request.spec_id and result.job_id == diagnosis_request.job_id
-    assert {t['function']['name'] for t in client.sent[0][1]} == {'get_checks', 'read_logs', 'ue_connectivity'}
+    assert {t['function']['name'] for t in client.sent[0][1]} == {'get_checks', 'read_logs'}
 
 
 def test_tool_roundtrip_uses_real_evidence(diagnosis_request, monkeypatch):
     monkeypatch.setattr(agent_tools, '_ssh', lambda *args: (0, json.dumps([
         dict(source='amf', time='now', line='registration rejected')])) )
-    client = FakeClient(call(arguments={'source': 'amf'}), final(cause_evidence_ids=['e4']))
+    client = FakeClient(call(arguments={'source': 'amf'}), final(cause_evidence_ids=['e3']))
     result = run(client, diagnosis_request)
-    assert result.cause_evidence_ids == ['e4']
-    assert result.evidence[3].source == 'amf'
+    assert result.cause_evidence_ids == ['e3']
+    assert result.evidence[2].source == 'amf'
     feedback = json.loads(client.sent[1][0][-1]['content'])
-    assert feedback['evidence'][0]['id'] == 'e4'
+    assert feedback['evidence'][0]['id'] == 'e3'
 
 
 def test_checks_tool(diagnosis_request, monkeypatch):
@@ -119,15 +117,15 @@ def test_malformed_or_oversized_final_terminates(diagnosis_request, content):
 def test_invalid_tools_never_reach_ssh(diagnosis_request, name, args):
     client = FakeClient(call(name, args), final())
     result = run(client, diagnosis_request)
-    assert len(result.evidence) == 3
+    assert len(result.evidence) == 2
     assert json.loads(client.sent[1][0][-1]['content']) == {'error': 'invalid_tool_or_arguments'}
 
 
 def test_failed_tool_is_not_supporting_evidence(diagnosis_request, monkeypatch):
     monkeypatch.setattr(agent_tools, 'read_logs', lambda *a, **k: {'error': 'unavailable'})
-    result = run(FakeClient(call(arguments={'source': 'amf'}), final(cause_evidence_ids=['e4'])),
+    result = run(FakeClient(call(arguments={'source': 'amf'}), final(cause_evidence_ids=['e3'])),
                  diagnosis_request, max_corrections=0)
-    assert result.outcome == 'inconclusive' and len(result.evidence) == 4
+    assert result.outcome == 'inconclusive' and len(result.evidence) == 3
 
 
 def test_duplicate_call_ids_stop_before_second_tool(diagnosis_request):
@@ -190,7 +188,7 @@ def test_runs_do_not_share_evidence(diagnosis_request):
     agent = DiagnosisAgent(client)
     async def scenario():
         a, b = await asyncio.gather(agent.run(diagnosis_request), agent.run(diagnosis_request))
-        assert len(a.evidence) == len(b.evidence) == 3
+        assert len(a.evidence) == len(b.evidence) == 2
         a.evidence.clear()
         assert b.evidence
     asyncio.run(scenario())
@@ -236,7 +234,7 @@ def test_context_limit_stops_before_provider_call(diagnosis_request, monkeypatch
 
 def test_invalid_tool_id_cannot_be_replayed(diagnosis_request):
     result = run(FakeClient(call('get_checks', call_id='../../invalid')), diagnosis_request)
-    assert result.outcome == 'inconclusive' and len(result.evidence) == 3
+    assert result.outcome == 'inconclusive' and len(result.evidence) == 2
 
 
 def test_healthy_requires_fresh_complete_reports(diagnosis_request, monkeypatch):
@@ -251,12 +249,9 @@ def test_healthy_requires_fresh_complete_reports(diagnosis_request, monkeypatch)
 @pytest.mark.parametrize('report', [
     {'error': 'old checker'},
     dict(ok=False, checks=[dict(name='ue_peer_coverage', target='internet', passed=False)], error_lines=[]),
-    dict(ok=True, checks=[dict(name='ue_peer_coverage', target='other-dnn', passed=True)], error_lines=[]),
 ])
-def test_missing_or_incomplete_peer_evidence_cannot_be_healthy(diagnosis_request, monkeypatch, report):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
-        ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
-    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', lambda _: report)
+def test_missing_or_incomplete_ring_in_checks_cannot_be_healthy(diagnosis_request, monkeypatch, report):
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: report)
     result = run(FakeClient(final(outcome='healthy', cause=None, cause_evidence_ids=[])),
                  diagnosis_request, max_corrections=0)
     assert result.health == 'unknown' and result.outcome == 'inconclusive'
@@ -267,14 +262,14 @@ def test_failed_checks_are_unhealthy_even_without_a_known_cause(diagnosis_reques
     assert result.health == 'unhealthy' and result.outcome == 'inconclusive'
 
 
-def test_peer_traffic_is_not_mandatory(diagnosis_request, monkeypatch):
-    diagnosis_request.include_peer_checks = False
-    def no_peers(*args):
-        pytest.fail('unexpected peer traffic')
-    monkeypatch.setattr(agent_tools, 'get_ue_connectivity', no_peers)
-    client = FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[]))
-    result = run(client, diagnosis_request)
-    assert len(result.evidence) == 2
+def test_only_checks_collect_connectivity_once(diagnosis_request, monkeypatch):
+    calls = []
+    def checks(vms):
+        calls.append(vms)
+        return dict(ok=False, checks=[dict(name='ue_peer_ping', passed=False)], error_lines=[])
+    monkeypatch.setattr(agent_tools, 'get_checks', checks)
+    result = run(FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[])), diagnosis_request)
+    assert len(calls) == 1 and len(result.evidence) == 2
     assert {e.tool for e in result.evidence} == {'deployment_result', 'get_checks'}
 
 

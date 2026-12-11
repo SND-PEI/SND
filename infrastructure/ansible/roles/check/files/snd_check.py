@@ -8,8 +8,10 @@ Standard library only: runs on a clean Ubuntu.
 """
 
 import argparse
+from itertools import zip_longest
 import ipaddress
 import json
+import math
 import os
 import re
 import subprocess
@@ -75,10 +77,61 @@ def namespace_for(imsi: str, dnn: str, *, timeout: float | None = None) -> str |
     return None
 
 
-def start_ping(namespace: str, host: str) -> subprocess.Popen:
-    """Start a ping without waiting for it; .wait() == 0 means it got replies."""
-    return subprocess.Popen(["ip", "netns", "exec", namespace, "ping", "-c", "3", "-W", "2", host],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def start_ping(namespace: str, host: str) -> subprocess.Popen | None:
+    """Capture only the small numeric summary of an existing connectivity probe."""
+    try:
+        return subprocess.Popen(
+            ["ip", "netns", "exec", namespace, "ping", "-n", "-q", "-c", "3", "-W", "2", host],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env={**os.environ, "LC_ALL": "C"})
+    except OSError:
+        return None
+
+
+def ping_measurements(output: str, returncode: int) -> tuple[str, list[dict]]:
+    """Parse LC_ALL=C iputils summary. Execution errors are not 100% measured loss."""
+    summary = re.search(r'(\d+) packets transmitted, (\d+) (?:packets )?received,.*?([\d.]+)% packet loss', output)
+    if returncode not in (0, 1) or not summary:
+        return 'unavailable', []
+    tx, rx = int(summary[1]), int(summary[2])
+    try:
+        loss = float(summary[3])
+    except ValueError:
+        return 'unavailable', []
+    if not 1 <= tx <= 5 or not 0 <= rx <= tx or abs(loss - 100 * (tx-rx)/tx) > .11:
+        return 'unavailable', []
+    metrics = [dict(name='transmitted', value=tx, unit='count'),
+               dict(name='received', value=rx, unit='count'), dict(name='loss', value=loss, unit='percent')]
+    rtt = re.search(r'(?:rtt|round-trip) min/avg/max/(?:mdev|stddev) = ([\d.]+)/([\d.]+)/([\d.]+)/[\d.]+ ms', output)
+    if rx and rtt:
+        try:
+            values = [float(rtt[i]) for i in range(1, 4)]
+        except ValueError:
+            values = []
+        if len(values) == 3 and all(math.isfinite(v) for v in values) and values[0] <= values[1] <= values[2]:
+            metrics.extend(dict(name=name, value=value, unit='ms')
+                           for name, value in zip(('rtt_min', 'rtt_avg', 'rtt_max'), values))
+    return 'pass' if rx else 'fail', metrics
+
+
+def finish_ping(process, timeout=9) -> tuple[bool, list[dict], str]:
+    """Keep measured loss separate from unavailable output and execution timeouts."""
+    if process is None:
+        return False, [], 'could not start ICMP probe; measurements unavailable'
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        return False, [], 'ICMP probe timed out; measurements unavailable'
+    status, measurements = ping_measurements(output, process.returncode)
+    if status == 'unavailable':
+        return False, [], 'ICMP summary unavailable; no measured packet loss or RTT'
+    values = {m['name']: m['value'] for m in measurements}
+    detail = f"loss {values['loss']:g}%"
+    if 'rtt_avg' in values:
+        detail += f"; RTT avg {values['rtt_avg']:g} ms"
+    return status == 'pass', measurements, detail
 
 
 def parse_slices(amf_log: str) -> dict[str, tuple[int, int]]:
@@ -114,8 +167,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     results = []
     wait = Waiter(timeout)
 
-    def add(name, target, passed, detail=""):
-        results.append({"name": name, "target": target, "passed": bool(passed), "detail": detail})
+    def add(name, target, passed, detail="", **extra):
+        results.append({"name": name, "target": target, "passed": bool(passed), "detail": detail, **extra})
 
     if "core" in roles:
         # Core programs
@@ -200,19 +253,34 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
 
         # Traffic: all pings at once. A failing ping takes ~4 s; one by one, a broken
         # network with many UEs would take minutes (and get_checks would time out).
-        pings = [(target, dnn, start_ping(ns, "8.8.8.8"), None if dnn["nat"] else start_ping(ns, dnn["gateway"]))
-                 for target, dnn, ns in sessions]
-        for target, dnn, net, gw in pings:
-            net_ok = net.wait() == 0
-            if dnn["nat"]:
-                add("ping", target, net_ok, "8.8.8.8 reachable" if net_ok else "8.8.8.8 unreachable")
-            else:
-                # No NAT: the gateway answers but the internet must not.
-                gw_ok = gw.wait() == 0
-                ok = gw_ok and not net_ok
-                detail = ("gateway reachable, internet blocked" if ok else
-                          "gateway unreachable" if not gw_ok else "internet reachable without NAT")
-                add("isolated", target, ok, detail)
+        pings = []
+        owned = []
+        try:
+            for target, dnn, ns in sessions:
+                net = start_ping(ns, "8.8.8.8")
+                owned.append(net)
+                gw = None if dnn["nat"] else start_ping(ns, dnn["gateway"])
+                owned.append(gw)
+                pings.append((target, dnn, net, gw))
+            for target, dnn, net, gw in pings:
+                net_ok, net_metrics, net_detail = finish_ping(net)
+                if dnn["nat"]:
+                    add("ping", target, net_ok, f"8.8.8.8: {net_detail}")
+                else:
+                    # No NAT: the gateway answers but the internet must not.
+                    gw_ok, gw_metrics, gw_detail = finish_ping(gw)
+                    ok = gw_ok and not net_ok and bool(net_metrics)
+                    detail = ("gateway reachable, internet blocked" if ok else
+                              "gateway unreachable" if not gw_ok else
+                              "internet probe unavailable" if not net_metrics else "internet reachable without NAT")
+                    add("isolated", target, ok, f"{detail}; gateway {dnn['gateway']}: {gw_detail}; internet 8.8.8.8: {net_detail}")
+        finally:
+            for process in owned:
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.communicate()
+
+        results.extend(check_peers(expected))
 
     # Slice per UE, from the AMF log (current run only: every deploy restarts the AMF before the UEs).
     # Waits: on 3 VMs this runs while the UEs on the other VM may still be connecting.
@@ -235,69 +303,109 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
 
 
 def check_peers(expected: dict, max_probes: int = 64) -> list[dict]:
-    """Probe a directed ring in each DNN using live PDU addresses, never guessed IPs.
+    """Test a preselected ring sample per DNN; unselected UEs are not missing.
 
-    This is connectivity sampling, not all-pairs or cross-slice policy validation.
-    Missing sessions, duplicate addresses and incomplete coverage are explicit failures.
+    Shared deadlines bound discovery and probes. Round-robin scheduling prevents
+    one DNN from taking another DNN's sample allocation or all start opportunities.
+    Coverage describes this sample, never all-pairs or full-network acceptance.
     """
     results, groups = [], {}
     deadline = time.monotonic() + 12
 
-    def add(name, target, passed, detail):
-        results.append(dict(name=name, target=target, passed=bool(passed), detail=detail))
+    def add(name, target, passed, detail, **extra):
+        results.append(dict(name=name, target=target, passed=bool(passed), detail=detail, **extra))
 
     for ue in expected['ues']:
         for dnn in ue['dnns']:
             groups.setdefault(dnn['name'], []).append((ue['imsi'], dnn))
-    remaining = max_probes
-    for name, members in groups.items():
-        sessions, used_ips = [], set()
-        for imsi, dnn in members:
-            if time.monotonic() >= deadline or len(sessions) >= max_probes:
-                break
+    samples = {name: members[:max_probes] for name, members in groups.items()}
+    # Slow discovery commands cannot spend another DNN's time allocation.
+    discovery_left = {name: 12 / len(groups) for name in groups}
+    sessions = {name: {} for name in groups}
+    owners = {name: {} for name in groups}
+    candidates = [[(name, imsi, dnn) for imsi, dnn in members] for name, members in samples.items()]
+    for row in zip_longest(*candidates):
+        for candidate in row:
+            if candidate is None:
+                continue
+            name, imsi, dnn = candidate
             target = f'{imsi}/{name}'
+            if time.monotonic() >= deadline or discovery_left[name] <= 0:
+                add('ue_peer_discovery', target, False, 'not discovered: time budget used')
+                continue
+            discovery_start = time.monotonic()
             try:
-                ns = namespace_for(imsi, name, timeout=max(.001, min(5, deadline - time.monotonic())))
-                ip = tun_ip(ns, timeout=max(.001, min(5, deadline - time.monotonic()))) if ns else None
+                ns = namespace_for(imsi, name, timeout=max(.001, min(5, discovery_left[name] / 2)))
+                available = discovery_left[name] - (time.monotonic() - discovery_start)
+                if available <= 0:
+                    add('ue_peer_discovery', target, False, 'not discovered: time budget used')
+                    continue
+                ip = tun_ip(ns, timeout=max(.001, min(5, available))) if ns else None
                 if not ip or ipaddress.ip_address(ip) not in ipaddress.ip_network(dnn['subnet']):
                     add('ue_peer_session', target, False, 'missing session or address outside DNN pool')
                     continue
-                if ip in used_ips:
+                if ip in owners[name]:
+                    # Neither owner of a duplicate address can be used as evidence.
+                    sessions[name].pop(owners[name][ip], None)
                     add('ue_address_unique', target, False, f'duplicate live PDU address {ip} in DNN {name}')
                     continue
-                used_ips.add(ip)
-                sessions.append((imsi, ns, ip))
+                owners[name][ip] = imsi
+                sessions[name][imsi] = (ns, ip)
             except (OSError, ValueError, subprocess.TimeoutExpired):
-                add('ue_peer_session', target, False, 'could not discover live PDU session')
-        complete = len(sessions) == len(members)
-        wanted = len(members) if len(members) > 1 else 0
-        pairs = list(zip(sessions, sessions[1:] + sessions[:1])) if len(sessions) > 1 else []
-        selected = pairs[:remaining] if time.monotonic() < deadline + 10 else []
-        remaining -= len(selected)
-        complete = complete and len(selected) == wanted
-        add('ue_peer_coverage', name, complete,
-            f'directed ring: {len(selected)}/{wanted} probes; {len(sessions)}/{len(members)} sessions'
-            if wanted else f'not applicable: one expected UE; {len(sessions)}/1 sessions')
-        running = []
-        try:
-            for source, dest in selected:
-                target = f'{source[0]}/{name}->{dest[0]}/{name}'
-                try:
-                    running.append((target, dest[2], start_ping(source[1], dest[2])))
-                except OSError:
+                add('ue_peer_discovery', target, False, 'could not discover live PDU session; availability unknown')
+            finally:
+                discovery_left[name] -= time.monotonic() - discovery_start
+    rings, coverage = {}, {}
+    for name, members in samples.items():
+        ids = [imsi for imsi, _ in members]
+        rings[name] = list(zip(ids, ids[1:] + ids[:1])) if len(ids) > 1 else []
+        coverage[name] = dict(total_ues=len(groups[name]), sampled_ues=len(ids),
+                              discovered_sessions=len(sessions[name]), expected_probes=len(rings[name]),
+                              started_probes=0, completed_probes=0,
+                              scope='sample' if len(ids) < len(groups[name]) else 'all_ues_ring')
+    running = []
+    try:
+        schedules = [[(name, source, dest) for source, dest in ring] for name, ring in rings.items()]
+        for row in zip_longest(*schedules):
+            for pair in row:
+                if pair is None:
+                    continue
+                name, source, dest = pair
+                target = f'{source}/{name}->{dest}/{name}'
+                if time.monotonic() >= deadline + 10:
+                    add('ue_peer_ping', target, False, 'not started: time budget used')
+                    continue
+                if source not in sessions[name] or dest not in sessions[name]:
+                    add('ue_peer_ping', target, False, 'not started: sampled PDU session unavailable')
+                    continue
+                ns, _ = sessions[name][source]
+                _, ip = sessions[name][dest]
+                process = start_ping(ns, ip)
+                if process is None:
                     add('ue_peer_ping', target, False, 'could not start ICMP probe')
-            ping_deadline = deadline + 10
-            for target, ip, process in running:
-                try:
-                    ok = process.wait(timeout=max(.01, ping_deadline - time.monotonic())) == 0
-                    add('ue_peer_ping', target, ok, f'{ip} reachable' if ok else f'{ip} unreachable')
-                except subprocess.TimeoutExpired:
-                    add('ue_peer_ping', target, False, 'ICMP probe timed out')
-        finally:
-            for _, _, process in running:
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
+                else:
+                    running.append((name, target, ip, process))
+                    coverage[name]['started_probes'] += 1
+        for name, target, ip, process in running:
+            ok, metrics, detail = finish_ping(process, timeout=max(.01, deadline + 10 - time.monotonic()))
+            coverage[name]['completed_probes'] += bool(metrics)
+            add('ue_peer_ping', target, ok, f'{ip}: {detail}')
+    finally:
+        for _, _, _, process in running:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+    for name, counts in coverage.items():
+        sample = counts['sampled_ues']
+        complete = (counts['discovered_sessions'] == sample and
+                    counts['started_probes'] == counts['completed_probes'] == counts['expected_probes'])
+        detail = (f"sample {sample}/{counts['total_ues']} UEs; "
+                  f"{counts['discovered_sessions']}/{sample} sessions; "
+                  f"directed ring: {counts['started_probes']}/{counts['expected_probes']} started, "
+                  f"{counts['completed_probes']}/{counts['expected_probes']} measured")
+        if counts['total_ues'] == 1:
+            detail = 'not applicable: one expected UE; ' + detail
+        add('ue_peer_coverage', name, complete, detail, coverage=counts)
     if not groups:
         add('ue_peer_coverage', None, False, 'no expected UE sessions')
     return results
@@ -308,7 +416,6 @@ def main() -> int:
     parser.add_argument("--expected", default=EXPECTED)
     parser.add_argument("--timeout", type=float, default=60, help="seconds to wait for the network")
     parser.add_argument("--roles", default=",".join(ROLES), help="parts on this VM, e.g. core or gnb,ue")
-    parser.add_argument("--ue-peers-only", action="store_true", help="probe a directed ring of live UEs in each DNN")
     args = parser.parse_args()
 
     if os.geteuid() != 0:
@@ -318,7 +425,7 @@ def main() -> int:
     with open(args.expected) as f:
         expected = json.load(f)
 
-    checks = check_peers(expected) if args.ue_peers_only else check(expected, args.timeout, args.roles.split(","))
+    checks = check(expected, args.timeout, args.roles.split(","))
     ok = all(c["passed"] for c in checks)
     print(json.dumps({"ok": ok, "checks": checks, "error_lines": []}, indent=2))
     return 0 if ok else 1
