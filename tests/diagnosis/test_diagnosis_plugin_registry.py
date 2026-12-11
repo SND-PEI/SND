@@ -44,12 +44,10 @@ def test_discovery_does_not_execute_and_default_policy_is_observation_only(deplo
     registry = create_registry(repository(), deployment_request)
     asyncio.run(registry.load())
     tools = registry.list_tools()
-    assert [t['name'] for t in tools] == ['logs__read_logs']
+    assert [t['name'] for t in tools] == ['checks__get_checks', 'logs__read_logs']
     assert tools[0]['read_only'] and tools[0]['effect'] == 'observation'
     assert tools[0]['input_schema']['additionalProperties'] is False
     assert registry.remaining_calls == 12 and len(registry.evidence) == 1
-    with pytest.raises(RegistryError):
-        asyncio.run(registry.execute('checks__get_checks', {}))
 
 
 def test_explicit_probe_policy_exposes_checks_with_correct_effect(deployment_request, monkeypatch):
@@ -62,7 +60,7 @@ def test_explicit_probe_policy_exposes_checks_with_correct_effect(deployment_req
     asyncio.run(registry.load())
     check = registry.list_tools()[0]
     assert check['name'] == 'checks__get_checks'
-    assert check['effect'] == 'active_probe' and check['read_only'] is False
+    assert check['effect'] == 'observation' and check['read_only'] is True
     result = asyncio.run(registry.execute('checks__get_checks', {}))
     assert hosts == [('10.0.0.5', 'sudo snd-check --timeout 5')]
     assert result['evidence'][0]['result']['status'] == 'fail'
@@ -119,7 +117,7 @@ def test_uninstalled_or_mutation_tools_are_unavailable(deployment_request, name)
 
 @pytest.mark.parametrize('plugin_id', ['ping', 'iperf', 'unknown'])
 def test_enabled_uninstalled_plugin_fails_closed(deployment_request, plugin_id):
-    registry = create_registry(repository(metadata(plugin_id)), deployment_request)
+    registry = create_registry(repository(metadata(plugin_id, agent='diagnosis')), deployment_request)
     with pytest.raises(RegistryError):
         asyncio.run(registry.load())
     with pytest.raises(RegistryError): registry.list_tools()

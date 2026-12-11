@@ -83,10 +83,17 @@ class SkynetClient:
         self._settings = settings
         self._transport = transport
 
-    async def complete(self, messages: list[dict], tools: list[dict]) -> AssistantMessage:
+    async def complete(self, messages: list[dict], tools: list[dict], *,
+                       response_format: dict | None = None) -> AssistantMessage:
+        """response_format (e.g. a json_schema) makes the server constrain the output to valid JSON.
+        Skynet (llama.cpp) refuses it together with tools, so a request has one or the other."""
+        if response_format is not None and tools:
+            raise ValueError("response_format cannot be combined with tools.")
         payload = {"model": self._settings.model, "messages": messages, "stream": False}
         if tools:
             payload.update(tools=tools, tool_choice="auto")
+        if response_format is not None:
+            payload["response_format"] = response_format
         async with httpx.AsyncClient(
             verify=True, follow_redirects=False, transport=self._transport,
             timeout=httpx.Timeout(self._settings.timeout_seconds, connect=15),
