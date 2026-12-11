@@ -24,6 +24,19 @@ class JobStepStatus(str, Enum):
     FAILED = "failed"
 
 
+class DeploymentPhase(str, Enum):
+    """Phases of one deploy, in order, as the worker reports them: on_step(phase, step status).
+    "resources" is for the resource manager (the worker never sends it); the frontend picks the text."""
+
+    VALIDATE = "validate"
+    RESOURCES = "resources"
+    VMS = "vms"
+    CORE = "core"
+    GNB = "gnb"
+    UES = "ues"
+    CHECKS = "checks"
+
+
 class DeploymentStatus(str, Enum):
     """Lifecycle of the deployed network, including VM cleanup on stop."""
 

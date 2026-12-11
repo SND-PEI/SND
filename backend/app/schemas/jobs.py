@@ -10,6 +10,7 @@ class JobResponse(BaseModel):
     id: str
     type: str
     status: JobStatus
+    generation_id: str | None = None
 
 
 class JobStepResponse(BaseModel):

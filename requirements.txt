@@ -1,5 +1,5 @@
 # API and test dependencies. Python 3.11+ is required by the shared model.
-fastapi>=0.115,<1
+fastapi>=0.121,<1
 pydantic>=2,<3
 pydantic-settings>=2.2,<3
 email-validator>=2,<3
@@ -13,6 +13,8 @@ sqlalchemy[asyncio]>=2.0,<3.0
 psycopg[binary]>=3.2,<4.0
 alembic>=1.16,<2.0
 
+# Load local environment for the manual Proxmox query.
+python-dotenv>=1,<2
 # Config generator
 jinja2>=3,<4
 ansible-runner>=2.4,<3
@@ -22,3 +24,9 @@ ansible-core>=2.21,<2.25
 # Proxmox client
 proxmoxer>=2.2,<3
 requests>=2.31,<3
+
+# Password hashing
+argon2-cffi>=23.1,<26
+
+# Shared with the Planner/Proxmox environment setup (PR #86).
+python-dotenv>=1,<2

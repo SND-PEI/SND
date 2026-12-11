@@ -1,6 +1,8 @@
 """Turns a spec into config files: {path on the VM: contents}."""
 
 import json
+import re
+from ipaddress import IPv4Network
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -16,6 +18,20 @@ UERANSIM = "ueransim/templates"
 SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 # What snd-check compares the running network against.
 EXPECTED = "/var/lib/snd/expected.json"
+
+# UE group ids and DNN names end up in file names, unit names (snd-ue@<id>), namespaces and YAML:
+# no spaces, slashes or dots, and no leading dash (`dnn: -` is a YAML list, not a name).
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+# DNN: 63 = longest DNS label (3GPP). Group id: goes into unit and file names; 32 is plenty.
+MAX_DNN_NAME = 63
+MAX_GROUP_ID = 32
+
+# Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
+MAX_UES = 1024
+
+# Where the gNB finds the AMF (N2) and the UPF (N3), and the UEs find the gNB. On one VM: Open5GS's and
+# UERANSIM's own loopback defaults. On 3 VMs: the core's and the gNB's IPs.
+ONE_VM_IPS = {"amf": "127.0.0.5", "upf": "127.0.0.7", "gnb": "127.0.0.1"}
 
 # 5G core programs that must be running (open5gs-<name>d).
 CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
@@ -88,11 +104,49 @@ def _expected(spec, derived) -> str:
     return json.dumps(data, indent=2) + "\n"
 
 
-def render(spec) -> dict[str, str]:
+def vm_count(spec) -> int:
+    """1 or 3: everything on one VM, or core / gNB / UEs each on their own VM. Anything else is refused."""
+    core, gnb = spec.core.vm_id, spec.gnbs[0].vm_id
+    ue_vms = {g.vm_id for g in spec.ue_groups}
+    unused = {vm.id for vm in spec.virtual_machines} - {core, gnb, *ue_vms}
+    if unused:
+        raise ValueError(f"Nothing runs on VM(s) {', '.join(sorted(unused))}: remove them from the spec")
+    if {core, gnb, *ue_vms} == {core}:
+        return 1
+    if len(ue_vms) == 1 and len({core, gnb, *ue_vms}) == 3:
+        return 3
+    raise ValueError("Put everything on one VM, or the core, the gNB and all UE groups on three different VMs")
+
+
+def _check(spec) -> None:
+    """Raises ValueError for specs we can't deploy, before any file (or VM) exists."""
     # MVP: one gNB.
     if len(spec.gnbs) > 1:
         raise ValueError("Only one gNB is supported for now")
+    vm_count(spec)
+    names = [("UE group id", g.id, MAX_GROUP_ID) for g in spec.ue_groups]
+    names += [("DNN name", d.name, MAX_DNN_NAME) for d in spec.dnns]
+    for kind, name, longest in names:
+        if not NAME.fullmatch(name):
+            raise ValueError(f"{kind} {name!r}: use lowercase letters, digits and dashes, starting with a letter or digit")
+        if len(name) > longest:
+            raise ValueError(f"{kind} {name!r}: at most {longest} characters")
+    # Before derive(): a huge count would build that many subscribers in memory.
+    total = sum(g.count for g in spec.ue_groups)
+    if total > MAX_UES:
+        raise ValueError(f"{total} UEs: at most {MAX_UES} are supported")
+    for d in spec.dnns:
+        ues = sum(g.count for g in spec.ue_groups if d.name in g.dnn_names)
+        room = IPv4Network(d.subnet).num_addresses - 3  # minus network, gateway (.1) and broadcast
+        if ues > room:
+            raise ValueError(f"DNN {d.name}: {ues} UEs but {d.subnet} has room for {room}")
 
+
+def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
+    """addresses = VM IP per role, {"core": ip, "gnb": ip, "ue": ip}; None = everything on one VM."""
+    _check(spec)
+    ip = ONE_VM_IPS if addresses is None else \
+        {"amf": addresses["core"], "upf": addresses["core"], "gnb": addresses["gnb"]}
     derived = derive(spec)
     slices = {s.id: s for s in spec.slices}
     context = {
@@ -101,6 +155,7 @@ def render(spec) -> dict[str, str]:
         "slices": spec.slices,
         "gnb_slices": [slices[i] for i in spec.gnbs[0].slice_ids],
         "derived": derived,
+        "ip": ip,
     }
 
     def r(template, **extra):

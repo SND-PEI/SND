@@ -2,14 +2,46 @@
 
 Open5GS 2.8.0 · UERANSIM 3.3.0 · Ubuntu 24.04 · PLMN {{ spec.plmn.mcc }}/{{ spec.plmn.mnc }} · TAC {{ spec.tac }} · {{ ue_count }} UE(s)
 Paths in this archive = paths on the VM.
+{% if three_vms %}
+
+## ⚠ 3 VMs: the addresses in these files are PLACEHOLDERS
+These files were made without VMs, so every address below is a placeholder (`127.0.0.x` = "this same machine").
+**Nothing connects until you replace each one with the real VM IP:**
+
+| File | Field | Placeholder | Put |
+|------|-------|-------------|-----|
+| `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |
+| `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |
+| `etc/ueransim/gnb.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
+| `etc/ueransim/gnb.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |
+{% for g in groups %}
+| `etc/ueransim/ue-{{ g.id }}.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |
+{% endfor %}
+
+All other `127.0.0.x` addresses stay: they are between the core's own programs, all on the core VM.
+{% endif %}
 
 ## Assumptions
+{% if three_vms %}
+- 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
+- The placeholders above are replaced; the 3 VMs reach each other (SCTP 38412, GTP-U UDP 2152, UERANSIM UDP 4997)
+- NFs not in this archive keep package-default configs
+- Core VM has internet (NAT DNNs ping 8.8.8.8)
+{% else %}
 - Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units); nothing from an earlier deploy
 - Single host; NFs not in this archive keep package-default configs
 - VM has internet (NAT DNNs ping 8.8.8.8)
+{% endif %}
 
 ## Tasks
+{% if three_vms %}
+On every VM:
+{% endif %}
 - [ ] 1. Copy files: `sudo cp -r etc var /`
+{% if three_vms %}
+
+On the core VM:
+{% endif %}
 - [ ] 2. Subscribers: `mongoimport --db open5gs --collection subscribers --jsonArray --drop --file /var/lib/snd/subscribers.json`
 - [ ] 3. Tun interfaces: `sudo networkctl reload && sudo networkctl reconfigure {{ dnns | map(attribute="tun") | join(" ") }}`
 - [ ] 4. Forwarding: `sudo sysctl -w net.ipv4.ip_forward=1`
@@ -17,11 +49,26 @@ Paths in this archive = paths on the VM.
 - [ ] 6. NFs, NRF first: `for nf in nrf nssf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
 - [ ] 7. Wait for tun IPs: {% for d in dnns %}`ip -4 addr show {{ d.tun }}`{{ "; " if not loop.last }}{% endfor %}
 
+{% if three_vms %}
+
+On the gNB VM and the UE VM (the template's Open5GS is not used there):
+- [ ] Stop Open5GS: `sudo systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod`
+
+On the gNB VM:
+{% endif %}
 - [ ] 8. gNB (always after the AMF restart): `sudo systemctl restart snd-gnb`
       wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb -f`
+{% if three_vms %}
+
+On the UE VM:
+{% endif %}
 - [ ] 9. UEs: `sudo systemctl stop 'snd-ue@*'; sudo systemctl start {{ groups | map(attribute="unit") | join(" ") }}`
 
 ## Expected
+{% if three_vms %}
+Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
+
+{% endif %}
 | Check | Pass |
 |-------|------|
 {% for g in groups %}
@@ -42,7 +89,12 @@ Paths in this archive = paths on the VM.
 {% endif %}
 
 ## Known failures
+{% if three_vms %}
+- gNB "NG Setup" never appears: a placeholder address left in amf.yaml or gnb.yaml, or AMF restarted after the gNB → check the table at the top, then redo step 8.
+- UE "no cells in coverage" for more than ~10 s: `gnbSearchList` still a placeholder → check the table at the top.
+{% else %}
 - gNB "NG Setup" never appears: AMF restarted after the gNB → redo step 8.
+{% endif %}
 - `Registration reject [7]`: IMSI not in MongoDB → redo step 2.
 - `SQN out of range` once per UE on first login: normal resync.
 - UE "no cells in coverage" for ~8 s after gNB start: wait.

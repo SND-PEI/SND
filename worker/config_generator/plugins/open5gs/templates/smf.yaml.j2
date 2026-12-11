@@ -34,7 +34,7 @@ smf:
 {% for d in derived.dnns %}
     - subnet: {{ d.subnet }}
       gateway: {{ d.gateway }}
-      dnn: {{ d.name }}
+      dnn: '{{ d.name }}'
 {% endfor %}
     - subnet: 2001:db8:cafe::/48
       gateway: 2001:db8:cafe::1

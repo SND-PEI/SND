@@ -5,12 +5,12 @@ nci: '0x000000010'
 idLength: 32
 tac: {{ tac }}
 
-linkIp: 127.0.0.1
-ngapIp: 127.0.0.1
-gtpIp: 127.0.0.1
+linkIp: {{ ip.gnb }}
+ngapIp: {{ ip.gnb }}
+gtpIp: {{ ip.gnb }}
 
 amfConfigs:
-  - address: 127.0.0.5
+  - address: {{ ip.amf }}
     port: 38412
 
 slices:

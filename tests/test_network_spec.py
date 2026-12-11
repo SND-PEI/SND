@@ -22,7 +22,7 @@ def plan_data():
 
 def test_example_and_json_round_trip():
     spec = NetworkSpec.model_validate_json(EXAMPLE_PATH.read_text(encoding="utf-8"))
-    assert spec.virtual_machines[0].memory_mb == 4096
+    assert spec.virtual_machines[0].memory_mib == 4096
     assert sum(group.count for group in spec.ue_groups) == 10
     assert NetworkSpec.model_validate_json(spec.model_dump_json()) == spec
 
@@ -33,6 +33,9 @@ def test_duplicate_ids_are_rejected(plan_data, collection):
     plan_data[collection][1:] = [duplicate]
     with pytest.raises(ValidationError) as error:
         NetworkSpec.model_validate(plan_data)
+    if collection == "gnbs":
+        assert error.value.errors()[0]["type"] == "too_long"
+        return
     assert f"Duplicate id '{duplicate['id']}' in '{collection}'" in str(error.value)
 
 
@@ -84,7 +87,7 @@ def test_vm_count_boundaries(plan_data, count):
         assert error.value.errors()[0]["loc"] == ("virtual_machines",)
 
 
-@pytest.mark.parametrize("field", ("vcpu_count", "memory_mb", "disk_gb"))
+@pytest.mark.parametrize("field", ("vcpu_count", "memory_mib", "disk_mib"))
 @pytest.mark.parametrize("value", (0, -1, "2", 2.0, True))
 def test_invalid_vm_resources_are_rejected(plan_data, field, value):
     plan_data["virtual_machines"][0][field] = value
@@ -128,10 +131,10 @@ def test_unknown_fields_are_rejected(plan_data, nested):
 
 
 def test_required_field_is_rejected_when_missing(plan_data):
-    del plan_data["virtual_machines"][0]["memory_mb"]
+    del plan_data["virtual_machines"][0]["memory_mib"]
     with pytest.raises(ValidationError) as error:
         NetworkSpec.model_validate(plan_data)
-    assert error.value.errors()[0]["loc"] == ("virtual_machines", 0, "memory_mb")
+    assert error.value.errors()[0]["loc"] == ("virtual_machines", 0, "memory_mib")
     assert error.value.errors()[0]["type"] == "missing"
 
 
@@ -140,6 +143,6 @@ def test_defaults_and_optional_sd(plan_data):
     del plan_data["revision"]
     del plan_data["slices"][0]["sd"]
     spec = NetworkSpec.model_validate(plan_data)
-    assert spec.schema_version == "2.0"
+    assert spec.schema_version == "3.0"
     assert spec.revision == 1
     assert spec.slices[0].sd is None

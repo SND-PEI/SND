@@ -1,4 +1,31 @@
 # Run once to turn a clean Ubuntu 24.04 VM into the SND template.
+
+# A changed IP mid-deploy breaks Ansible's connection. Takes effect at the next boot (no reload
+# here: the reload itself would drop the lease while this playbook runs).
+- name: Keep the VM's IP
+  hosts: all
+  become: true
+  tasks:
+    # networkd keeps the DHCP lease when it reloads or restarts (deploys run `networkctl reload`).
+    - name: Create eth0's networkd drop-in folder
+      ansible.builtin.file:
+        path: /etc/systemd/network/10-netplan-eth0.network.d
+        state: directory
+        mode: "0755"
+
+    - name: Never drop eth0's DHCP lease
+      ansible.builtin.copy:
+        dest: /etc/systemd/network/10-netplan-eth0.network.d/snd-keep-ip.conf
+        content: "[Network]\nKeepConfiguration=yes\n"
+        mode: "0644"
+
+    # Ubuntu's daily automatic updates can restart networkd.
+    - name: Turn off automatic package updates
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [apt-daily.timer, apt-daily-upgrade.timer]
 - name: Core (MongoDB, Open5GS)
   hosts: core
   become: true
@@ -8,3 +35,21 @@
   hosts: gnb:ue
   become: true
   roles: [ueransim_install]
+
+# Optional diagnostic tools are baked into the template, never installed at deployment.
+- name: Prepare optional UE throughput diagnostics
+  hosts: ue
+  become: true
+  tasks:
+    - name: Disable automatic iperf3 daemon setup
+      ansible.builtin.debconf:
+        name: iperf3
+        question: iperf3/start_daemon
+        value: "false"
+        vtype: boolean
+
+    - name: Install iperf3 in the template
+      ansible.builtin.apt:
+        name: iperf3
+        state: present
+        update_cache: true

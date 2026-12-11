@@ -16,6 +16,6 @@
   roles: [ue]
 
 - name: Checks
-  hosts: core
+  hosts: core:gnb:ue
   become: true
   roles: [check]

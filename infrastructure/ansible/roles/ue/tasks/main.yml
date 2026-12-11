@@ -1,7 +1,18 @@
+# On 3 VMs the template's Open5GS and MongoDB also run here, unused: stop them for good.
+- name: Stop Open5GS on VMs without the core
+  ansible.builtin.shell: |
+    set -e
+    systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod
+  when: "'core' not in group_names"
+  changed_when: true
+
 # Stop UE groups from an earlier deploy and remove their files.
+# A UE killed hard leaves its namespace behind; the next UE with that IMSI would fail.
 - name: Stop old UE groups
   ansible.builtin.shell: |
+    set -e
     systemctl stop 'snd-ue@*' 2>/dev/null || true
+    ip netns list | awk '/^ueransim-/ {print $1}' | xargs -r -n1 ip netns delete
     rm -f /etc/ueransim/ue-*.yaml /etc/ueransim/ue-*.env
   changed_when: true
 
