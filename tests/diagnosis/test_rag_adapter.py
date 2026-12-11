@@ -35,8 +35,9 @@ def test_rag_metadata_cannot_bypass_authorization():
 def test_queries_are_bounded_and_scrubbed():
     import pytest
     from worker.diagnosis.plugins.rag import DiagnosisSearchArguments
-    query = DiagnosisSearchArguments(query='PDU failure password=secret-value')
+    query = DiagnosisSearchArguments(query='PDU failure for 001010000000001 password=secret-value')
     assert 'secret-value' not in query.query
+    assert '001010000000001' not in query.query
     for data in [dict(query='x' * 513), dict(query='copied\nlog'), dict(query='TCP', top_k=4)]:
         with pytest.raises(ValueError):
             DiagnosisSearchArguments(**data)
