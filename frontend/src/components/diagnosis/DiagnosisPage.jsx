@@ -18,7 +18,7 @@ function DiagnosisDetails({ row }) {
     <article className="diagnosis-result">
       <header>
         <h2>Diagnosis</h2>
-        <p>{labels[row.status] || row.status} · Revision {row.spec_version}</p>
+        <p>{row.error_code === 'cancelled' ? 'Cancelled' : labels[row.status] || row.status} · Revision {row.spec_version}</p>
         <small>{row.id}</small>
       </header>
       <p>{row.result?.summary || 'The final result is not available yet.'}</p>
@@ -29,6 +29,7 @@ function DiagnosisDetails({ row }) {
           <small>Evidence: {row.result.cause_evidence_ids.join(', ')}</small>
         </p>
       )}
+      {row.error_code && <p role="status">Execution ended: {row.error_code}</p>}
       <p>Documentary search authorized: {row.with_rag ? 'Yes' : 'No'}</p>
       <p className="diagnosis-summary">{evidenceSummary(row.evidence)}</p>
       <details>
