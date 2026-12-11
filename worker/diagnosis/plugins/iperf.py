@@ -20,7 +20,13 @@ class IperfPlugin:
                           'explicit user goals and earlier results; no network-type profiles or QoS assumptions. '
                           'Reports sent/received bitrate, TCP retransmissions, UDP jitter/loss; pass means completed. '
                           f'Operator safety limits (not diagnostic thresholds): {limits()}; one concurrent test per VM.',
-                          IperfQuery, self.run, False, 'active_probe')]
+                          IperfQuery, self.run, False, 'active_probe', self.preflight)]
+
+    def preflight(self, query):
+        from worker.diagnosis.iperf import authorize
+        authorize(self._collector._request, query)
+        if not self._collector.remaining_calls:
+            raise ValueError("evidence call budget exhausted")
 
     def run(self, query):
         item = self._collector.iperf(query)

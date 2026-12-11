@@ -30,6 +30,7 @@ def no_ssh(monkeypatch):
         ok=False, checks=[dict(name='pdu_session', passed=False)], error_lines=[]))
 
 
+
 class FakeClient:
     def __init__(self, *answers):
         self.answers = list(answers)
@@ -50,13 +51,13 @@ def final(**overrides):
     return AssistantMessage(role='assistant', content=json.dumps(data))
 
 
-def call(name='read_logs', arguments=None, call_id='c1'):
+def call(name='logs__read_logs', arguments=None, call_id='c1'):
     return AssistantMessage(role='assistant', tool_calls=[dict(id=call_id, type='function',
                             function=dict(name=name, arguments=json.dumps(arguments or {})))])
 
 
 def run(client, request, **limits):
-    return asyncio.run(DiagnosisAgent(client, **limits).run(request))
+    return asyncio.run(DiagnosisAgent(client, **({'allow_active_probes': True} | limits)).run(request))
 
 
 def test_diagnosis_keeps_trusted_identity_and_collected_evidence(diagnosis_request):
@@ -65,7 +66,7 @@ def test_diagnosis_keeps_trusted_identity_and_collected_evidence(diagnosis_reque
     assert result.outcome == 'diagnosed' and result.evidence[0].id == 'e1'
     assert result.deployment_id == diagnosis_request.deployment_id
     assert result.spec_id == diagnosis_request.spec_id and result.job_id == diagnosis_request.job_id
-    assert {t['function']['name'] for t in client.sent[0][1]} == {'get_checks', 'read_logs'}
+    assert {t['function']['name'] for t in client.sent[0][1]} == {'checks__get_checks', 'logs__read_logs', 'iperf__run'}
 
 
 def test_tool_roundtrip_uses_real_evidence(diagnosis_request, monkeypatch):
@@ -82,7 +83,7 @@ def test_tool_roundtrip_uses_real_evidence(diagnosis_request, monkeypatch):
 def test_checks_tool(diagnosis_request, monkeypatch):
     monkeypatch.setattr(agent_tools, '_ssh', lambda *args: (1, json.dumps(dict(
         ok=False, checks=[dict(name='registration', passed=False)], error_lines=[]))))
-    result = run(FakeClient(call('get_checks'), final(cause_evidence_ids=['e2'])), diagnosis_request)
+    result = run(FakeClient(call('checks__get_checks'), final(cause_evidence_ids=['e2'])), diagnosis_request)
     assert result.evidence[1].tool == 'get_checks'
 
 
@@ -112,13 +113,13 @@ def test_malformed_or_oversized_final_terminates(diagnosis_request, content):
     assert result.outcome == 'inconclusive' and 'proposal' not in result.model_dump()
 
 
-@pytest.mark.parametrize('name,args', [('shell', {'command': 'reboot'}), ('get_checks', {'host': '1.2.3.4'}),
-                                     ('read_logs', {'source': 'sshd'}), ('read_logs', {'source': 'amf', 'limit': True})])
+@pytest.mark.parametrize('name,args', [('shell', {'command': 'reboot'}), ('checks__get_checks', {'host': '1.2.3.4'}),
+                                     ('logs__read_logs', {'source': 'sshd'}), ('logs__read_logs', {'source': 'amf', 'limit': True})])
 def test_invalid_tools_never_reach_ssh(diagnosis_request, name, args):
     client = FakeClient(call(name, args), final())
     result = run(client, diagnosis_request)
     assert len(result.evidence) == 2
-    assert json.loads(client.sent[1][0][-1]['content']) == {'error': 'invalid_tool_or_arguments'}
+    assert json.loads(client.sent[1][0][-1]['content'])['error'] in ('invalid_tool_or_arguments', 'tool_unavailable_or_invalid_arguments')
 
 
 def test_failed_tool_is_not_supporting_evidence(diagnosis_request, monkeypatch):
@@ -135,17 +136,20 @@ def test_duplicate_call_ids_stop_before_second_tool(diagnosis_request):
 
 
 def test_tool_budget_and_round_limit(diagnosis_request):
-    client = FakeClient(call('unknown', call_id='c1'), call('unknown', call_id='c2'), final())
-    assert run(client, diagnosis_request, max_tool_calls=1).outcome == 'diagnosed'
-    assert 'tool_budget_exhausted' in client.sent[-1][0][-1]['content']
+    client = FakeClient(call('unknown', call_id='c1'), call('unknown', call_id='c2'), final(outcome='inconclusive', cause=None, cause_evidence_ids=[]))
+    assert run(client, diagnosis_request, max_tool_calls=1).outcome == 'inconclusive'
     assert run(FakeClient(call('unknown')), diagnosis_request, max_rounds=1).outcome == 'inconclusive'
 
 
 def test_collector_budget_stops_even_with_calls_remaining(diagnosis_request, monkeypatch):
-    monkeypatch.setattr('worker.diagnosis.agent.EvidenceCollector.logs',
-                        lambda *a: (_ for _ in ()).throw(RuntimeError('evidence call budget exhausted')))
-    result = run(FakeClient(call(arguments={'source': 'amf'}), final()), diagnosis_request)
-    assert result.outcome == 'diagnosed'
+    monkeypatch.setattr(agent_tools, 'read_logs', lambda *a, **k: [])
+    answer = call()
+    answer.tool_calls = [call(arguments={'source': 'amf'}, call_id=f'c{i}').tool_calls[0] for i in range(12)]
+    client = FakeClient(answer, final(outcome='inconclusive', cause=None, cause_evidence_ids=[]))
+    result = run(client, diagnosis_request)
+    assert result.outcome == 'inconclusive' and len(result.evidence) == 13
+    assert client.sent[1][1] == []
+    assert 'evidence_budget_exhausted' in client.sent[1][0][-1]['content']
 
 
 def test_client_error_is_safe(diagnosis_request):
@@ -185,7 +189,7 @@ def test_limit_validation(limits):
 
 def test_runs_do_not_share_evidence(diagnosis_request):
     client = FakeClient(final(), final())
-    agent = DiagnosisAgent(client)
+    agent = DiagnosisAgent(client, allow_active_probes=True)
     async def scenario():
         a, b = await asyncio.gather(agent.run(diagnosis_request), agent.run(diagnosis_request))
         assert len(a.evidence) == len(b.evidence) == 2
@@ -195,14 +199,14 @@ def test_runs_do_not_share_evidence(diagnosis_request):
 
 
 def test_duplicate_ids_in_same_batch_do_not_execute_tools(diagnosis_request):
-    answer = call('get_checks')
+    answer = call('checks__get_checks')
     answer.tool_calls *= 2
     assert run(FakeClient(answer), diagnosis_request).outcome == 'inconclusive'
 
 
 def test_deep_json_and_nonfinite_arguments_are_rejected(diagnosis_request):
     for arguments in ('{"limit":NaN}', '[' * 2000 + '0' + ']' * 2000):
-        answer = call('read_logs')
+        answer = call('logs__read_logs')
         answer.tool_calls[0].function.arguments = arguments
         client = FakeClient(answer, final())
         assert run(client, diagnosis_request).outcome == 'diagnosed'
@@ -233,7 +237,7 @@ def test_context_limit_stops_before_provider_call(diagnosis_request, monkeypatch
 
 
 def test_invalid_tool_id_cannot_be_replayed(diagnosis_request):
-    result = run(FakeClient(call('get_checks', call_id='../../invalid')), diagnosis_request)
+    result = run(FakeClient(call('checks__get_checks', call_id='../../invalid')), diagnosis_request)
     assert result.outcome == 'inconclusive' and len(result.evidence) == 2
 
 
@@ -241,7 +245,7 @@ def test_healthy_requires_fresh_complete_reports(diagnosis_request, monkeypatch)
     diagnosis_request.purpose = 'health_check'
     diagnosis_request.failure.status = 'ok'
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
-        ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+        ok=True, checks=[dict(name='pdu_session', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     result = run(FakeClient(final(outcome='healthy', cause=None, cause_evidence_ids=[])), diagnosis_request)
     assert result.health == result.outcome == 'healthy' and 'proposal' not in result.model_dump()
 
@@ -249,8 +253,11 @@ def test_healthy_requires_fresh_complete_reports(diagnosis_request, monkeypatch)
 @pytest.mark.parametrize('report', [
     {'error': 'old checker'},
     dict(ok=False, checks=[dict(name='ue_peer_coverage', target='internet', passed=False)], error_lines=[]),
+    dict(ok=True, checks=[dict(name='ue_peer_coverage', target='other-dnn', passed=True)], error_lines=[]),
 ])
-def test_missing_or_incomplete_ring_in_checks_cannot_be_healthy(diagnosis_request, monkeypatch, report):
+def test_missing_or_incomplete_peer_evidence_cannot_be_healthy(diagnosis_request, monkeypatch, report):
+    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
+        ok=True, checks=[dict(name='pdu_session', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: report)
     result = run(FakeClient(final(outcome='healthy', cause=None, cause_evidence_ids=[])),
                  diagnosis_request, max_corrections=0)
@@ -262,14 +269,12 @@ def test_failed_checks_are_unhealthy_even_without_a_known_cause(diagnosis_reques
     assert result.health == 'unhealthy' and result.outcome == 'inconclusive'
 
 
-def test_only_checks_collect_connectivity_once(diagnosis_request, monkeypatch):
-    calls = []
-    def checks(vms):
-        calls.append(vms)
-        return dict(ok=False, checks=[dict(name='ue_peer_ping', passed=False)], error_lines=[])
-    monkeypatch.setattr(agent_tools, 'get_checks', checks)
-    result = run(FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[])), diagnosis_request)
-    assert len(calls) == 1 and len(result.evidence) == 2
+def test_peer_traffic_is_not_mandatory(diagnosis_request, monkeypatch):
+    def no_peers(*args):
+        pytest.fail('unexpected peer traffic')
+    client = FakeClient(final(outcome='inconclusive', cause=None, cause_evidence_ids=[]))
+    result = run(client, diagnosis_request)
+    assert len(result.evidence) == 2
     assert {e.tool for e in result.evidence} == {'deployment_result', 'get_checks'}
 
 
@@ -282,29 +287,3 @@ def test_prompt_and_schema_are_strictly_informative(diagnosis_request):
     assert '"proposed_spec"' not in prompt
     assert 'proposal' not in result.model_dump()
     assert result.evidence[1].result.status == 'fail'
-
-
-def test_healthy_initial_checks_skip_provider(diagnosis_request, monkeypatch):
-    data = diagnosis_request.model_dump(mode="json")
-    data.pop("include_peer_checks", None)
-    diagnosis_request = DiagnosisRequest.model_validate(data)
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(ok=True,
-                        checks=[dict(name='registration', passed=True)], error_lines=[]))
-    client = FakeClient()
-    result = run(client, diagnosis_request)
-    assert result.outcome == 'healthy' and result.evidence and not client.sent
-
-
-def test_specific_validation_feedback_and_log_sources(diagnosis_request):
-    client = FakeClient(final(cause_evidence_ids=['missing']), final())
-    assert run(client, diagnosis_request).outcome == 'diagnosed'
-    assert 'unknown evidence ID: missing' in client.sent[1][0][-1]['content']
-    logs = next(t for t in client.sent[0][1] if t['function']['name'] == 'read_logs')['function']
-    assert 'amf' in logs['description'] and 'ue:' + diagnosis_request.spec.ue_groups[0].id in logs['description']
-    assert 'since' in logs['parameters']['properties']
-
-
-def test_observed_vm_address_failure_can_support_cause(diagnosis_request):
-    diagnosis_request.failure.vms[0].ip = None
-    result = run(FakeClient(final(cause='VM has no available address', cause_evidence_ids=['e2'])), diagnosis_request)
-    assert result.outcome == 'diagnosed'

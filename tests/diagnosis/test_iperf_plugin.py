@@ -155,7 +155,7 @@ def test_failure_propagates_through_report_and_health(request_data, monkeypatch,
     assert output['evidence'][0]['result']['measurements'] == []
     from shared.models.diagnosis import DiagnosisEvidence, DiagnosisResult
     baseline = DiagnosisEvidence(id='baseline', tool='get_checks', vm_role='all',
-        output=dict(ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+        output=dict(ok=True, checks=[dict(name='pdu_session', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     assert observed_health(request_data, [baseline]) == 'healthy'
     assert observed_health(request_data, [baseline, *reg.evidence]) == health
     diagnostic = DiagnosisResult(deployment_id=request_data.deployment_id, job_id=request_data.job_id,

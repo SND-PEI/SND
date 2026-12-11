@@ -15,6 +15,8 @@ class PluginTool:
     handler: Callable[[BaseModel], object]
     read_only: bool  # Required for legacy callers; probes must set False explicitly.
     effect: Literal["observation", "active_probe", "mutation"] = "observation"
+    # Local, side-effect-free authorization/budget validation before execution starts.
+    preflight: Callable[[BaseModel], None] | None = None
 
 
 class Plugin(Protocol):

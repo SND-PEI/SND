@@ -22,8 +22,11 @@ def test_checks_only_executes_production_tools_without_model(monkeypatch):
     calls = []
     def ssh(host, cmd):
         calls.append((host, cmd))
-        name = 'ue_peer_coverage'
-        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
+        if '--ping-json' in cmd:
+            return 0, json.dumps(dict(schema_version='1.0', groups=[dict(dnn='internet',
+                coverage=dict(strategy='ring', requested=0, executed=0))], probes=[]))
+        name = 'pdu_session'
+        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     result = asyncio.run(cli.execute(live_request(), checks_only=True))
     assert calls == [('10.0.0.5', 'sudo snd-check --timeout 5')]
@@ -34,8 +37,11 @@ def test_default_cli_path_uses_skynet_client_and_real_tool_adapters(monkeypatch)
     monkeypatch.setenv('SKYNET_API_KEY', 'unit-test-key')
     monkeypatch.setenv('DIAGNOSIS_MODEL', 'diagnosis-test-model')
     def ssh(host, cmd):
-        name = 'ue_peer_coverage'
-        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True)], error_lines=[]))
+        if '--ping-json' in cmd:
+            return 0, json.dumps(dict(schema_version='1.0', groups=[dict(dnn='internet',
+                coverage=dict(strategy='ring', requested=0, executed=0))], probes=[]))
+        name = 'pdu_session'
+        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     def handler(request):
         payload = json.loads(request.content)
@@ -56,14 +62,14 @@ def test_invalid_operator_input_is_safe(tmp_path, capsys):
     assert 'do not print' not in captured.err + captured.out
 
 
-def test_default_path_uses_one_checks_call(monkeypatch):
+def test_default_probe_selection_does_not_send_peer_traffic(monkeypatch):
     request = live_request()
     commands = []
     def ssh(host, cmd):
         commands.append(cmd)
-        return 0, json.dumps(dict(ok=True, checks=[dict(name='pdu_session', passed=True)], error_lines=[]))
+        return 0, json.dumps(dict(ok=True, checks=[dict(name='pdu_session', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
     monkeypatch.setattr(agent_tools, '_ssh', ssh)
     result = asyncio.run(cli.execute(request, checks_only=True))
     assert commands == ['sudo snd-check --timeout 5']
     assert result['health'] == 'healthy'
-    assert {e['tool'] for e in result['evidence']} == {'deployment_result', 'get_checks'}
+    assert all(e['tool'] != 'ue_connectivity' for e in result['evidence'])

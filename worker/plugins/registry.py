@@ -85,7 +85,8 @@ class PluginRegistry:
                 if (not isinstance(tool.input_model, type)
                     or not issubclass(tool.input_model, BaseModel)
                     or tool.input_model.model_config.get("extra") != "forbid"
-                    or not callable(tool.handler)):
+                    or not callable(tool.handler)
+                    or (tool.preflight is not None and not callable(tool.preflight))):
                     raise RegistryError("Tools require a callable and an input model with extra='forbid'.")
                 tools[f"{record.plugin_id}__{tool.name}"] = tool
         self._tools = tools
@@ -105,13 +106,20 @@ class PluginRegistry:
             for name, tool in sorted(self._tools.items())
         ]
 
-    async def execute(self, name: str, arguments: dict) -> object:
+    async def execute(self, name: str, arguments: dict, *, on_started=None) -> object:
         self._require_loaded()
         tool = self._tools.get(name)
         if tool is None:
             raise RegistryError("Unknown or unavailable tool.")
         # ValidationError preserva os caminhos dos argumentos para correção.
         validated = tool.input_model.model_validate(arguments, strict=True)
+        try:
+            if tool.preflight is not None:
+                tool.preflight(validated)
+        except Exception:
+            raise RegistryError(f"Tool call rejected: {name}") from None
+        if on_started is not None:
+            on_started(validated.model_dump(mode="json"))
         try:
             if inspect.iscoroutinefunction(tool.handler):
                 result = await tool.handler(validated)

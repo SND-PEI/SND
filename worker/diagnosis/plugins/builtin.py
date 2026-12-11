@@ -2,7 +2,7 @@
 from shared.models.network_spec import ContractModel
 from shared.models.plugin import PluginMetadata
 from worker.plugins import PluginTool
-from worker.diagnosis.evidence import EvidenceCollector, LogQuery
+from worker.diagnosis.evidence import EvidenceCollector, LogQuery, CORE_SOURCES
 
 
 class NoArguments(ContractModel):
@@ -39,7 +39,10 @@ class LogsPlugin:
 
     def get_tools(self) -> list[PluginTool]:
         return [PluginTool(
-            name='read_logs', description='Read bounded logs since deploy or a number of minutes of a component in this deployment.',
+            name='read_logs', description=(
+                'Read bounded logs since deploy or a number of minutes. Valid sources: '
+                + ', '.join(sorted(CORE_SOURCES | {'gnb'} | {
+                    f'ue:{group.id}' for group in self._collector._request.spec.ue_groups}))),
             input_model=LogQuery, handler=self.read_logs, read_only=True, effect='observation',
         )]
 

@@ -282,4 +282,6 @@ class EvidenceCollector:
                     output, normalized = validate_report(self._request, query, output)
             except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError):
                 output = {'error': 'invalid_or_unavailable_iperf_report'}
-        return self._record('iperf', output, vm['role'] if vm else 'ue', result=normalized)
+        return self._record('iperf', output, vm['role'] if vm else 'ue',
+                            source=json.dumps(query.model_dump(), sort_keys=True, separators=(',', ':')),
+                            result=normalized)
