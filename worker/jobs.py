@@ -24,7 +24,6 @@ from app.models.job import Job, JobStep
 from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
 from shared.models.network_spec import NetworkSpec
 from shared.models.planner_history import HistoryMessage
-from shared.models.plugin import PluginMetadata
 from shared.models.statuses import JobStatus, JobStepStatus
 from worker.deployment.proxmox import delete_vm
 from worker.deployment.run import _vm_ids, run_deployment
@@ -68,16 +67,11 @@ def planner_history(db: Session, job: Job, request: Message) -> list[HistoryMess
 
 async def plan(text: str, history: list[HistoryMessage]):
     """The Planner with its read-only tools: Proxmox resources and RAG."""
+    from worker.planner.__main__ import demo_registry
     from worker.planner.agent import PlannerAgent
     from worker.planner.client import SkynetClient, SkynetSettings
-    from worker.planner.plugins import InMemoryPluginRepository, create_registry
 
-    records = [PluginMetadata(plugin_id="proxmox", name="Proxmox", description="Observed resources",
-                              version="1.0.0", enabled=True),
-               PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
-                              version="1.0.0", enabled=True)]
-    registry = create_registry(InMemoryPluginRepository(records))
-    await registry.load()
+    registry = await demo_registry(with_rag=True)
     agent = PlannerAgent(SkynetClient(SkynetSettings.from_env()), registry)
     return await agent.plan(text, history=history)
 
