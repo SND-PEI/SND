@@ -175,9 +175,9 @@ def fail(db: Session, job: Job, error: str) -> None:
     db.rollback()
     job = db.get(Job, job.id)
     job.status = JobStatus.FAILED
-    if job.type == "planning":  # the user sees an answer, not a request that never ends
+    if job.type == "planning":  # the user sees an answer, not a request that never ends; details are in the log
         db.add(Message(conversation_id=job.conversation_id, sender="assistant",
-                       text=f"I could not plan this request: {error}"))
+                       text="I could not plan this request because of an internal error. Please try again."))
     deployment = db.scalar(select(Deployment).where(Deployment.job_id == job.id))
     if deployment is not None:
         deployment.status = "failed"
