@@ -29,6 +29,9 @@ def db():
     engine = create_engine(URL)
     with Session(engine, expire_on_commit=False) as session:
         yield session
+        # These tests commit jobs; do not leak a pending job into other suites.
+        session.rollback()
+        reset_test_database(URL)
     engine.dispose()
 
 
@@ -175,6 +178,8 @@ def test_startup_recovery_fails_recent_and_old_diagnoses_without_losing_evidence
     deploy_job, deployment = deployment_job(db, status="running")
     deploy_job.status = JobStatus.SUCCEEDED
     recent = datetime.now(timezone.utc)
+    partial_result = {"evidence": [{"id": "e1", "tool": "get_checks",
+                                    "output": {"observed": "before interruption"}}]}
     diagnoses = []
     for status, updated_at in ((JobStatus.RUNNING, recent),
                                (JobStatus.RUNNING, recent - timedelta(hours=1)),
@@ -182,7 +187,7 @@ def test_startup_recovery_fails_recent_and_old_diagnoses_without_losing_evidence
         job = Job(user_id=deploy_job.user_id, type="diagnosis", status=status, updated_at=updated_at)
         db.add(job)
         db.flush()
-        row = Diagnosis(job_id=job.id, deployment_id=deployment.id, result={"evidence": []})
+        row = Diagnosis(job_id=job.id, deployment_id=deployment.id, result=partial_result)
         db.add(row)
         diagnoses.append((job, row, status))
     # Recovery handles both an existing running step and a crash before step creation.
@@ -194,7 +199,7 @@ def test_startup_recovery_fails_recent_and_old_diagnoses_without_losing_evidence
 
     for job, row, original_status in diagnoses:
         db.refresh(job), db.refresh(row)
-        assert row.result == {"evidence": []}
+        assert row.result == partial_result
         step = db.scalar(select(JobStep).where(JobStep.job_id == job.id, JobStep.position == 0))
         if original_status == JobStatus.RUNNING:
             assert job.status == JobStatus.FAILED
