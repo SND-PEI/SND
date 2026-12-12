@@ -1,15 +1,37 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AuthLayout, { FormField, SubmitButton } from './AuthLayout.jsx'
 import { useForm } from '../../utils/useForm.js'
 import { validateLogin } from '../../utils/validation.js'
+import { loginUser } from '../../api/auth.js'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { fieldProps, handleSubmit } = useForm({ email: '', password: '' }, validateLogin)
+  const [loading, setLoading] = useState(false)
+  const [loginError, setLoginError] = useState('')
 
-  function onValid() {
-    // TODO: call FastAPI auth endpoint once the backend exists
-    navigate('/chat')
+  async function onValid({ email, password }) {
+    if (loading) return
+
+    setLoading(true)
+    setLoginError('')
+
+    try {
+      const result = await loginUser(email, password)
+
+      sessionStorage.setItem('snd_access_token', result.access_token)
+
+      navigate('/chat', {replace: true})
+    } catch (error) {
+      setLoginError(
+        error.status === 401
+          ? 'Invalid email or password'
+          : 'Failed to log in. Please try again.'
+      )
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -29,7 +51,10 @@ function LoginPage() {
           autoComplete="current-password"
           {...fieldProps('password')}
         />
-        <SubmitButton>Log In</SubmitButton>
+        {loginError && <p role="alert" className="field-error">{loginError}</p>}
+        <SubmitButton>
+          {loading ? 'Logging in...' : 'Log in'}
+        </SubmitButton>
       </form>
     </AuthLayout>
   )

@@ -7,7 +7,6 @@ import logo from '../../assets/logo.png'
 import { useForm } from '../../utils/useForm.js'
 import { validateProposal } from '../../utils/validation.js'
 import {
-  currentUser,
   deploymentSteps,
   mockNetwork,
   mockProposal,
@@ -87,7 +86,7 @@ function networkSpecToProposal(response) {
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved, networks } =
+  const { conversations, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved, networks, user } =
     useOutletContext()
   const navigate = useNavigate()
 
@@ -381,7 +380,9 @@ function ChatPage() {
                 m.role === 'user' ? (
                   <div key={m.id} className="message message--user">
                     <div className="user-bubble">{m.text}</div>
-                    <span className="avatar avatar--sm">{currentUser.initials}</span>
+                    <span className="avatar avatar--sm">
+                      {user?.email?.[0]?.toUpperCase() ?? '?'}
+                    </span>
                   </div>
                 ) : (
                   <AssistantMessage key={m.id} simulated={conversation?.source !== 'backend'}>

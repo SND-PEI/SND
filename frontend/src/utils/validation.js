@@ -1,4 +1,4 @@
-export const MIN_PASSWORD_LENGTH = 6
+export const MIN_PASSWORD_LENGTH = 12
 export const MAX_PASSWORD_LENGTH = 128
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -34,9 +34,8 @@ export function validateLogin({ email, password }) {
   }
 }
 
-export function validateSignup({ name, email, password, confirm }) {
+export function validateSignup({ email, password, confirm }) {
   return {
-    name: validateName(name),
     email: validateEmail(email),
     password: validateNewPassword(password),
     confirm: !confirm
