@@ -1,7 +1,6 @@
 """Diagnosis handler for the shared jobs worker; network I/O uses short transactions."""
 import asyncio
 import os
-from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from app.models.diagnosis import Diagnosis
@@ -56,21 +55,6 @@ async def finish(factory, ident, status, error=None):
             step = JobStep(job_id=ident, position=0, name='diagnosis')
             db.add(step)
         step.status, step.error = status, error
-
-
-async def recover(factory):
-    async with factory.begin() as db:
-        jobs = list(await db.scalars(select(Job).where(Job.type == 'diagnosis', Job.status == 'running',
-            Job.updated_at < datetime.now(timezone.utc) - timedelta(seconds=660))
-            .with_for_update(skip_locked=True)))
-        for job in jobs:
-            job.status = 'failed'
-            step = await db.scalar(select(JobStep).where(JobStep.job_id == job.id, JobStep.position == 0))
-            if step is None:
-                step = JobStep(job_id=job.id, position=0, name='diagnosis')
-                db.add(step)
-            step.status, step.error = 'failed', 'timeout'
-        return len(jobs)
 
 
 async def run_next(factory, job_id=None):
