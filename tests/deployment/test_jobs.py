@@ -152,3 +152,17 @@ def test_stop_keeps_a_vm_it_could_not_delete_so_stop_can_be_retried(db, monkeypa
     jobs.run_stop_job(db, retry)
     assert (deployment.status, retry.status) == ("stopped", JobStatus.SUCCEEDED)
     assert deleted == [(141, "x141"), (142, "x142")]  # 141 is not deleted twice
+
+
+def test_recover_fails_jobs_a_dead_worker_left_running(db):
+    job, deployment = deployment_job(db, status="deploying")  # job is running
+    waiting = Job(user_id=job.user_id, type="deployment", status=JobStatus.PENDING)
+    db.add(waiting)
+    db.commit()
+
+    jobs.recover(db)
+
+    db.refresh(job), db.refresh(deployment), db.refresh(waiting)
+    assert (job.status, deployment.status) == (JobStatus.FAILED, "failed")  # now stop accepts it
+    assert deployment.error_lines == ["the worker stopped during this job"]
+    assert waiting.status == JobStatus.PENDING

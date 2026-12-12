@@ -2,6 +2,8 @@
 
     PYTHONPATH=backend python -m worker.jobs
 
+Run exactly one worker: at start it fails the jobs a dead worker left running.
+
 Needs DATABASE_URL (same database as the API), the deployment settings (.env: PROXMOX_*, SND_SSH_KEY),
 SKYNET_API_KEY and IT_EMBEDDING_MODEL for the Planner and its RAG tool.
 """
@@ -185,10 +187,20 @@ def fail(db: Session, job: Job, error: str) -> None:
     db.commit()
 
 
+def recover(db: Session) -> None:
+    """At start: a job still running was left by a worker that died, so it fails and its deployment can be
+    stopped. Assumes one worker. VMs a dead deployment job made are not saved yet and stay on Proxmox."""
+    for job in db.scalars(select(Job).where(Job.status == JobStatus.RUNNING, Job.type.in_(JOB_TYPES))).all():
+        print(f"worker: job {job.id} ({job.type}) was left running -> failed", flush=True)
+        fail(db, job, "the worker stopped during this job")
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env", override=False)
     url = os.environ["DATABASE_URL"]
     engine = create_engine(url, pool_pre_ping=True)
+    with Session(engine, expire_on_commit=False) as db:
+        recover(db)
     print("worker: waiting for jobs", flush=True)
     while True:
         with Session(engine, expire_on_commit=False) as db:
