@@ -13,6 +13,7 @@ NonNegativeInt = Annotated[int, Field(strict=True, ge=0)]
 
 class ProxmoxError(RuntimeError):
     """Erro público sem credenciais, tickets ou corpo da resposta."""
+    public_message = True
 
 
 class ProxmoxAuthenticationError(ProxmoxError):
