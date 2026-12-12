@@ -1,6 +1,8 @@
-"""Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop).
+"""Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop, diagnosis).
 
     PYTHONPATH=backend python -m worker.jobs
+
+Run exactly one worker: at start it fails the jobs a dead worker left running.
 
 Needs DATABASE_URL (same database as the API), the deployment settings (.env: PROXMOX_*, SND_SSH_KEY),
 SKYNET_API_KEY and IT_EMBEDDING_MODEL for the Planner and its RAG tool.
@@ -24,7 +26,6 @@ from app.models.job import Job, JobStep
 from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
 from shared.models.network_spec import NetworkSpec
 from shared.models.planner_history import HistoryMessage
-from shared.models.plugin import PluginMetadata
 from shared.models.statuses import JobStatus, JobStepStatus
 from worker.deployment.proxmox import delete_vm
 from worker.deployment.run import _vm_ids, run_deployment
@@ -68,16 +69,11 @@ def planner_history(db: Session, job: Job, request: Message) -> list[HistoryMess
 
 async def plan(text: str, history: list[HistoryMessage]):
     """The Planner with its read-only tools: Proxmox resources and RAG."""
+    from worker.planner.__main__ import demo_registry
     from worker.planner.agent import PlannerAgent
     from worker.planner.client import SkynetClient, SkynetSettings
-    from worker.planner.plugins import InMemoryPluginRepository, create_registry
 
-    records = [PluginMetadata(plugin_id="proxmox", name="Proxmox", description="Observed resources",
-                              version="1.0.0", enabled=True),
-               PluginMetadata(plugin_id="rag", name="RAG", description="Technical documentation",
-                              version="1.0.0", enabled=True)]
-    registry = create_registry(InMemoryPluginRepository(records))
-    await registry.load()
+    registry = await demo_registry(with_rag=True)
     agent = PlannerAgent(SkynetClient(SkynetSettings.from_env()), registry)
     return await agent.plan(text, history=history)
 
@@ -181,9 +177,15 @@ def fail(db: Session, job: Job, error: str) -> None:
     db.rollback()
     job = db.get(Job, job.id)
     job.status = JobStatus.FAILED
-    if job.type == "planning":  # the user sees an answer, not a request that never ends
+    if job.type == "planning":  # the user sees an answer, not a request that never ends; details are in the log
         db.add(Message(conversation_id=job.conversation_id, sender="assistant",
-                       text=f"I could not plan this request: {error}"))
+                       text="I could not plan this request because of an internal error. Please try again."))
+    if job.type == "diagnosis":
+        step = db.scalar(select(JobStep).where(JobStep.job_id == job.id, JobStep.position == 0))
+        if step is None:
+            step = JobStep(job_id=job.id, position=0, name="diagnosis")
+            db.add(step)
+        step.status, step.error = JobStepStatus.FAILED, "execution_failed"
     deployment = db.scalar(select(Deployment).where(Deployment.job_id == job.id))
     if deployment is not None:
         deployment.status = "failed"
@@ -191,32 +193,38 @@ def fail(db: Session, job: Job, error: str) -> None:
     db.commit()
 
 
-def run_diagnosis_job(db: Session, job: Job | None) -> None:
+def run_diagnosis_job(db: Session, job: Job) -> None:
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from app.diagnosis_worker import run_next, recover
+    from app.diagnosis_worker import run_next
 
     async def execute():
         engine = create_async_engine(db.bind.url)
         try:
             factory = async_sessionmaker(engine, expire_on_commit=False)
-            if job is None:
-                await recover(factory)
-            else:
-                await run_next(factory, job.id)
+            await run_next(factory, job.id)
         finally:
             await engine.dispose()
     asyncio.run(execute())
     db.expire_all()
 
 
+def recover(db: Session) -> None:
+    """At start: a job still running was left by a worker that died, so it fails and its deployment can be
+    stopped. Assumes one worker. VMs a dead deployment job made are not saved yet and stay on Proxmox."""
+    for job in db.scalars(select(Job).where(Job.status == JobStatus.RUNNING, Job.type.in_(JOB_TYPES))).all():
+        print(f"worker: job {job.id} ({job.type}) was left running -> failed", flush=True)
+        fail(db, job, "the worker stopped during this job")
+
+
 def main() -> None:
     load_dotenv(ROOT / ".env", override=False)
     url = os.environ["DATABASE_URL"]
     engine = create_engine(url, pool_pre_ping=True)
+    with Session(engine, expire_on_commit=False) as db:
+        recover(db)
     print("worker: waiting for jobs", flush=True)
     while True:
         with Session(engine, expire_on_commit=False) as db:
-            run_diagnosis_job(db, None)
             job = take_job(db)
             if job is None:
                 time.sleep(POLL_SECONDS)

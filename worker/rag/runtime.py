@@ -13,7 +13,7 @@ from .store import DEFAULT_INDEX_PATH, compute_knowledge_hash, load_stored_index
 
 
 class RagError(RuntimeError):
-    pass
+    public_message = True  # messages carry no credentials; safe for logs
 
 
 class RagSettings(BaseModel):

@@ -160,6 +160,30 @@ def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
     assert deleted == [(130, "test-1")]
 
 
+def test_create_vm_deletes_clone_when_link_drops_on_clone(monkeypatch):
+    # Proxmox may have accepted the clone before the link dropped: the VM must not be left behind
+    px, node = fake_proxmox()
+    node.qemu.return_value.clone.post.side_effect = proxmox.NetworkDown("connection reset")
+    deleted = []
+    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, dep, *a: deleted.append((vmid, dep)))
+
+    with pytest.raises(proxmox.NetworkDown):
+        proxmox.create_vm("test-1", px, settings=settings())
+    assert deleted == [(130, "test-1")]
+
+
+def test_create_vm_waits_survive_a_dropped_link(monkeypatch):
+    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
+    monkeypatch.setattr(proxmox.subprocess, "run", lambda cmd, **kw: MagicMock(returncode=0))
+    px, node = fake_proxmox()
+    task = node.tasks.return_value.status.get
+    task.side_effect = [proxmox.NetworkTimeout("read timed out"), task.return_value, task.return_value]
+    agent = node.qemu.return_value.agent.return_value.get
+    agent.side_effect = [proxmox.NetworkDown("connection reset"), agent.return_value]
+
+    assert proxmox.create_vm("test-1", px, settings=settings()) == (130, "10.255.32.80")
+
+
 def test_vm_ip():
     ours = {"vmid": 130, "name": "snd-d1", "pool": "pei-smart-networks", "node": "flux-node5",
             "status": "running", "template": 0}

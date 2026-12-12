@@ -285,8 +285,14 @@ Job inputs capture the revision and inventory at enqueue; execution revalidates
 them against the owned deployment and nodes. Changed context fails closed.
 Duplicate active requests are rejected under a deployment lock. Cancellation uses
 job status `failed` and step error `cancelled`, preserving evidence; it does not
-stop the worker. Abandoned Diagnosis jobs older than 660 seconds become failed
-with step error `timeout`. Remote SSH/watchdogs still bound admitted probes.
+stop the worker. Run exactly one shared worker. On startup, its single recovery
+pass fails all interrupted running jobs, including Diagnosis, irrespective of age.
+Interrupted Diagnosis jobs retain their evidence and expose step error
+`execution_failed`; pending and terminal jobs remain untouched. Recovery does not
+run during idle polling or allocate an async engine. The async engine is created
+only for an actual Diagnosis job and disposed after it finishes. Remote
+SSH/watchdogs still bound admitted probes. Multiple workers require an ownership
+and lease protocol before this startup policy can be changed safely.
 Live acceptance of this API/worker flow remains separate from automated mocks.
 
 
