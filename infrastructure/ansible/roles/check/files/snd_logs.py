@@ -32,6 +32,12 @@ def unit_for(source: str) -> str:
     raise ValueError(f"unknown source {source!r}; use one of {', '.join(NFS)}, gnb, ue:<group>")
 
 
+def validate_since(since: str) -> str:
+    if since != "deploy" and not since.isdigit():
+        raise ValueError("--since must be 'deploy' or a number of minutes")
+    return since
+
+
 def journal_cmd(unit: str, since: str) -> list[str]:
     cmd = ["journalctl", "-u", unit, "-o", "json", "--no-pager"]
     if since == "deploy":
@@ -73,8 +79,7 @@ def main() -> int:
 
     try:
         unit = unit_for(a.source)
-        if a.since != "deploy" and not a.since.isdigit():
-            raise ValueError("--since must be 'deploy' or a number of minutes")
+        validate_since(a.since)
         cmd = journal_cmd(unit, a.since)
     except ValueError as e:
         print(json.dumps({"error": str(e)}))

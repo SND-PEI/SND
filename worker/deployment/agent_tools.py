@@ -16,7 +16,7 @@ SSH_USER = "atnoguser"  # same user deploy() uses
 SSH_TIMEOUT = 30  # seconds for the whole command
 
 
-def _ssh(host: str, command: str) -> tuple[int, str]:
+def _ssh(host: str, command: str, *, timeout: int = SSH_TIMEOUT) -> tuple[int, str]:
     """Run a command on the VM; returns (exit code, stdout). Raises OSError if ssh can't connect."""
     # SND's key from the worker's settings, not a tool argument: the agent must not choose keys.
     key = ssh_key()
@@ -25,7 +25,7 @@ def _ssh(host: str, command: str) -> tuple[int, str]:
          # fresh clones reuse IPs with new host keys: don't check or store them (as Ansible does)
          "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
          f"{SSH_USER}@{host}", command],
-        capture_output=True, text=True, timeout=SSH_TIMEOUT,
+        capture_output=True, text=True, timeout=timeout,
     )
     if p.returncode == 255:  # ssh's own error code: connection or login failed
         raise OSError(p.stderr.strip() or "ssh failed")
@@ -70,3 +70,22 @@ def read_logs(vms: list[dict], source: str, contains: str | None = None,
         return json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         return {"error": f"could not read logs on {vm['ip']}: {e}"}
+
+
+def run_ue_iperf(vms: list[dict], **arguments) -> dict:
+    """Fixed remote command. Revalidate even direct calls outside the plugin registry."""
+    from worker.diagnosis.iperf import IperfQuery
+    query = IperfQuery.model_validate(arguments, strict=True)
+    vm = next((v for v in vms if v['role'] in ('all', 'ue')), None)
+    if vm is None or vm.get('ip') is None:
+        return {'error': 'UE VM address unavailable'}
+    command = ['sudo', 'timeout', '--signal=TERM', '--kill-after=2', str(query.duration + 40), 'snd-check', '--iperf-json']
+    for key, value in query.model_dump().items():
+        command.extend(['--' + key.replace('_', '-'), str(value)])
+    try:
+        code, output = _ssh(vm['ip'], shlex.join(command), timeout=query.duration + 50)
+        if code != 0 or len(output.encode()) > 16384:
+            return {'error': 'iperf unavailable'}
+        return json.loads(output)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {'error': 'could not collect iperf'}

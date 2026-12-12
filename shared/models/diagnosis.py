@@ -40,7 +40,6 @@ class DeploymentFailure(ContractModel):
 class DiagnosisRequest(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     purpose: Literal["investigate", "health_check"] = "investigate"
-    include_peer_checks: Annotated[bool, Field(strict=True)] = False
     deployment_id: UUID
     job_id: UUID
     spec_id: UUID
@@ -104,7 +103,7 @@ class DiagnosticTestResult(ContractModel):
 
 class DiagnosisEvidence(ContractModel):
     id: Text
-    tool: Literal["deployment_result", "get_checks", "read_logs", "ue_connectivity", "ping", "iperf"]
+    tool: Literal["deployment_result", "get_checks", "read_logs", "iperf"]
     # VM attribution is optional for merged checks or deployment-level failures.
     vm_role: Role | None = None
     source: Text | None = None
@@ -135,8 +134,8 @@ class DiagnosisResult(ContractModel):
             raise ValueError("cause evidence references must be unique and exist")
         if self.outcome == "healthy" and self.health != "healthy":
             raise ValueError("healthy outcome requires healthy observed checks")
-        if self.health == "healthy" and self.outcome != "healthy":
-            raise ValueError("healthy observations require healthy outcome")
+        if self.health == "healthy" and self.outcome == "diagnosed":
+            raise ValueError("healthy observations cannot claim a diagnosed cause")
         if self.outcome in ("healthy", "inconclusive"):
             if self.cause is not None or refs:
                 raise ValueError("healthy/inconclusive results cannot claim a cause")

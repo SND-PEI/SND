@@ -35,3 +35,21 @@
   hosts: gnb:ue
   become: true
   roles: [ueransim_install]
+
+# Optional diagnostic tools are baked into the template, never installed at deployment.
+- name: Prepare optional UE throughput diagnostics
+  hosts: ue
+  become: true
+  tasks:
+    - name: Disable automatic iperf3 daemon setup
+      ansible.builtin.debconf:
+        name: iperf3
+        question: iperf3/start_daemon
+        value: "false"
+        vtype: boolean
+
+    - name: Install iperf3 in the template
+      ansible.builtin.apt:
+        name: iperf3
+        state: present
+        update_cache: true
