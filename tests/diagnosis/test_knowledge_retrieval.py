@@ -49,3 +49,44 @@ def test_chunk_identity_content_limits_and_isolated_index(tmp_path):
     save_stored_index(path, digest, current.chunks, current.vectors)
     stored = load_stored_index(path)
     assert stored.chunks == current.chunks and stored.content_hash == digest
+
+
+def test_planner_filters_diagnosis_sources_from_persisted_runtime_index(tmp_path, monkeypatch):
+    import io
+    import json
+    from worker.rag.runtime import RagSettings, build_index, load_index
+
+    monkeypatch.setenv('IT_EMBEDDING_MODEL', 'test-persisted-corpus')
+    monkeypatch.setenv('IT_EMBEDDING_API_KEY', 'test-only')
+    monkeypatch.setenv('RAG_INDEX_PATH', str(tmp_path / 'runtime-index.json'))
+    settings = RagSettings.from_env()
+    calls = []
+
+    def embed(request, timeout):
+        payload = json.loads(request.data)
+        calls.append(payload)
+        return io.BytesIO(json.dumps({'data': [
+            {'embedding': [1.0, 0.5]} for _ in payload['input']
+        ]}).encode())
+
+    monkeypatch.setattr('worker.rag.embedder.request.urlopen', embed)
+    build_index(settings)  # Actual corpus, production builder and on-disk format.
+    saved = settings.index_path.read_bytes()
+    current = load_index(settings)
+    assert any(chunk.source.startswith('snd_diagnosis_') for chunk in current.chunks)
+    build_calls = len(calls)
+    metadata = PluginMetadata(plugin_id='rag', name='RAG', description='Knowledge',
+                              version='1.0.0', enabled=True)
+    planner = RagPlugin(metadata)  # Exercise the default environment-backed loader.
+    assert len(calls) == build_calls  # Loading/filtering must reuse stored vectors.
+    expected = [(chunk, vector) for chunk, vector in zip(current.chunks, current.vectors)
+                if not chunk.source.startswith('snd_diagnosis_')]
+    assert list(zip(planner._index.chunks, planner._index.vectors)) == expected
+
+    from worker.planner.plugins.rag import SearchArguments
+    for query, _ in CASES:
+        result = planner.search(SearchArguments(query=query, top_k=10))
+        assert result['sections']
+        assert all(not section['source'].startswith('snd_diagnosis_')
+                   for section in result['sections'])
+    assert settings.index_path.read_bytes() == saved
