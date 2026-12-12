@@ -304,3 +304,19 @@ def test_legacy_spec_cannot_be_read_approved_or_rendered(api):
         assert row.status == 'validated'
         assert row.approved_at is None
     run(factory, unchanged)
+
+
+def test_one_active_deployment_per_version(api):
+    from app.models.deployment import Deployment
+    client, factory = api
+    _, headers = account(client)
+    spec_id, _, _ = seed_plan(client, factory, headers)
+    assert client.post(f"/network-specs/{spec_id}/versions/1/approve", headers=headers).status_code == 200
+    body = {"spec_id": spec_id, "version": 1}
+    first = client.post("/deployments", headers=headers, json=body)
+    assert first.status_code == 202, first.text
+    assert client.post("/deployments", headers=headers, json=body).status_code == 409  # double click
+    async def stop(db):
+        (await db.get(Deployment, uuid.UUID(first.json()["deployment_id"]))).status = "stopped"
+    run(factory, stop)
+    assert client.post("/deployments", headers=headers, json=body).status_code == 202
