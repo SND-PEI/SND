@@ -197,3 +197,37 @@ def test_invalid_database_plugin_ids_rejected(plugin_id):
     registry, _ = setup_registry([record(plugin_id=plugin_id)])
     with pytest.raises(RegistryError, match="Invalid plugin ID"):
         asyncio.run(registry.load())
+
+
+def failing_registry(error):
+    def factory(metadata):
+        raise error
+    return PluginRegistry(InMemoryPluginRepository([record()]), {"example": factory})
+
+
+def test_init_failure_logs_public_cause_without_exposing_it(caplog):
+    from worker.rag.runtime import RagError
+    registry = failing_registry(RagError("RAG index missing, invalid or outdated; run python -m worker.rag.index."))
+    with caplog.at_level("ERROR", logger="worker.plugins.registry"):
+        with pytest.raises(RegistryError) as error:
+            asyncio.run(registry.load())
+    assert str(error.value) == "Could not initialize plugin: example"
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+    assert "RagError: RAG index missing" in caplog.text
+    assert "python -m worker.rag.index" in caplog.text
+
+
+def test_init_failure_hides_message_of_unknown_errors(caplog):
+    registry = failing_registry(ValueError("https://user:token-secret@host/api"))
+    with caplog.at_level("ERROR", logger="worker.plugins.registry"):
+        with pytest.raises(RegistryError):
+            asyncio.run(registry.load())
+    assert "ValueError" in caplog.text
+    assert "token-secret" not in caplog.text
+
+
+def test_proxmox_errors_are_public_but_planner_errors_are_not():
+    from infrastructure.proxmox.client import ProxmoxAuthenticationError, ProxmoxError
+    from worker.planner.client import PlannerError
+    assert ProxmoxError.public_message and ProxmoxAuthenticationError.public_message
+    assert not getattr(PlannerError, "public_message", False)
