@@ -12,9 +12,13 @@ from urllib.parse import quote, unquote
 
 from proxmoxer import ProxmoxAPI
 from proxmoxer.core import ResourceException
+from requests.exceptions import ConnectionError as NetworkDown, Timeout as NetworkTimeout
 
 from shared.config.proxmox import ProxmoxSettings, load_proxmox_settings
 from worker.deployment.settings import ENV_FILE
+
+# The link to Proxmox (VPN) can drop for a moment; while waiting, that is "not yet", not a failure.
+NETWORK_ERRORS = (NetworkDown, NetworkTimeout)
 
 DEPLOYMENT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,58}$")  # fits a Proxmox VM name after "snd-"
 
@@ -44,7 +48,11 @@ def _wait_task(node, upid: str, timeout: float) -> None:
     """Proxmox runs clone/start as background tasks; wait until this one ends well."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        task = node.tasks(upid).status.get()
+        try:
+            task = node.tasks(upid).status.get()
+        except NETWORK_ERRORS:
+            time.sleep(2)
+            continue
         if task["status"] == "stopped":
             if task.get("exitstatus") != "OK":
                 raise RuntimeError(f"Proxmox task failed: {task.get('exitstatus')}")
@@ -58,19 +66,20 @@ def _wait_ip(node, vmid: int, timeout: float) -> str:
 
     The card is matched by MAC: the VM also has Open5GS's ogstun interfaces, which must never be picked.
     """
-    # net0 looks like "virtio=BC:24:11:2A:3B:4C,bridge=vmbr9"
-    mac = node.qemu(vmid).config.get()["net0"].split(",")[0].split("=")[1].lower()
+    mac = None
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
+            if mac is None:  # net0 looks like "virtio=BC:24:11:2A:3B:4C,bridge=vmbr9"
+                mac = node.qemu(vmid).config.get()["net0"].split(",")[0].split("=")[1].lower()
             for iface in node.qemu(vmid).agent("network-get-interfaces").get()["result"]:
                 if iface.get("hardware-address", "").lower() != mac:
                     continue
                 for addr in iface.get("ip-addresses", []):
                     if addr["ip-address-type"] == "ipv4":
                         return addr["ip-address"]
-        except ResourceException:
-            pass  # agent not running yet
+        except (ResourceException, *NETWORK_ERRORS):
+            pass  # agent not running yet, or the link to Proxmox dropped for a moment
         time.sleep(3)
     raise TimeoutError(f"VM {vmid} has no IPv4 on its main network card after {timeout:.0f} s")
 
@@ -123,9 +132,11 @@ def create_vm(deployment_id, px: ProxmoxAPI | None = None, ssh_key: str | None =
     px = px or connect(settings)
     node = px.nodes(settings.node)
     vmid = int(px.cluster.nextid.get())
-    upid = node.qemu(settings.template_id).clone.post(newid=vmid, name=name, pool=settings.pool, full=1,
-                                                     storage=settings.storage)
     try:
+        # Inside the try: if the link drops after Proxmox accepted the clone, the clone exists and must be deleted.
+        # Not retried: a second clone.post could make a second VM.
+        upid = node.qemu(settings.template_id).clone.post(newid=vmid, name=name, pool=settings.pool, full=1,
+                                                         storage=settings.storage)
         _wait_task(node, upid, timeout=900)  # full clone copies the whole disk
         # No package upgrade on first boot: it restarts the network mid-deploy (new IP) and changes versions.
         node.qemu(vmid).config.put(ciupgrade=0)
