@@ -1,20 +1,11 @@
-export async function downloadConfigGeneration(generationId) {
-    const token = sessionStorage.getItem('snd_access_token')
+import { apiRequest } from "./client"
 
-    const response = await fetch(
-        `/api/config-generations/${generationId}/download`,
-        {
-            headers: {
-                ...token ? { Authorization: `Bearer ${token}` } : {},
-            },
-        }
-    )
+export function downloadConfigGeneration(generationId) {
+    return apiRequest(`/config-generations/${generationId}/download`, {
+        responseType: 'blob'
+    })
+}
 
-    if (!response.ok) {
-        const error = new Error(`Download: ${response.status}`)
-        error.status = response.status
-        throw error
-    }
-
-    return response.blob()
+export function getConfigGeneration(generationId) {
+    return apiRequest(`/config-generations/${generationId}`)
 }

@@ -130,7 +130,7 @@ function AppLayout() {
               <span className="status-dot" />
               Demo workspace
             </span>
-            <span className="muted">Simulation only</span>
+            <span className="muted">Prototype Environment</span>
           </div>
 
           <div
@@ -157,9 +157,6 @@ function AppLayout() {
                 <strong>
                   {user?.email ?? (profileError ? 'Profile unavailable' : 'Loading...')}
                 </strong>
-                <span>
-                  {user?.role ?? 'Role unavailable'}
-                </span>
               </span>
               <span className="label">
                 <Icon name="chevronDown" size={16} />

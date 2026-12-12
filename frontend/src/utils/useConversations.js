@@ -1,16 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-  makeProposal,
-  mockDeploymentResult,
-  mockNetwork,
-  mockProposal,
-  mockRefinedProposals,
-} from '../data/mock.js'
-import { createId, loadJSON, saveJSON } from './storage.js'
-import { createConversation, sendMessage } from '../api/conversations.js'
+import { useCallback, useEffect, useState } from 'react'
+import { createId } from './storage.js'
+import { createConversation, getConversations, sendMessage } from '../api/conversations.js'
 
-const STORAGE_KEY = 'snd.conversations'
-const REPLY_DELAY_MS = 1200
 const TITLE_MAX_LENGTH = 40
 
 function makeTitle(text) {
@@ -21,17 +12,47 @@ function makeTitle(text) {
 }
 
 export function useConversations() {
-  const [conversations, setConversations] = useState(() => loadJSON(STORAGE_KEY, []))
-  const [pending, setPending] = useState([])
-  const timers = useRef(new Set())
+  const [conversations, setConversations] = useState([])
+  const [conversationsLoading, setConversationsLoading] = useState(true)
 
   useEffect(() => {
-    saveJSON(STORAGE_KEY, conversations)
-  }, [conversations])
+    let active = true
 
-  useEffect(() => {
-    const active = timers.current
-    return () => active.forEach(clearTimeout)
+    getConversations()
+      .then((result) => {
+        if (!active) return
+
+        setConversations((current) => {
+          const existing = new Map(current.map((c) => [c.id, c]))
+
+          const loaded = result.map((c) => ({
+            id: c.id,
+            source: 'backend',
+            title: c.title,
+            messages: existing.get(c.id)?.messages ?? [],
+            updatedAt:
+              existing.get(c.id)?.updatedAt ??
+              new Date(c.createdAt).getTime(),
+          }))
+
+          const loadedIds = new Set(loaded.map((c) => c.id))
+
+          return [
+            ...loaded,
+            ...current.filter((c) => !loadedIds.has(c.id)),
+          ]
+        })
+      })
+      .catch((error) => {
+        console.error('Failed to load conversations: ', error)
+      })
+      .finally(() => {
+        if (active) setConversationsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [])
 
   function updateConversation(id, update) {
@@ -45,40 +66,6 @@ export function useConversations() {
     }))
   }
 
-  function send(conversationId, text) {
-    const id = conversationId ?? createId()
-    const messages = conversations.find((c) => c.id === conversationId)?.messages ?? []
-    const lastProposal = messages.findLast((m) => m.proposal)
-    // Refinement requests get a different canned proposal each time
-    const proposal =
-      lastProposal?.decision === 'refine'
-        ? mockRefinedProposals[
-            messages.filter((m) => m.proposal).length % mockRefinedProposals.length
-          ]
-        : mockProposal
-
-    const userMessage = { id: createId(), role: 'user', text }
-
-    if (conversationId) {
-      addMessage(id, userMessage)
-    } else {
-      setConversations((cs) => [
-        { id, title: makeTitle(text), messages: [userMessage], updatedAt: Date.now() },
-        ...cs,
-      ])
-    }
-
-    setPending((p) => [...p, id])
-    const timer = setTimeout(() => {
-      timers.current.delete(timer)
-      addMessage(id, { id: createId(), role: 'assistant', proposal, decision: null })
-      setPending((p) => p.filter((x) => x !== id))
-    }, REPLY_DELAY_MS)
-    timers.current.add(timer)
-
-    return id
-  }
-
   async function sendToBackend(conversationId, text) {
     let id = conversationId
     if (!id) {
@@ -90,7 +77,7 @@ export function useConversations() {
           source: 'backend',
           title: conversation.title || makeTitle(text),
           messages: [],
-          updatedAt: Date.now(), 
+          updatedAt: Date.now(),
         },
         ...cs,
       ])
@@ -115,90 +102,39 @@ export function useConversations() {
     }
   }
 
-  function addBackendMessages(conversationId, backendMessages) {
+  const addBackendMessages = useCallback((conversationId, backendMessages) => {
     if (!Array.isArray(backendMessages)) return
 
-    setConversations((conversations) =>
-      conversations.map((conversation) => {
-        if (conversation.id !== conversationId) {
-          return conversation
-        }
+    const messages = backendMessages
+      .filter(
+        (message) =>
+          message.id &&
+          typeof message.text === 'string' &&
+          ['user', 'assistant'].includes(message.sender)
+      )
+      .map((message) => ({
+        id: message.id,
+        role: message.sender,
+        text: message.text,
+        specId: message.spec_id ?? null,
+        specVersion: message.spec_version ?? null,
+      }))
 
-        const existingIds = new Set(
-          conversation.messages.map((message) => message.id)
+      setConversations((current) =>
+        current.map((conversation) =>
+          conversation.id === conversationId
+            ? { ...conversation, messages }
+            : conversation
         )
-
-        const newMessages = backendMessages.filter((message) => {
-          if (message.sender !== 'assistant' || typeof message.text !== 'string' || !message.id) return false
-
-          if (existingIds.has(message.id)) return false
-
-          existingIds.add(message.id)
-          return true
-        })
-        .map((message) => ({
-          id: message.id,
-          role: 'assistant',
-          text: message.text,
-          specId: message.spec_id ?? null,
-          specVersion: message.spec_version ?? null,
-        }))
-
-      if (newMessages.length === 0) {
-        return conversation
-      }
-
-      return {
-        ...conversation,
-        messages: [...conversation.messages, ...newMessages],
-        updatedAt: Date.now(),
-      }
-      })
-    )
-  }
-
-  function decide(conversationId, messageId, decision) {
-    updateConversation(conversationId, (c) => ({
-      messages: c.messages.map((m) => (m.id === messageId ? { ...m, decision } : m)),
-    }))
-  }
-
-  function refine(conversationId, proposalId, values) {
-    decide(conversationId, proposalId, 'refined')
-    addMessage(conversationId, {
-      id: createId(),
-      role: 'assistant',
-      proposal: makeProposal(
-        values,
-        "I've applied your changes. Please review the updated configuration.",
-      ),
-      decision: null,
-    })
-  }
-
-  function deploy(conversationId, proposalId) {
-    decide(conversationId, proposalId, 'deploy')
-    addMessage(conversationId, {
-      id: createId(),
-      role: 'assistant',
-      deployment: {
-        startedAt: Date.now(),
-        result: mockDeploymentResult,
-        network: mockNetwork,
-        savedNetworkId: null,
-      },
-    })
-  }
-
-  function markSaved(conversationId, messageId, networkId) {
-    updateConversation(conversationId, (c) => ({
-      messages: c.messages.map((m) =>
-        m.id === messageId ? { ...m, deployment: { ...m.deployment, savedNetworkId: networkId } } : m,
-      ),
-    }))
-  }
+      )
+  }, [])
 
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
-  return { conversations: sorted, pending, send, sendToBackend, addBackendMessages, decide, refine, deploy, markSaved }
+  return {
+    conversations: sorted,
+    conversationsLoading,
+    sendToBackend,
+    addBackendMessages,
+  }
 }

@@ -9,3 +9,7 @@ export function createDeployment(specId, version) {
         },
     })
 }
+
+export function listDeployments() {
+    return apiRequest('/deployments')
+}
