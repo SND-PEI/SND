@@ -1,29 +1,36 @@
 import { useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { login } from '../../utils/session.js'
 import { useNavigate } from 'react-router-dom'
 import AuthLayout, { FormField, SubmitButton } from './AuthLayout.jsx'
 import { useForm } from '../../utils/useForm.js'
 import { validateLogin } from '../../utils/validation.js'
+import { loginUser } from '../../api/auth.js'
 
 function LoginPage() {
   const navigate = useNavigate()
   const { fieldProps, handleSubmit } = useForm({ email: '', password: '' }, validateLogin)
-
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const location = useLocation()
+  const [loading, setLoading] = useState(false)
+  const [loginError, setLoginError] = useState('')
 
   async function onValid({ email, password }) {
-    setBusy(true)
-    setError('')
+    if (loading) return
+
+    setLoading(true)
+    setLoginError('')
+
     try {
-      await login(email, password)
-      navigate(location.state?.from?.startsWith('/diagnosis') ? '/diagnosis' : '/implementations')
-    } catch (reason) {
-      setError(reason.message)
+      const result = await loginUser(email, password)
+
+      sessionStorage.setItem('snd_access_token', result.access_token)
+
+      navigate('/chat', {replace: true})
+    } catch (error) {
+      setLoginError(
+        error.status === 401
+          ? 'Invalid email or password'
+          : 'Failed to log in. Please try again.'
+      )
     } finally {
-      setBusy(false)
+      setLoading(false)
     }
   }
 
@@ -44,8 +51,10 @@ function LoginPage() {
           autoComplete="current-password"
           {...fieldProps('password')}
         />
-        {error && <p role="alert">{error}</p>}
-        <SubmitButton disabled={busy}>{busy ? 'Signing in…' : 'Log In'}</SubmitButton>
+        {loginError && <p role="alert" className="field-error">{loginError}</p>}
+        <SubmitButton>
+          {loading ? 'Logging in...' : 'Log in'}
+        </SubmitButton>
       </form>
     </AuthLayout>
   )

@@ -1,30 +1,65 @@
-import { useSession } from '../../utils/useSession.js'
-import { logout } from '../../utils/session.js'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import ThemeToggle from '../ThemeToggle.jsx'
 import logo from '../../assets/logo.png'
-import { currentUser } from '../../data/mock.js'
+import { getCurrentUser } from '../../api/users.js'
 import { useConversations } from '../../utils/useConversations.js'
 import { useNetworks } from '../../utils/useNetworks.js'
+import { logoutUser } from '../../api/auth.js'
 import './layout.css'
 
 function AppLayout() {
-  const session = useSession()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [user, setUser] = useState(null)
+  const [profileError, setProfileError] = useState(null)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    let active = true
+
+    getCurrentUser()
+      .then((user) => {
+        if (active) setUser(user)
+      })
+      .catch((error) => {
+        if (!active) return
+
+        if (error.status === 401) {
+          sessionStorage.removeItem('snd_access_token')
+          navigate('/login', { replace: true })
+        } else {
+          setProfileError(true)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [navigate])
+
   const menuButtonRef = useRef(null)
   const chat = useConversations()
   const networks = useNetworks()
-  const navigate = useNavigate()
   const { pathname } = useLocation()
   const pageTitle = pathname.startsWith('/diagnosis') ? 'Diagnosis' : pathname.startsWith('/implementations') ? 'Implementations' : 'Chat'
 
   function newChat() {
     setMobileOpen(false)
     navigate('/chat')
+  }
+
+  async function handleLogout() {
+    try {
+      await logoutUser()
+    } catch (error) {
+      console.error('Failed to revoke session: ', error)
+    } finally {
+      sessionStorage.removeItem('snd_access_token')
+      navigate('/login', { replace: true })
+    }
   }
 
   return (
@@ -67,7 +102,8 @@ function AppLayout() {
             )}
           </NavLink>
           <NavLink to="/diagnosis" className="nav-item" onClick={() => setMobileOpen(false)}>
-            <Icon name="layers" /><span className="label">Diagnosis</span>
+            <Icon name="layers" />
+            <span className="label">Diagnosis</span>
           </NavLink>
         </nav>
 
@@ -96,9 +132,9 @@ function AppLayout() {
           <div className="workspace-status label">
             <span>
               <span className="status-dot" />
-              {session.token ? 'Connected workspace' : 'Demo workspace'}
+              Demo workspace
             </span>
-            <span className="muted">{session.token ? 'API session active' : 'Simulation only'}</span>
+            <span className="muted">Prototype Environment</span>
           </div>
 
           <div
@@ -118,10 +154,13 @@ function AppLayout() {
               aria-expanded={menuOpen}
               aria-controls="user-dropdown"
             >
-              <span className="avatar">{session.email ? session.email.slice(0, 2).toUpperCase() : currentUser.initials}</span>
+              <span className="avatar">
+                {user?.email?.charAt(0).toUpperCase() || '?'}
+              </span>
               <span className="user-info label">
-                <strong>{session.email || currentUser.name}</strong>
-                <span>{currentUser.role}</span>
+                <strong>
+                  {user?.email ?? (profileError ? 'Profile unavailable' : 'Loading...')}
+                </strong>
               </span>
               <span className="label">
                 <Icon name="chevronDown" size={16} />
@@ -129,10 +168,7 @@ function AppLayout() {
             </button>
             {menuOpen && (
               <div className="user-dropdown" id="user-dropdown">
-                <button type="button" onClick={() => {
-                  logout().catch(() => {})
-                  navigate('/login')
-                }}>
+                <button type="button" onClick={handleLogout}>
                   <Icon name="logout" size={16} />
                   Log out
                 </button>
@@ -167,7 +203,7 @@ function AppLayout() {
         </header>
 
         <main className="content" id="main-content" tabIndex={-1}>
-          <Outlet context={{ ...chat, networks }} />
+          <Outlet context={{ ...chat, networks, user }} />
         </main>
       </div>
     </div>

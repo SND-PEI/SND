@@ -1,10 +1,12 @@
-export async function diagnosisRequest(path, token, { signal, method = 'GET', body } = {}) {
-  const response = await fetch(`/api${path}`, {
-    method, signal, credentials: 'omit', cache: 'no-store',
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  })
-  if (!response.ok) {
+import { apiRequest } from '../../api/client.js'
+
+export async function diagnosisRequest(path, { signal, method = 'GET', body } = {}) {
+  try {
+    return await apiRequest(path, {
+      method, signal, body, credentials: 'omit', cache: 'no-store',
+    })
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
     const messages = {
       401: 'Your session expired. Please sign in again.',
       404: 'Deployment or diagnosis not found.',
@@ -12,7 +14,8 @@ export async function diagnosisRequest(path, token, { signal, method = 'GET', bo
       422: 'The submitted data is invalid.',
       503: 'The service is temporarily unavailable.',
     }
-    throw new Error(messages[response.status] || 'Could not contact the diagnosis API.')
+    const failure = new Error(messages[error.status] || 'Could not contact the diagnosis API.')
+    failure.status = error.status
+    throw failure
   }
-  return response.json()
 }

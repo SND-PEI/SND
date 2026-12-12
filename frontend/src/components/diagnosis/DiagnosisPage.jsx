@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useSearchParams } from 'react-router-dom'
-import { useSession } from '../../utils/useSession.js'
+import { useSearchParams } from 'react-router-dom'
 import { diagnosisRequest } from './api.js'
 import { evidenceSummary } from './summary.js'
 import './diagnosis.css'
@@ -78,7 +77,6 @@ function DiagnosisDetails({ row }) {
 }
 
 export default function DiagnosisPage() {
-  const { token } = useSession()
   const [params] = useSearchParams()
   const [deployment, setDeployment] = useState(() => params.get('deployment') || '')
   const [deployments, setDeployments] = useState([])
@@ -91,9 +89,8 @@ export default function DiagnosisPage() {
   const mutation = useRef(null)
 
   useEffect(() => {
-    if (!token) return
     const controller = new AbortController()
-    diagnosisRequest('/deployments', token, { signal: controller.signal })
+    diagnosisRequest('/deployments', { signal: controller.signal })
       .then(data => {
         if (!Array.isArray(data)) throw new Error('Invalid deployment response.')
         if (!controller.signal.aborted) setDeployments(data)
@@ -102,16 +99,16 @@ export default function DiagnosisPage() {
         if (!controller.signal.aborted) setError(reason.message)
       })
     return () => controller.abort()
-  }, [token])
+  }, [])
 
   useEffect(() => {
-    if (!token || !deployment) return
+    if (!deployment) return
     const controller = new AbortController()
     let timer
     async function refresh() {
       setBusy(true)
       try {
-        const data = await diagnosisRequest(`/deployments/${deployment}/diagnoses`, token, { signal: controller.signal })
+        const data = await diagnosisRequest(`/deployments/${deployment}/diagnoses`, { signal: controller.signal })
         if (!Array.isArray(data)) throw new Error('Invalid diagnosis response.')
         if (controller.signal.aborted) return
         setRows(data)
@@ -125,9 +122,9 @@ export default function DiagnosisPage() {
     }
     refresh()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [token, deployment, revision])
+  }, [deployment, revision])
 
-  useEffect(() => () => mutation.current?.abort(), [token, deployment])
+  useEffect(() => () => mutation.current?.abort(), [deployment])
 
   async function mutate(path, body) {
     const controller = new AbortController()
@@ -135,7 +132,7 @@ export default function DiagnosisPage() {
     setBusy(true)
     setError('')
     try {
-      const row = await diagnosisRequest(path, token, { method: 'POST', body, signal: controller.signal })
+      const row = await diagnosisRequest(path, { method: 'POST', body, signal: controller.signal })
       if (controller.signal.aborted) return
       setSelected(row.id)
       setRevision(value => value + 1)
@@ -146,7 +143,6 @@ export default function DiagnosisPage() {
     }
   }
 
-  if (!token) return <Navigate to="/login" state={{ from: '/diagnosis' }} replace />
   const current = rows.find(row => row.id === selected) || rows[0]
   const eligible = deployments.some(row => row.id === deployment && ['running', 'failed'].includes(row.status))
   return (
