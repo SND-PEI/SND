@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import ProposalView from '../ProposalView.jsx'
@@ -342,6 +342,7 @@ function ChatPage() {
   const pendingBackendId = useRef(null)
   const fetchedMessagesForJobRef = useRef(null)
   const downloadedConfigJobsRef = useRef(new Set())
+  const proposalOperationsRef = useRef({})
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
@@ -352,6 +353,66 @@ function ChatPage() {
   const [proposalOutcomes, setProposalOutcomes] = useState({})
   const [deployConfirmation, setDeployConfirmation] = useState(null)
   const [deploymentInfo, setDeploymentInfo] = useState({})
+  const [proposalBusy, setProposalBusy] = useState({})
+  const [planningResultLoad, setPlanningResultLoad] = useState({
+    key: null,
+    loading: false,
+    error: null,
+  })
+
+  const [planningResultRetry, setPlanningResultRetry] = useState(0)
+
+  function beginProposalOperation(messageId, kind) {
+    const operations = proposalOperationsRef.current
+
+    if (operations[messageId] || proposalOutcomes[messageId]) {
+      return null
+    }
+
+    if (
+      kind === 'configs' &&
+      Object.values(operations).some((op) => op.kind === 'configs')
+    ) {
+      return null
+    }
+
+    const operation = {
+      kind,
+      conversationId: id,
+      userId,
+      jobId: null,
+    }
+
+    proposalOperationsRef.current = {
+      ...operations,
+      [messageId]: operation,
+    }
+
+    setProposalBusy((current) => ({
+      ...current,
+      [messageId]: kind,
+    }))
+
+    return operation
+  }
+
+  function isCurrentProposalOperation(messageId, operation) {
+    return proposalOperationsRef.current[messageId] === operation
+  }
+
+  const finishProposalOperation = useCallback((messageId, operation) => {
+    if (proposalOperationsRef.current[messageId] !== operation) return
+
+    const updated = { ...proposalOperationsRef.current }
+    delete updated[messageId]
+    proposalOperationsRef.current = updated
+
+    setProposalBusy((current) => {
+      const next = { ...current }
+      delete next[messageId]
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     if (!id || !userId) return
@@ -567,20 +628,54 @@ function ChatPage() {
     const jobId = configRequest?.jobId
     const messageId = configRequest?.messageId
 
-    if (!jobId || configJobStatus !== 'succeeded') return
+    if (!jobId || !messageId) return
+
+    const operation = proposalOperationsRef.current[messageId]
+
+    if (
+      !operation ||
+      operation.kind !== 'configs' ||
+      operation.jobId !== jobId
+    ) return
+
+    if (configJobStatus === 'failed') {
+      finishProposalOperation(messageId, operation)
+      return
+    }
+
+    if (configJobStatus !== 'succeeded') return
 
     if (downloadedConfigJobsRef.current.has(jobId)) return
-    downloadedConfigJobsRef.current.add(jobId)
 
     const generationId = configJob?.generation_id
 
+    if (!generationId) {
+      setConfigRequest((current) =>
+        current?.jobId === jobId
+          ? { ...current, downloadError: 'Generation ID not found' }
+          : current
+      )
+
+      finishProposalOperation(messageId, operation)
+      return
+    }
+
+    downloadedConfigJobsRef.current.add(jobId)
+
     async function startDownload() {
-      if (!generationId) {
-        setConfigRequest((current) =>
-          current?.jobId === jobId
-            ? { ...current, downloadError: 'Generation ID not found' }
-            : current
-        )
+
+      if (!isCurrentProposalOperation(messageId, operation)) return
+
+      const savedRecord =
+        operation.userId && operation.conversationId
+          ? readProposalRecords(
+              operation.userId,
+              operation.conversationId
+            )[messageId]
+          : null
+
+      if (savedRecord?.outcome === 'deployment_requested') {
+        finishProposalOperation(messageId, operation)
         return
       }
 
@@ -590,16 +685,25 @@ function ChatPage() {
           : current
       )
 
-      setProposalOutcomes((current) => ({
-        ...current,
-        [messageId]: 'configs_ready',
-      }))
+      setProposalOutcomes((current) =>
+        current[messageId] === 'deployment_requested'
+          ? current
+          : {
+              ...current,
+              [messageId]: 'configs_ready',
+            }
+      )
 
-      if (messageId && id && userId) {
-        saveProposalRecord(userId, id, messageId, {
-          outcome: 'configs_ready',
-          generationId,
-        })
+      if (messageId && operation.conversationId && operation.userId) {
+        saveProposalRecord(
+          operation.userId,
+          operation.conversationId,
+          messageId,
+          {
+            outcome: 'configs_ready',
+            generationId,
+          }
+        )
       }
 
       setConfigRequest((current) =>
@@ -611,58 +715,105 @@ function ChatPage() {
       try {
         await saveConfigurationZip(generationId)
 
+        if (!isCurrentProposalOperation(messageId, operation)) return
+
         setConfigRequest((current) =>
           current?.jobId === jobId
             ? { ...current, downloadState: 'started' }
             : current
         )
       } catch (error) {
+        if (!isCurrentProposalOperation(messageId, operation)) return
+
         setConfigRequest((current) =>
           current?.jobId === jobId
             ? { ...current, downloadState: 'error', downloadError: `Download failed (HTTP ${error.status ?? 'unknown'})` }
             : current
         )
+      } finally {
+         finishProposalOperation(messageId, operation)
       }
     }
 
     startDownload()
-  }, [configRequest?.jobId, configRequest?.messageId, configJobStatus, configJob?.generation_id, id, userId])
+  }, [configRequest?.jobId, configRequest?.messageId, configJobStatus, configJob?.generation_id, id, userId, finishProposalOperation])
 
   useEffect(() => {
-    if ( !activeJobId || !id || jobStatus !== 'succeeded') return
+    if (!activeJobId || !id || jobStatus !== 'succeeded') return
 
-    if (fetchedMessagesForJobRef.current === activeJobId) return
+    const key = `${id}:${activeJobId}`
 
-    fetchedMessagesForJobRef.current = activeJobId
+    if (fetchedMessagesForJobRef.current === key) return
+
+    let active = true
 
     async function fetchMessages() {
       try {
         const result = await getMessages(id)
 
+        const specs = await Promise.all(
+          result
+            .filter(
+              (message) =>
+                message.sender === 'assistant' &&
+                message.spec_id &&
+                message.spec_version != null
+            )
+            .map(async (message) => [
+              message.id,
+              await getNetworkSpecVersion(
+                message.spec_id,
+                message.spec_version
+              ),
+            ])
+        )
+
+        if (!active) return
+
+        setNetworkSpecs((current) => ({
+          ...current,
+          ...Object.fromEntries(specs),
+        }))
+
         addBackendMessages(id, result)
 
-        for (const message of result) {
-          if (
-            message.sender === 'assistant' && message.spec_id && message.spec_version != null
-          ) {
-            const networkSpec = await getNetworkSpecVersion(
-              message.spec_id,
-              message.spec_version,
-            )
+        // Only mark as completed after all requests succeed.
+        fetchedMessagesForJobRef.current = key
 
-            setNetworkSpecs((current) => ({
-              ...current,
-              [message.id]: networkSpec
-            }))
-          }
-        }
+        setPlanningResultLoad({
+          key,
+          loading: false,
+          error: null,
+        })
       } catch (error) {
-        console.error('Failed to fetch messages:', error)
+        if (!active) return
+
+        setPlanningResultLoad({
+          key,
+          loading: false,
+          error: `Failed to load planning result (HTTP ${error.status ?? 'unknown'}).`,
+        })
       }
     }
 
+    setPlanningResultLoad({
+      key,
+      loading: true,
+      error: null,
+    })
+
     fetchMessages()
-  }, [activeJobId, jobStatus, id, addBackendMessages])
+
+    return () => {
+      active = false
+    }
+  }, [
+    activeJobId,
+    jobStatus,
+    id,
+    addBackendMessages,
+    planningResultRetry,
+  ])
 
   useEffect(() => {
     pendingBackendId.current = null
@@ -677,7 +828,6 @@ function ChatPage() {
   const plannerBusy =
     sending ||
     (Boolean(activeJobId) &&
-      !jobError &&
       jobStatus !== 'succeeded' &&
       jobStatus !== 'failed')
 
@@ -750,6 +900,9 @@ function ChatPage() {
   }
 
   async function handleDeploy(message) {
+    const operation = beginProposalOperation(message.id, 'deploy')
+
+    if (!operation) return
 
     setDeployRequest({
       messageId: message.id,
@@ -762,7 +915,11 @@ function ChatPage() {
     try {
       await approveNetworkSpec(message.specId, message.specVersion)
 
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
       const result = await createDeployment(message.specId, message.specVersion)
+
+      if (!isCurrentProposalOperation(message.id, operation)) return
 
       setDeployRequest({
         messageId: message.id,
@@ -795,6 +952,8 @@ function ChatPage() {
       }
 
     } catch (error) {
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
       setDeployRequest({
         messageId: message.id,
         loading: false,
@@ -802,19 +961,51 @@ function ChatPage() {
         deploymentId: null,
         jobId: null,
       })
+    } finally {
+      finishProposalOperation(message.id, operation)
     }
   }
 
   async function handleConfigsOnly(message) {
-    setConfigRequest({ messageId: message.id, loading: true, error: null, jobId: null })
+    const operation = beginProposalOperation(message.id, 'configs')
+
+    if (!operation) return
+
+    setConfigRequest({
+      messageId: message.id,
+      loading: true,
+      error: null,
+      jobId: null,
+    })
 
     try {
-      const result = await createConfigGeneration(message.specId, message.specVersion)
-      setConfigRequest({ messageId: message.id, loading: false, error: null, jobId: result.job_id })
-    } catch (error) {
-      setConfigRequest({ messageId: message.id, loading: false, error: `Failed to request configurations (HTTP ${error.status ?? 'unknown'}).`, jobId: null })
-    }
+      const result = await createConfigGeneration(
+        message.specId,
+        message.specVersion
+      )
 
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
+      operation.jobId = result.job_id
+
+      setConfigRequest({
+        messageId: message.id,
+        loading: false,
+        error: null,
+        jobId: result.job_id,
+      })
+    } catch (error) {
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
+      setConfigRequest({
+        messageId: message.id,
+        loading: false,
+        error: `Failed to request configurations (HTTP ${error.status ?? 'unknown'}).`,
+        jobId: null,
+      })
+
+      finishProposalOperation(message.id, operation)
+    }
   }
 
   async function handleDownloadAgain(message) {
@@ -1013,8 +1204,9 @@ function ChatPage() {
                                   className="pill-btn pill-btn--deploy"
                                   onClick={() => setDeployConfirmation(m)}
                                   disabled={
-                                    deployRequest?.messageId === m.id &&
-                                    (deployRequest.loading || Boolean(deployRequest.jobId))
+                                    Boolean(proposalBusy[m.id]) ||
+                                    (deployRequest?.messageId === m.id &&
+                                      (deployRequest.loading || Boolean(deployRequest.jobId)))
                                   }
                                 >
                                   {deployRequest?.messageId === m.id && deployRequest.loading
@@ -1026,7 +1218,10 @@ function ChatPage() {
                                   type="button"
                                   className="pill-btn pill-btn--soft"
                                   onClick={() => handleConfigsOnly(m)}
-                                  disabled={configRequest?.messageId === m.id && configRequest.loading}
+                                  disabled={
+                                    Boolean(proposalBusy[m.id]) ||
+                                    (configRequest?.messageId === m.id && configRequest.loading)
+                                  }
                                 >
                                   {configRequest?.messageId === m.id && configRequest.loading
                                     ? 'Requesting...'
@@ -1037,6 +1232,11 @@ function ChatPage() {
                                   type="button"
                                   className="pill-btn pill-btn--outline"
                                   onClick={() => {
+                                    if (
+                                      proposalOperationsRef.current[m.id] ||
+                                      proposalOutcomes[m.id]
+                                    ) return
+     
                                     setProposalOutcomes((current) => ({
                                       ...current,
                                       [m.id]: 'cancelled',
@@ -1047,6 +1247,7 @@ function ChatPage() {
                                     })
                                   }}
                                   disabled={
+                                    Boolean(proposalBusy[m.id]) ||
                                     (deployRequest?.messageId === m.id &&
                                       (deployRequest.loading || Boolean(deployRequest.jobId))) ||
                                     (configRequest?.messageId === m.id &&
@@ -1150,7 +1351,7 @@ function ChatPage() {
           <div className="chat-dock">
             <Composer
               onSend={handleSend}
-              disabled={ plannerBusy}
+              disabled={ plannerBusy }
               placeholder={
                 messages.some(
                   (m) => m.role === 'assistant' && (m.specId || networkSpecs[m.id])
@@ -1177,7 +1378,29 @@ function ChatPage() {
                             : 'Unknown job status.'}
               </p>
             )}
+            {activeJobId &&
+              jobStatus === 'succeeded' &&
+              planningResultLoad.key === `${id}:${activeJobId}` &&
+              planningResultLoad.loading && (
+                <p role="status">Loading planning result...</p>
+              )}
 
+            {activeJobId &&
+              jobStatus === 'succeeded' &&
+              planningResultLoad.key === `${id}:${activeJobId}` &&
+              planningResultLoad.error && (
+                <div>
+                  <p role="alert">{planningResultLoad.error}</p>
+
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn--soft"
+                    onClick={() => setPlanningResultRetry((current) => current + 1)}
+                  >
+                    Retry loading proposal
+                  </button>
+                </div>
+              )}
             {deployConfirmation && (
               <ConfirmDialog
                 title="Confirm deployment"
