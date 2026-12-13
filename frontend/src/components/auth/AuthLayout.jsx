@@ -30,11 +30,6 @@ function AuthLayout({ heading, subheading, children }) {
 
         <p className="auth-required-note">All fields are required.</p>
         {children}
-
-        <p className="auth-footnote">
-          <Icon name="lock" size={12} />
-          Frontend prototype. No real networks are deployed.
-        </p>
       </section>
     </main>
   )

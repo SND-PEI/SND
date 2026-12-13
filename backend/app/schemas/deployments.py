@@ -25,6 +25,7 @@ class NodeResponse(BaseModel):
 class DeploymentResponse(BaseModel):
     id: str
     spec_id: str
+    spec_name: str | None = None
     version: int
     user_id: str
     job_id: str | None = None

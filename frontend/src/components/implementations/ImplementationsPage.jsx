@@ -339,10 +339,10 @@ function ImplementationsPage() {
                 </span>
               </div>
 
-              <h3>Deployment {deployment.id.slice(0, 8)}</h3>
+              <h3>{deployment.spec_name ?? 'Network'} · v{deployment.version}</h3>
 
               <p className="impl-description">
-                NetworkSpec: {deployment.spec_id}
+                Deployment {deployment.id.slice(0, 8)}
               </p>
 
               <dl className="impl-specs">
@@ -403,13 +403,14 @@ function ImplementationsPage() {
           title="Stop deployment?"
           message="Stopping this deployment will delete its virtual machines and release its resources. A stopped network cannot be restarted; a new deployment will be required."
           confirmLabel="Stop deployment"
+          danger
           onCancel={() => setDialog(null)}
           onConfirm={() => handleStopDeployment(dialog.deployment)}
         />
       )}
       {dialog?.type === 'deployment-details' && (
         <Modal
-          title={`Deployment ${dialog.deployment.id.slice(0, 8)}`}
+          title={`${dialog.deployment.spec_name ?? 'Network'} · v${dialog.deployment.version}`}
           onClose={() => setDialog(null)}
           size="lg"
         >
@@ -427,7 +428,7 @@ function ImplementationsPage() {
           </p>
 
           <p>
-            <strong>NetworkSpec:</strong> {dialog.deployment.spec_id}
+            <strong>Network:</strong> {dialog.deployment.spec_name ?? 'Unknown'}
           </p>
 
           <p>
