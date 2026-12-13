@@ -108,3 +108,17 @@ def test_default_output_keeps_separate_complete_results(tmp_path, monkeypatch, c
     assert len(outputs) == 2
     assert all(json.loads(path.read_text()) == result for path in outputs)
     assert capsys.readouterr().out.count('Full JSON result:') == 2
+
+
+def test_cli_rag_flags_override_environment(tmp_path, monkeypatch):
+    request = tmp_path / 'request.json'
+    request.write_text(live_request().model_dump_json())
+    monkeypatch.setenv('DIAGNOSIS_RAG_ENABLED', 'true')
+    calls = []
+    async def execute(*args, **kwargs):
+        calls.append(kwargs['allow_rag'])
+        return dict(health='unknown', evidence=[])
+    monkeypatch.setattr(cli, 'execute', execute)
+    for index, flags in enumerate([[], ['--no-rag'], ['--withrag']]):
+        assert cli.main(['--request', str(request), '--output', str(tmp_path / f'{index}.json'), *flags]) == 0
+    assert calls == [True, False, True]

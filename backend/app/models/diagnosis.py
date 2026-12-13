@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, Table, DateTime, ForeignKey, String, Text, CheckConstraint, text, func
+from sqlalchemy import Column, Table, DateTime, ForeignKey, String, Text, CheckConstraint, UniqueConstraint, text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
@@ -42,19 +42,15 @@ class Diagnosis(Base):
         nullable=False,
     )
 
-    cause: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
+    deployment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("deployments.id"), nullable=False)
+    result: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+    __table_args__ = (UniqueConstraint("job_id", name="uq_diagnoses_job"),)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-    )
-
-    evidence: Mapped[list["DiagnosisEvidence"]] = relationship(
-        back_populates="diagnosis",
     )
 
     fix_proposals: Mapped[list["FixProposal"]] = relationship(
@@ -65,46 +61,6 @@ class Diagnosis(Base):
         "KnowledgeDocument",
         secondary=diagnosis_documents,
         back_populates="diagnoses",
-    )
-
-class DiagnosisEvidence(Base):
-    __tablename__ = "diagnosis_evidence"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid.uuid4,
-    )
-
-    diagnosis_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("diagnoses.id"),
-        nullable=False,
-    )
-
-    tool: Mapped[str] = mapped_column(
-        String,
-        nullable=False,
-    )
-
-    command: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
-
-    output: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-    )
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-    diagnosis: Mapped["Diagnosis"] = relationship(
-        back_populates="evidence",
     )
 
 class FixProposal(Base):

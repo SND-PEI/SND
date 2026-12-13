@@ -1,3 +1,4 @@
+from app.api import diagnosis_results
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -24,6 +25,7 @@ app.include_router(deployments.router)
 app.include_router(jobs.router)
 app.include_router(saved_networks.router)
 app.include_router(diagnoses.router)
+app.include_router(diagnosis_results.router)
 app.include_router(admin.router)
 app.include_router(users.router)
 

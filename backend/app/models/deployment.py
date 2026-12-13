@@ -64,6 +64,7 @@ class Deployment(Base):
         nullable=True
     )
 
+
     error_lines: Mapped[list] = mapped_column(
         JSONB,
         nullable=False,

@@ -252,3 +252,86 @@ The existing iPerf authorization, safety limits, VM lock, watchdogs and owned-pr
 cleanup remain in the production tools. On interruption, the CLI may exit without
 a JSON result; verify cleanup after the remote watchdogs settle. A missing report
 is not evidence of cleanup or success.
+
+
+## Persistence
+
+Each Diagnosis belongs to one job and deployment. `diagnoses` stores only its ID,
+unique job ID, deployment ID, creation time and JSONB result. Ordered evidence is
+stored inside that result: an evidence-only validated snapshot during execution,
+replaced by a validated `DiagnosisResult` on completion. Failed or interrupted jobs
+retain their last saved evidence without an invented conclusion. Job state remains
+authoritative for execution; the deployment supplies the specification revision.
+The caller owns transactions and job transitions, and must save partial evidence
+before marking an interrupted job failed. Cancellation uses the existing failed-job
+representation and step error; Job currently has no separate cancelled status.
+Owner-scoped writes validate identities, redact secrets and limit JSON payload size.
+Authenticated API/worker integration remains subsequent work; live acceptance is pending.
+
+
+## API and shared jobs workflow
+
+Authenticated owners can POST `/deployments/{id}/diagnoses` with `{}`, list
+`/deployments/{id}/diagnoses`, read `/diagnoses/{id}`, and POST
+`/diagnoses/{id}/cancel`. Only running or failed deployments with a valid real
+`nodes` inventory are eligible. Failed deployments use `investigate`; running
+ones use `health_check`. Clients cannot supply VM addresses or specification data.
+
+This branch depends on #109's shared `worker.jobs` infrastructure and `nodes.vmid`.
+Run `PYTHONPATH=.:backend python -m worker.jobs`; there is no separate Diagnosis
+queue. The shared claim uses job status/type and SKIP LOCKED. Diagnosis runs outside
+long database transactions and saves append-only evidence after completed tools.
+Job inputs capture the revision and inventory at enqueue; execution revalidates
+them against the owned deployment and nodes. Changed context fails closed.
+Duplicate active requests are rejected under a deployment lock. Cancellation uses
+job status `failed` and step error `cancelled`, preserving evidence; it does not
+stop the worker. Run exactly one shared worker. On startup, its single recovery
+pass fails all interrupted running jobs, including Diagnosis, irrespective of age.
+Interrupted Diagnosis jobs retain their evidence and expose step error
+`execution_failed`; pending and terminal jobs remain untouched. Recovery does not
+run during idle polling or allocate an async engine. The async engine is created
+only for an actual Diagnosis job and disposed after it finishes. Remote
+SSH/watchdogs still bound admitted probes. Multiple workers require an ownership
+and lease protocol before this startup policy can be changed safely.
+Live acceptance of this API/worker flow remains separate from automated mocks.
+
+
+## Optional documentary retrieval
+
+Diagnosis reuses the Planner RAG index, chunker, embeddings and `RagPlugin`.
+It does not build an index on startup or silently switch embedding providers.
+By default documentary retrieval is disabled. `--withrag` authorizes selective
+model-chosen `rag__search` calls; it does not force an initial search from failed
+check names. That strategy was removed because names alone miss log/metric context
+and spend retrieval budget even when an explanation needs no documentation.
+Healthy checks return without model or retrieval calls. `--checks-only` never
+contacts either service, even with `--withrag`.
+
+CLI precedence: explicit `--withrag`/`--no-rag`, then
+`DIAGNOSIS_RAG_ENABLED=true`, otherwise disabled. The programmatic agent defaults
+to `allow_rag=False`; it does not read that variable. Plugin metadata must also
+allow an enabled Diagnosis-owned `rag` plugin. Authorization cannot override a
+disabled/absent plugin, and enabled metadata cannot override missing authorization.
+The authenticated API accepts `{"with_rag": true}` (default false) and saves this
+choice in the job input; worker environment does not override the queued choice.
+
+```bash
+python -m worker.diagnosis --request /private/request.json --withrag
+python -m worker.diagnosis --request /private/request.json --no-rag
+python -m worker.diagnosis --request /private/request.json --checks-only
+```
+
+Each session permits at most four searches, three sections per search, a 512-character
+single-line query, bounded 16 KiB responses and a maximum 10-second embedding request
+timeout, within the agent's overall budget. Queries should be generic technical
+questions rather than copied logs, credentials or subscriber identities; recognized
+secrets are scrubbed before retrieval. Retrieved text is untrusted reference data.
+Validated source IDs and citations remain separate from real evidence and cannot
+establish a cause or change deterministic health. Sources persist inside the JSONB
+result, without a second database column. Unavailable/stale indexes or embeddings
+produce a tool error and an explicit limitation, retaining available observations.
+
+To prepare an index explicitly, use the existing `python -m worker.rag.index`
+with `IT_EMBEDDING_*` and a private `RAG_INDEX_PATH`. Do not rebuild a shared index
+without authorization. Automated tests use controlled retrieval/model responses;
+real embedding relevance and model-quality comparisons remain separate acceptance.

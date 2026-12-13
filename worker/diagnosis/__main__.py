@@ -32,7 +32,7 @@ PLUGINS = TypeAdapter(Annotated[list[PluginMetadata], Field(max_length=16)])
 
 
 async def execute(request: DiagnosisRequest, *, checks_only=False, repository=None,
-                  allow_active_probes=True, tests=()):
+                  allow_active_probes=True, tests=(), allow_rag=False):
     tests = TESTS.validate_python(list(tests), strict=True)
     if tests and not checks_only:
         raise ValueError('explicit tests require checks-only mode')
@@ -50,7 +50,7 @@ async def execute(request: DiagnosisRequest, *, checks_only=False, repository=No
     if model:
         settings = SkynetSettings.model_validate({**settings.model_dump(), 'model': model})
     return (await DiagnosisAgent(SkynetClient(settings), repository=repository,
-                                allow_active_probes=allow_active_probes).run(request)).model_dump(mode='json')
+                                allow_active_probes=allow_active_probes, allow_rag=allow_rag).run(request)).model_dump(mode='json')
 
 
 def _read_config(path):
@@ -67,6 +67,11 @@ def main(argv=None):
     parser.add_argument('--no-active-probes', action='store_true', help='Disable optional iperf probes; existing checks remain available')
     parser.add_argument('--tests', type=Path, help='Explicit TCP/UDP iperf test JSON list; requires --checks-only')
     parser.add_argument('--output', type=Path, help='Private JSON result file; default: unique file in .diagnosis-lab')
+    rag_flags = parser.add_mutually_exclusive_group()
+    rag_flags.add_argument('--withrag', dest='allow_rag', action='store_true', default=None,
+                           help='Authorize selective documentary search; no forced retrieval')
+    rag_flags.add_argument('--no-rag', dest='allow_rag', action='store_false',
+                           help='Disable documentary search, overriding the environment')
     args = parser.parse_args(argv)
     output = args.output or Path('.diagnosis-lab') / f'diagnosis-{uuid4()}.json'
     if args.tests and not args.checks_only:
@@ -82,7 +87,9 @@ def main(argv=None):
                       if args.plugins else None)
         tests = TESTS.validate_json(_read_config(args.tests), strict=True) if args.tests else []
         result = asyncio.run(execute(request, checks_only=args.checks_only, repository=repository,
-                                    allow_active_probes=not args.no_active_probes, tests=tests))
+                                    allow_active_probes=not args.no_active_probes, tests=tests,
+                                    allow_rag=args.allow_rag if args.allow_rag is not None else
+                                    os.getenv('DIAGNOSIS_RAG_ENABLED', '').lower() == 'true'))
         save_report(output, result)
     except (OSError, ValueError, ValidationError, PlannerError, RegistryError, TimeoutError):
         print('Diagnosis could not start: check the request file, environment and access configuration.', file=sys.stderr)

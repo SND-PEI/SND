@@ -111,6 +111,12 @@ class DiagnosisEvidence(ContractModel):
     result: DiagnosticTestResult | None = None
 
 
+class KnowledgeReference(ContractModel):
+    id: Text
+    source: Text
+    content: Annotated[str, Field(max_length=8000)]
+
+
 class DiagnosisResult(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     deployment_id: UUID
@@ -122,16 +128,28 @@ class DiagnosisResult(ContractModel):
     summary: Text
     cause: Text | None = None
     evidence: list[DiagnosisEvidence] = Field(default_factory=list)
+    knowledge_sources: list[KnowledgeReference] = Field(default_factory=list, max_length=40)
+    knowledge_reference_ids: list[Text] = Field(default_factory=list, max_length=40)
     cause_evidence_ids: list[Text] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def consistent_result(self) -> Self:
+        source_ids = [item.id for item in self.knowledge_sources]
+        if len(set(source_ids)) != len(source_ids) or len(set(self.knowledge_reference_ids)) != len(self.knowledge_reference_ids) or not set(self.knowledge_reference_ids) <= set(source_ids):
+            raise ValueError('Invalid knowledge references')
         ids = [item.id for item in self.evidence]
         refs = self.cause_evidence_ids
         if len(set(ids)) != len(ids):
             raise ValueError("evidence IDs must be unique")
         if len(set(refs)) != len(refs) or not set(refs) <= set(ids):
             raise ValueError("cause evidence references must be unique and exist")
+        by_id = {item.id: item for item in self.evidence}
+        for ref in refs:
+            item = by_id[ref]
+            if (not item.output
+                    or (item.result is not None and item.result.status in ('unavailable', 'not_applicable'))
+                    or (isinstance(item.output, dict) and 'error' in item.output)):
+                raise ValueError("cause requires usable evidence")
         if self.outcome == "healthy" and self.health != "healthy":
             raise ValueError("healthy outcome requires healthy observed checks")
         if self.health == "healthy" and self.outcome == "diagnosed":

@@ -1,4 +1,4 @@
-"""Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop).
+"""Job worker: runs the jobs the API saves as pending, one at a time (planning, deployment, stop, diagnosis).
 
     PYTHONPATH=backend python -m worker.jobs
 
@@ -33,7 +33,7 @@ from worker.deployment.run import _vm_ids, run_deployment
 ROOT = Path(__file__).resolve().parents[1]
 POLL_SECONDS = 2
 HISTORY_LIMIT = 40  # same limit as the Planner's own conversation history
-JOB_TYPES = ("planning", "deployment", "stop")
+JOB_TYPES = ("planning", "deployment", "stop", "diagnosis")
 
 
 def now():
@@ -180,11 +180,32 @@ def fail(db: Session, job: Job, error: str) -> None:
     if job.type == "planning":  # the user sees an answer, not a request that never ends; details are in the log
         db.add(Message(conversation_id=job.conversation_id, sender="assistant",
                        text="I could not plan this request because of an internal error. Please try again."))
+    if job.type == "diagnosis":
+        step = db.scalar(select(JobStep).where(JobStep.job_id == job.id, JobStep.position == 0))
+        if step is None:
+            step = JobStep(job_id=job.id, position=0, name="diagnosis")
+            db.add(step)
+        step.status, step.error = JobStepStatus.FAILED, "execution_failed"
     deployment = db.scalar(select(Deployment).where(Deployment.job_id == job.id))
     if deployment is not None:
         deployment.status = "failed"
         deployment.error_lines = [error]
     db.commit()
+
+
+def run_diagnosis_job(db: Session, job: Job) -> None:
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.diagnosis_worker import run_next
+
+    async def execute():
+        engine = create_async_engine(db.bind.url)
+        try:
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            await run_next(factory, job.id)
+        finally:
+            await engine.dispose()
+    asyncio.run(execute())
+    db.expire_all()
 
 
 def recover(db: Session) -> None:
@@ -214,6 +235,8 @@ def main() -> None:
                     run_planning_job(db, job)
                 elif job.type == "stop":
                     run_stop_job(db, job)
+                elif job.type == "diagnosis":
+                    run_diagnosis_job(db, job)
                 else:
                     run_deployment_job(db, job)
             except Exception as error:

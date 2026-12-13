@@ -50,6 +50,8 @@ class Job(Base):
         nullable=False,
     )
 
+    input: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default='{}')
+
     intent: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True,
