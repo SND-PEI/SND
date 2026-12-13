@@ -35,7 +35,7 @@ function Modal({ title, onClose, size = 'md', children }) {
   )
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel }) {
+export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCancel, danger = false }) {
   return (
     <Modal title={title} onClose={onCancel} size="sm">
       <p className="modal-subtitle">{message}</p>
@@ -43,7 +43,7 @@ export function ConfirmDialog({ title, message, confirmLabel, onConfirm, onCance
         <button type="button" className="btn-secondary" onClick={onCancel} autoFocus>
           Cancel
         </button>
-        <button type="button" className="modal-submit modal-submit--danger" onClick={onConfirm}>
+        <button type="button" className={`modal-submit${danger ? ' modal-submit--danger' : ''}`} onClick={onConfirm}>
           {confirmLabel}
         </button>
       </div>

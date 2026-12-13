@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import ProposalView from '../ProposalView.jsx'
 import logo from '../../assets/logo.png'
 import './chat.css'
 import { useJobStatus } from '../../hooks/useJobStatus.js'
-import { getMessages } from '../../api/conversations.js'
+import { getConversation, getMessages } from '../../api/conversations.js'
 import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
-import { downloadConfigGeneration, getConfigGeneration } from '../../api/configurations.js'
+import { downloadConfigGeneration } from '../../api/configurations.js'
+import { retryJob } from '../../api/jobs.js'
 import { approveNetworkSpec } from '../../api/networkSpecs.js'
 import { createDeployment, listDeployments } from '../../api/deployments.js'
 import { ConfirmDialog } from '../Modal.jsx'
+import DeploymentView from '../deployment/DeploymentView.jsx'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 
@@ -103,48 +105,46 @@ function plannerJobStorageKey(userId, conversationId) {
   return `snd.planner-job:${userId}:${conversationId}`
 }
 
-function proposalStorageKey(userId, conversationId) {
-  if (!userId || !conversationId) return null
-
-  return `snd.proposals:${userId}:${conversationId}`
+// Proposals and deployments meet on spec id + version.
+function specKey(specId, version) {
+  return `${specId}:${version}`
 }
 
-function readProposalRecords(userId, conversationId) {
-  const key = proposalStorageKey(userId, conversationId)
-  if (!key) return {}
-
-  try {
-    const records = JSON.parse(sessionStorage.getItem(key) ?? '{}')
-
-    return records &&
-      typeof records === 'object' &&
-      !Array.isArray(records)
-      ? records
-      : {}
-  } catch {
-    return {}
-  }
-}
-
-function saveProposalRecord(userId, conversationId, messageId, record) {
-  const key = proposalStorageKey(userId, conversationId)
-  if (!key) return
-
-  const records = readProposalRecords(userId, conversationId)
-
-  sessionStorage.setItem(
-    key,
-    JSON.stringify({
-      ...records,
-      [messageId]: record,
-    })
+// Loads the specs of the assistant messages that have one and are not loaded yet.
+// Failed loads come back as null, so the message shows an error instead of loading forever.
+async function loadMissingSpecs(messages, loaded) {
+  return Promise.all(
+    messages
+      .filter(
+        (message) =>
+          message.sender === 'assistant' &&
+          message.spec_id &&
+          message.spec_version != null &&
+          !loaded[message.id]
+      )
+      .map(async (message) => {
+        try {
+          return [message.id, await getNetworkSpecVersion(message.spec_id, message.spec_version)]
+        } catch (error) {
+          console.error('Failed to load NetworkSpec: ', error)
+          return [message.id, null]
+        }
+      })
   )
 }
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, conversationsLoading, sendToBackend, addBackendMessages, user } =
-    useOutletContext()
+  const {
+    conversations,
+    conversationsLoading,
+    sendToBackend,
+    addBackendMessages,
+    networkSpecs,
+    addNetworkSpecs,
+    setConversationTitle,
+    user,
+  } = useOutletContext()
   const navigate = useNavigate()
   const userId = user?.id ?? user?.email
 
@@ -152,166 +152,111 @@ function ChatPage() {
   const pendingBackendId = useRef(null)
   const fetchedMessagesForJobRef = useRef(null)
   const downloadedConfigJobsRef = useRef(new Set())
+  const proposalOperationsRef = useRef({})
 
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [activeJob, setActiveJob] = useState(null)
-  const [networkSpecs, setNetworkSpecs] = useState({})
+  // Latest specs for the loaders below, without re-running them when a spec arrives.
+  const networkSpecsRef = useRef(networkSpecs)
   const [configRequest, setConfigRequest] = useState(null)
   const [deployRequest, setDeployRequest] = useState(null)
-  const [proposalOutcomes, setProposalOutcomes] = useState({})
+  // Latest deployment per spec version, from the API: the card shows it after a reload, in any browser.
+  const [deployments, setDeployments] = useState({})
+  // Configs generated in this visit: message id -> generation id, and the ZIP download state.
+  const [configsReady, setConfigsReady] = useState({})
+  const [downloads, setDownloads] = useState({})
   const [deployConfirmation, setDeployConfirmation] = useState(null)
-  const [deploymentStatuses, setDeploymentStatuses] = useState({})
+  const [proposalBusy, setProposalBusy] = useState({})
+  const [planningResultLoad, setPlanningResultLoad] = useState({
+    key: null,
+    loading: false,
+    error: null,
+  })
+
+  const [planningResultRetry, setPlanningResultRetry] = useState(0)
 
   useEffect(() => {
-    if (!id || !userId) return
+    networkSpecsRef.current = networkSpecs
+  }, [networkSpecs])
+
+  // again: a new deployment of a proposal whose last deployment failed.
+  function beginProposalOperation(message, kind, again = false) {
+    const messageId = message.id
+    const operations = proposalOperationsRef.current
+    const deployed = Boolean(deployments[specKey(message.specId, message.specVersion)])
+
+    if (operations[messageId] || configsReady[messageId] || (deployed && !again)) {
+      return null
+    }
+
+    if (
+      kind === 'configs' &&
+      Object.values(operations).some((op) => op.kind === 'configs')
+    ) {
+      return null
+    }
+
+    const operation = {
+      kind,
+      conversationId: id,
+      userId,
+      jobId: null,
+    }
+
+    proposalOperationsRef.current = {
+      ...operations,
+      [messageId]: operation,
+    }
+
+    setProposalBusy((current) => ({
+      ...current,
+      [messageId]: kind,
+    }))
+
+    return operation
+  }
+
+  function isCurrentProposalOperation(messageId, operation) {
+    return proposalOperationsRef.current[messageId] === operation
+  }
+
+  const finishProposalOperation = useCallback((messageId, operation) => {
+    if (proposalOperationsRef.current[messageId] !== operation) return
+
+    const updated = { ...proposalOperationsRef.current }
+    delete updated[messageId]
+    proposalOperationsRef.current = updated
+
+    setProposalBusy((current) => {
+      const next = { ...current }
+      delete next[messageId]
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!id) return
 
     let active = true
 
-    Promise.resolve().then(() => {
-      if (!active) return
-
-      const records = readProposalRecords(userId, id)
-
-      const cancelledOutcomes = Object.fromEntries(
-        Object.entries(records)
-          .filter(([, record]) => record?.outcome === 'cancelled')
-          .map(([messageId]) => [messageId, 'cancelled'])
-      )
-
-      setProposalOutcomes(cancelledOutcomes)
-    })
+    listDeployments()
+      .then((result) => {
+        if (!active) return
+        // The list is newest first: keep the first deployment of each spec version.
+        const latest = {}
+        for (const deployment of result) {
+          const key = specKey(deployment.spec_id, deployment.version)
+          latest[key] ??= deployment.id
+        }
+        setDeployments(latest)
+      })
+      .catch((error) => console.error('Failed to load deployments: ', error))
 
     return () => {
       active = false
     }
-  }, [id, userId])
-
-  useEffect(() => {
-    if (!id || !userId) return
-
-    let cancelled = false
-
-    async function restoreConfigurations() {
-      const records = readProposalRecords(userId, id)
-
-      const savedConfigurations = Object.entries(records).filter(
-        ([, record]) =>
-          record?.outcome === 'configs_ready' &&
-        typeof record.generationId === 'string'
-      )
-
-      for (const [messageId, record] of savedConfigurations) {
-        try {
-          const generation = await getConfigGeneration(record.generationId)
-
-          if (cancelled) return
-
-          if (
-            generation.id !== record.generationId ||
-            !generation.configurations?.length
-          ) {
-            continue
-          }
-
-          setProposalOutcomes((current) => ({
-            ...current,
-            [messageId]: 'configs_ready',
-          }))
-
-          setConfigRequest({
-            messageId,
-            generationId: record.generationId,
-            jobId: null,
-            loading: false,
-            error: null,
-            downloadState: 'started',
-            downloadError: null,
-          })
-        } catch (error) {
-          if (!cancelled) {
-            console.error('Failed to restore configuration:', error)
-          }
-        }
-      }
-    }
-
-    restoreConfigurations()
-
-    return () => {
-      cancelled = true
-    }
-  }, [id, userId])
-
-  useEffect(() => {
-    if (!id || !userId) return
-
-    const records = readProposalRecords(userId, id)
-
-    const savedDeployments = Object.entries(records).filter(
-      ([, record]) =>
-        record?.outcome === 'deployment_requested' &&
-        typeof record.deploymentId === 'string'
-    )
-
-    if (savedDeployments.length === 0) return
-
-    let cancelled = false
-
-    async function restoreDeployments() {
-      try {
-        const deployments = await listDeployments()
-
-        if (cancelled) return
-
-        const deploymentsById = new Map(
-          deployments.map((deployment) => [
-            deployment.id,
-            deployment,
-          ])
-        )
-
-        const verifiedDeployments = savedDeployments
-          .map(([messageId, record]) => ({
-            messageId,
-            deployment: deploymentsById.get(record.deploymentId),
-          }))
-          .filter(({ deployment }) => Boolean(deployment))
-
-        if (verifiedDeployments.length === 0) return
-
-        setProposalOutcomes((current) => ({
-          ...current,
-          ...Object.fromEntries(
-            verifiedDeployments.map(({ messageId }) => [
-              messageId,
-              'deployment_requested',
-            ])
-          )
-        }))
-
-        setDeploymentStatuses((current) => ({
-          ...current,
-          ...Object.fromEntries(
-            verifiedDeployments.map(({ messageId, deployment }) => [
-              messageId,
-              deployment.status,
-            ])
-          )
-        }))
-      } catch (error) {
-        if (!cancelled) {
-          console.error('Failed to restore deployments:', error)
-        }
-      }
-    }
-
-    restoreDeployments()
-
-    return () => {
-      cancelled = true
-    }
-  }, [id, userId])
+  }, [id])
 
   useEffect(() => {
     const key = plannerJobStorageKey(userId, id)
@@ -346,12 +291,11 @@ function ChatPage() {
     status: jobStatus,
     loading: jobLoading,
     error: jobError,
-  } = useJobStatus(activeJobId)
+  } = useJobStatus(activeJobId, activeJob?.attempt ?? 0)
 
   const {
     job: configJob,
     status: configJobStatus,
-    loading: configJobLoading,
     error: configJobError,
   } = useJobStatus(configRequest?.jobId ?? null)
 
@@ -359,102 +303,99 @@ function ChatPage() {
     const jobId = configRequest?.jobId
     const messageId = configRequest?.messageId
 
-    if (!jobId || configJobStatus !== 'succeeded') return
+    if (!jobId || !messageId) return
 
-    if (downloadedConfigJobsRef.current.has(jobId)) return
+    const operation = proposalOperationsRef.current[messageId]
+
+    if (!operation || operation.kind !== 'configs' || operation.jobId !== jobId) return
+
+    if (configJobStatus === 'failed') {
+      finishProposalOperation(messageId, operation)
+      return
+    }
+
+    if (configJobStatus !== 'succeeded' || downloadedConfigJobsRef.current.has(jobId)) return
+
     downloadedConfigJobsRef.current.add(jobId)
+    finishProposalOperation(messageId, operation)
 
     const generationId = configJob?.generation_id
 
-    async function startDownload() {
-      if (!generationId) {
-        setConfigRequest((current) =>
-          current?.jobId === jobId
-            ? { ...current, downloadError: 'Generation ID not found' }
-            : current
-        )
-        return
-      }
-
+    if (!generationId) {
       setConfigRequest((current) =>
-        current?.jobId === jobId
-          ? { ...current, generationId}
-          : current
+        current?.jobId === jobId ? { ...current, error: 'Generation ID not found.' } : current
       )
-
-      setProposalOutcomes((current) => ({
-        ...current,
-        [messageId]: 'configs_ready',
-      }))
-
-      if (messageId && id && userId) {
-        saveProposalRecord(userId, id, messageId, {
-          outcome: 'configs_ready',
-          generationId,
-        })
-      }
-
-      setConfigRequest((current) =>
-        current?.jobId === jobId
-          ? { ...current, downloadState: 'downloading', downloadError: null }
-          : current
-      )
-
-      try {
-        await saveConfigurationZip(generationId)
-
-        setConfigRequest((current) =>
-          current?.jobId === jobId
-            ? { ...current, downloadState: 'started' }
-            : current
-        )
-      } catch (error) {
-        setConfigRequest((current) =>
-          current?.jobId === jobId
-            ? { ...current, downloadState: 'error', downloadError: `Download failed (HTTP ${error.status ?? 'unknown'})` }
-            : current
-        )
-      }
+      return
     }
 
-    startDownload()
-  }, [configRequest?.jobId, configRequest?.messageId, configJobStatus, configJob?.generation_id, id, userId])
+    setConfigsReady((current) => ({ ...current, [messageId]: generationId }))
+    setConfigRequest(null)
+    downloadZip(messageId, generationId)
+  }, [configRequest?.jobId, configRequest?.messageId, configJobStatus, configJob?.generation_id, finishProposalOperation])
 
   useEffect(() => {
-    if ( !activeJobId || !id || jobStatus !== 'succeeded') return
+    if (!activeJobId || !id || jobStatus !== 'succeeded') return
 
-    if (fetchedMessagesForJobRef.current === activeJobId) return
+    const key = `${id}:${activeJobId}`
 
-    fetchedMessagesForJobRef.current = activeJobId
+    if (fetchedMessagesForJobRef.current === key) return
+
+    let active = true
 
     async function fetchMessages() {
       try {
         const result = await getMessages(id)
+        const specs = await loadMissingSpecs(result, networkSpecsRef.current)
 
+        if (!active) return
+
+        addNetworkSpecs(specs)
         addBackendMessages(id, result)
 
-        for (const message of result) {
-          if (
-            message.sender === 'assistant' && message.spec_id && message.spec_version != null
-          ) {
-            const networkSpec = await getNetworkSpecVersion(
-              message.spec_id,
-              message.spec_version,
-            )
+        // A first proposal renames the conversation; the sidebar shows it without a reload.
+        getConversation(id)
+          .then(({ title }) => active && setConversationTitle(id, title))
+          .catch((error) => console.error('Failed to refresh the conversation title: ', error))
 
-            setNetworkSpecs((current) => ({
-              ...current,
-              [message.id]: networkSpec
-            }))
-          }
-        }
+        // Only mark as completed after all requests succeed.
+        fetchedMessagesForJobRef.current = key
+
+        setPlanningResultLoad({
+          key,
+          loading: false,
+          error: null,
+        })
       } catch (error) {
-        console.error('Failed to fetch messages:', error)
+        if (!active) return
+
+        setPlanningResultLoad({
+          key,
+          loading: false,
+          error: `Failed to load planning result (HTTP ${error.status ?? 'unknown'}).`,
+        })
       }
     }
 
+    setPlanningResultLoad({
+      key,
+      loading: true,
+      error: null,
+    })
+
     fetchMessages()
-  }, [activeJobId, jobStatus, id, addBackendMessages])
+
+    return () => {
+      active = false
+    }
+  }, [
+    activeJobId,
+    jobStatus,
+    id,
+    addBackendMessages,
+    addNetworkSpecs,
+    setConversationTitle,
+    planningResultRetry,
+  ])
 
   useEffect(() => {
     pendingBackendId.current = null
@@ -462,14 +403,10 @@ function ChatPage() {
 
   const conversation = conversations.find((c) => c.id === id)
   const messages = conversation?.messages ?? []
-  const lastUserMessage = messages.findLast(
-    (m) => m.role === 'user' && typeof m.text === 'string'
-  )
 
   const plannerBusy =
     sending ||
     (Boolean(activeJobId) &&
-      !jobError &&
       jobStatus !== 'succeeded' &&
       jobStatus !== 'failed')
 
@@ -486,35 +423,11 @@ function ChatPage() {
 
         addBackendMessages(id, result)
 
-        const specs = await Promise.all(
-          result
-            .filter(
-              (message) =>
-                message.sender === 'assistant' &&
-                message.spec_id &&
-                message.spec_version != null
-            )
-            .map(async (message) => {
-              try {
-                const spec = await getNetworkSpecVersion(
-                  message.spec_id,
-                  message.spec_version
-                )
-
-                return [message.id, spec]
-              } catch (error) {
-                console.error('Failed to load NetworkSpec: ', error)
-                return null
-              }
-            })
-        )
+        const specs = await loadMissingSpecs(result, networkSpecsRef.current)
 
         if (!active) return
 
-        setNetworkSpecs((current) => ({
-          ...current,
-          ...Object.fromEntries(specs.filter(Boolean)),
-        }))
+        addNetworkSpecs(specs)
       } catch (error) {
         if (active) {
           console.error('Failed to load conversation history: ', error)
@@ -527,7 +440,7 @@ function ChatPage() {
     return () => {
       active = false
     }
-  }, [id, conversation?.id, addBackendMessages])
+  }, [id, conversation?.id, addBackendMessages, addNetworkSpecs])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -541,7 +454,10 @@ function ChatPage() {
     return <Navigate to ="/chat" replace />
   }
 
-  async function handleDeploy(message) {
+  async function handleDeploy(message, again = false) {
+    const operation = beginProposalOperation(message, 'deploy', again)
+
+    if (!operation) return
 
     setDeployRequest({
       messageId: message.id,
@@ -554,7 +470,11 @@ function ChatPage() {
     try {
       await approveNetworkSpec(message.specId, message.specVersion)
 
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
       const result = await createDeployment(message.specId, message.specVersion)
+
+      if (!isCurrentProposalOperation(message.id, operation)) return
 
       setDeployRequest({
         messageId: message.id,
@@ -564,20 +484,14 @@ function ChatPage() {
         jobId: result.job_id,
       })
 
-      setProposalOutcomes((current) => ({
+      setDeployments((current) => ({
         ...current,
-        [message.id]: 'deployment_requested',
+        [specKey(message.specId, message.specVersion)]: result.deployment_id,
       }))
 
-      if (userId && id && result.deployment_id) {
-        saveProposalRecord(userId, id, message.id, {
-          outcome: 'deployment_requested',
-          deploymentId: result.deployment_id,
-          jobId: result.job_id,
-        })
-      }
-
     } catch (error) {
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
       setDeployRequest({
         messageId: message.id,
         loading: false,
@@ -585,48 +499,76 @@ function ChatPage() {
         deploymentId: null,
         jobId: null,
       })
+    } finally {
+      finishProposalOperation(message.id, operation)
     }
   }
 
   async function handleConfigsOnly(message) {
-    setConfigRequest({ messageId: message.id, loading: true, error: null, jobId: null })
+    const operation = beginProposalOperation(message, 'configs')
+
+    if (!operation) return
+
+    setConfigRequest({
+      messageId: message.id,
+      loading: true,
+      error: null,
+      jobId: null,
+    })
 
     try {
-      const result = await createConfigGeneration(message.specId, message.specVersion)
-      setConfigRequest({ messageId: message.id, loading: false, error: null, jobId: result.job_id })
-    } catch (error) {
-      setConfigRequest({ messageId: message.id, loading: false, error: `Failed to request configurations (HTTP ${error.status ?? 'unknown'}).`, jobId: null })
-    }
+      const result = await createConfigGeneration(
+        message.specId,
+        message.specVersion
+      )
 
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
+      operation.jobId = result.job_id
+
+      setConfigRequest({
+        messageId: message.id,
+        loading: false,
+        error: null,
+        jobId: result.job_id,
+      })
+    } catch (error) {
+      if (!isCurrentProposalOperation(message.id, operation)) return
+
+      setConfigRequest({
+        messageId: message.id,
+        loading: false,
+        error: `Failed to request configurations (HTTP ${error.status ?? 'unknown'}).`,
+        jobId: null,
+      })
+
+      finishProposalOperation(message.id, operation)
+    }
   }
 
-  async function handleDownloadAgain(message) {
-    if (
-      configRequest?.messageId !== message.id ||
-      !configRequest.generationId
-    ) return
-
-    const generationId = configRequest.generationId
-
-    setConfigRequest((current) => ({
-      ...current,
-      downloadState: 'downloading',
-      downloadError: null,
-    }))
+  async function downloadZip(messageId, generationId) {
+    setDownloads((current) => ({ ...current, [messageId]: { state: 'downloading', error: null } }))
 
     try {
       await saveConfigurationZip(generationId)
-
-      setConfigRequest((current) => ({
-        ...current,
-        downloadState: 'started',
-      }))
+      setDownloads((current) => ({ ...current, [messageId]: { state: 'started', error: null } }))
     } catch (error) {
-      setConfigRequest((current) => ({
+      setDownloads((current) => ({
         ...current,
-        downloadState: 'error',
-        downloadError: `Download failed (HTTP ${error.status ?? 'unknown'}).`,
+        [messageId]: { state: 'error', error: `Download failed (HTTP ${error.status ?? 'unknown'}).` },
       }))
+    }
+  }
+
+  // Retry puts the same planning job back in the queue: the message is not sent twice.
+  async function handleRetry() {
+    setSendError('')
+
+    try {
+      await retryJob(activeJobId)
+      setActiveJob((current) => ({ ...current, attempt: (current.attempt ?? 0) + 1 }))
+    } catch (error) {
+      setSendError(`Retry failed (HTTP ${error.status ?? 'unknown'}).`)
     }
   }
 
@@ -732,148 +674,79 @@ function ChatPage() {
                             level={2}
                           />
                           <hr />
-                          {proposalOutcomes[m.id] === 'cancelled' ? (
-                            <p className="decision" role="status">
-                              Proposal cancelled.
-                            </p>
-                          ) : proposalOutcomes[m.id] === 'deployment_requested' ? (
-                            <div className="proposal-result" role="status">
-                              <p className="deploy-success">
-                                <Icon name="check" size={16} />
-                                Deployment request accepted.
-                              </p>
-
-                              {deploymentStatuses[m.id] && (
-                                <p>
-                                  Current deployment status: {deploymentStatuses[m.id]}
-                                </p>
-                              )}
-                            </div>
-                          ) : proposalOutcomes[m.id] === 'configs_ready' ? (
+                          {deployments[specKey(m.specId, m.specVersion)] ? (
+                            <DeploymentView
+                              diagnostic
+                              deploymentId={deployments[specKey(m.specId, m.specVersion)]}
+                              onDeployAgain={() => setDeployConfirmation({ message: m, again: true })}
+                            />
+                          ) : configsReady[m.id] ? (
                             <div className="proposal-result">
                               <p className="deploy-success" role="status">
                                 <Icon name="check" size={16} />
                                 Configurations ready.
                               </p>
-
-                              {configRequest?.messageId === m.id && configRequest.generationId && (
-                                <>
-                                  <p>snd-{configRequest.generationId}.zip</p>
-
-                                  <button
-                                    type="button"
-                                    className="pill-btn pill-btn--soft"
-                                    onClick={() => handleDownloadAgain(m)}
-                                    disabled={configRequest.downloadState === 'downloading'}
-                                  >
-                                    {configRequest.downloadState === 'downloading'
-                                      ? 'Downloading...'
-                                      : 'Download ZIP'}
-                                  </button>
-
-                                  {configRequest.downloadError && (
-                                    <p role="alert">{configRequest.downloadError}</p>
-                                  )}
-                                </>
-                              )}
+                              <p>snd-{configsReady[m.id]}.zip</p>
+                              <button
+                                type="button"
+                                className="pill-btn pill-btn--soft"
+                                onClick={() => downloadZip(m.id, configsReady[m.id])}
+                                disabled={downloads[m.id]?.state === 'downloading'}
+                              >
+                                {downloads[m.id]?.state === 'downloading' ? 'Downloading...' : 'Download ZIP'}
+                              </button>
+                              {downloads[m.id]?.error && <p role="alert">{downloads[m.id].error}</p>}
                             </div>
                           ) : (
-                            <>
-                              <div className="proposal-actions">
-                                <button
-                                  type="button"
-                                  className="pill-btn pill-btn--deploy"
-                                  onClick={() => setDeployConfirmation(m)}
-                                  disabled={
-                                    deployRequest?.messageId === m.id &&
-                                    (deployRequest.loading || Boolean(deployRequest.jobId))
-                                  }
-                                >
-                                  {deployRequest?.messageId === m.id && deployRequest.loading
-                                    ? 'Requesting...'
-                                    : 'Deploy'}
-                                </button>
+                            <div className="proposal-actions">
+                              <button
+                                type="button"
+                                className="pill-btn pill-btn--deploy"
+                                onClick={() => setDeployConfirmation({ message: m, again: false })}
+                                disabled={Boolean(proposalBusy[m.id])}
+                              >
+                                {deployRequest?.messageId === m.id && deployRequest.loading
+                                  ? 'Requesting...'
+                                  : 'Deploy'}
+                              </button>
 
-                                <button
-                                  type="button"
-                                  className="pill-btn pill-btn--soft"
-                                  onClick={() => handleConfigsOnly(m)}
-                                  disabled={configRequest?.messageId === m.id && configRequest.loading}
-                                >
-                                  {configRequest?.messageId === m.id && configRequest.loading
-                                    ? 'Requesting...'
-                                    : 'Configs only'}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="pill-btn pill-btn--outline"
-                                  onClick={() => {
-                                    setProposalOutcomes((current) => ({
-                                      ...current,
-                                      [m.id]: 'cancelled',
-                                    }))
-
-                                    saveProposalRecord(userId, id, m.id, {
-                                      outcome: 'cancelled',
-                                    })
-                                  }}
-                                  disabled={
-                                    (deployRequest?.messageId === m.id &&
-                                      (deployRequest.loading || Boolean(deployRequest.jobId))) ||
-                                    (configRequest?.messageId === m.id &&
-                                      (configRequest.loading ||
-                                        (Boolean(configRequest.jobId) &&
-                                        configJobStatus !== 'failed' &&
-                                        !configJobError &&
-                                        configRequest.downloadState !== 'error')
-                                      )
-                                    )
-                                  }
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                            </>
+                              <button
+                                type="button"
+                                className="pill-btn pill-btn--soft"
+                                onClick={() => handleConfigsOnly(m)}
+                                disabled={Boolean(proposalBusy[m.id])}
+                              >
+                                {configRequest?.messageId === m.id && configRequest.loading
+                                  ? 'Requesting...'
+                                  : 'Configs only'}
+                              </button>
+                            </div>
                           )}
-                          {!proposalOutcomes[m.id] && deployRequest?.messageId === m.id && (
-                            <p role="status">
-                              {deployRequest.error
-                                ? deployRequest.error
-                                : deployRequest.loading
-                                  ? 'Approving configuration and requesting deployment...'
-                                  : deployRequest.jobId
-                                    ? 'Deployment requested successfully.'
-                                    : ''}
-                            </p>
+                          {deployRequest?.messageId === m.id && deployRequest.error && (
+                            <p role="alert">{deployRequest.error}</p>
                           )}
-                          {!proposalOutcomes[m.id] && configRequest?.messageId === m.id && (
+                          {deployRequest?.messageId === m.id && deployRequest.loading && (
+                            <p role="status">Approving configuration and requesting deployment...</p>
+                          )}
+                          {!configsReady[m.id] && configRequest?.messageId === m.id && (
                             <p role="status">
-                              {configRequest.error || configRequest.downloadError
-                                ? configRequest.error || configRequest.downloadError
+                              {configRequest.error
+                                ? configRequest.error
                                 : configRequest.loading
                                   ? 'Requesting configuration files...'
                                   : configJobError
                                     ? `Job error: ${configJobError.message}`
-                                    : configJobLoading
-                                      ? 'Checking generation status...'
-                                      : configJobStatus === 'pending'
-                                        ? 'Configuration generation queued...'
-                                        : configJobStatus === 'running'
-                                          ? 'Generating configuration files...'
-                                          : configJobStatus === 'failed'
-                                            ? 'Configuration generation failed.'
-                                            : configRequest.downloadState === 'downloading'
-                                              ? 'Downloading configuration files...'
-                                              : configRequest.downloadState === 'started'
-                                                ? 'Configuration ZIP download started.'
-                                                : configJobStatus === 'succeeded'
-                                                  ? 'Preparing configuration download...'
-                                                  : configRequest.jobId
-                                                    ? 'Configuration generation requested.'
-                                                    : ''}
+                                    : configJobStatus === 'failed'
+                                      ? 'Configuration generation failed.'
+                                      : 'Generating configuration files...'}
                             </p>
                           )}
+                        </article>
+                      ) : m.specId ? (
+                        <article className="proposal proposal--loading" role="status">
+                          {networkSpecs[m.id] === null
+                            ? 'Could not load this proposal.'
+                            : 'Loading proposal…'}
                         </article>
                       ) : (
                         <p>{m.text}</p>
@@ -903,16 +776,14 @@ function ChatPage() {
                       You can try again.
                     </p>
 
-                    {lastUserMessage && (
-                      <button
-                        type="button"
-                        className='pill-btn pill-btn--soft'
-                        onClick={() => handleSend(lastUserMessage.text)}
-                        disabled={plannerBusy}
-                      >
-                        Retry
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="pill-btn pill-btn--soft"
+                      onClick={handleRetry}
+                      disabled={plannerBusy}
+                    >
+                      Retry
+                    </button>
                   </div>
                 </AssistantMessage>
               )}
@@ -922,7 +793,7 @@ function ChatPage() {
           <div className="chat-dock">
             <Composer
               onSend={handleSend}
-              disabled={ plannerBusy}
+              disabled={ plannerBusy }
               placeholder={
                 messages.some(
                   (m) => m.role === 'assistant' && (m.specId || networkSpecs[m.id])
@@ -949,7 +820,29 @@ function ChatPage() {
                             : 'Unknown job status.'}
               </p>
             )}
+            {activeJobId &&
+              jobStatus === 'succeeded' &&
+              planningResultLoad.key === `${id}:${activeJobId}` &&
+              planningResultLoad.loading && (
+                <p role="status">Loading planning result...</p>
+              )}
 
+            {activeJobId &&
+              jobStatus === 'succeeded' &&
+              planningResultLoad.key === `${id}:${activeJobId}` &&
+              planningResultLoad.error && (
+                <div>
+                  <p role="alert">{planningResultLoad.error}</p>
+
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn--soft"
+                    onClick={() => setPlanningResultRetry((current) => current + 1)}
+                  >
+                    Retry loading proposal
+                  </button>
+                </div>
+              )}
             {deployConfirmation && (
               <ConfirmDialog
                 title="Confirm deployment"
@@ -957,9 +850,9 @@ function ChatPage() {
                 confirmLabel="Deploy network"
                 onCancel={() => setDeployConfirmation(null)}
                 onConfirm={() => {
-                  const message = deployConfirmation
+                  const { message, again } = deployConfirmation
                   setDeployConfirmation(null)
-                  handleDeploy(message)
+                  handleDeploy(message, again)
                 }}
               />
             )}

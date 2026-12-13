@@ -1,4 +1,10 @@
 // Presentation only: use recorded results without inferring causes or QoS thresholds.
+export function canDiagnoseDeployment(deployment) {
+  return ['running', 'failed'].includes(deployment.status) && deployment.nodes.some(node =>
+    node.state !== 'deleted' && Number.isInteger(node.vmid) && Boolean(node.address)
+  )
+}
+
 export function evidenceSummary(evidence = []) {
   const states = { pass: 'passed', fail: 'failed', unavailable: 'unavailable', partial: 'partial coverage', not_run: 'not run', not_applicable: 'not applicable' }
   return evidence.filter(item => ['get_checks', 'iperf'].includes(item.tool)).map(item => {

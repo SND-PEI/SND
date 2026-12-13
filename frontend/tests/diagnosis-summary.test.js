@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { evidenceSummary } from '../src/components/diagnosis/summary.js'
+import { canDiagnoseDeployment, evidenceSummary } from '../src/components/diagnosis/summary.js'
+
+test('Diagnostic is available only after deployment with a usable runtime VM', () => {
+  const node = { vmid: 130, address: '10.0.0.5', state: 'running' }
+  for (const status of ['running', 'failed']) {
+    assert.equal(canDiagnoseDeployment({ status, nodes: [node] }), true)
+  }
+  for (const status of ['pending', 'deploying', 'stopping', 'stopped']) {
+    assert.equal(canDiagnoseDeployment({ status, nodes: [node] }), false)
+  }
+  for (const nodes of [[], [{ ...node, state: 'deleted' }], [{ ...node, vmid: null }], [{ ...node, address: null }]]) {
+    assert.equal(canDiagnoseDeployment({ status: 'failed', nodes }), false)
+  }
+})
 
 test('summarizes checks and measured traffic without inventing success for missing probes', () => {
   const text = evidenceSummary([

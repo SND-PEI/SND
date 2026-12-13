@@ -2,18 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { createId } from './storage.js'
 import { createConversation, getConversations, sendMessage } from '../api/conversations.js'
 
-const TITLE_MAX_LENGTH = 40
-
-function makeTitle(text) {
-  const firstLine = text.split('\n')[0].trim()
-  return firstLine.length > TITLE_MAX_LENGTH
-    ? `${firstLine.slice(0, TITLE_MAX_LENGTH).trimEnd()}…`
-    : firstLine
-}
-
 export function useConversations() {
   const [conversations, setConversations] = useState([])
   const [conversationsLoading, setConversationsLoading] = useState(true)
+  // NetworkSpec per assistant message id, kept here so a conversation opens instantly when you come back to it.
+  // null = the spec failed to load (retried the next time the conversation opens).
+  const [networkSpecs, setNetworkSpecs] = useState({})
 
   useEffect(() => {
     let active = true
@@ -75,7 +69,7 @@ export function useConversations() {
       setConversations((cs) => [
         { id,
           source: 'backend',
-          title: conversation.title || makeTitle(text),
+          title: conversation.title,
           messages: [],
           updatedAt: Date.now(),
         },
@@ -129,6 +123,15 @@ export function useConversations() {
       )
   }, [])
 
+  const addNetworkSpecs = useCallback((entries) => {
+    setNetworkSpecs((current) => ({ ...current, ...Object.fromEntries(entries) }))
+  }, [])
+
+  // The worker names a conversation after its first proposal; the chat passes the new title here.
+  const setConversationTitle = useCallback((conversationId, title) => {
+    setConversations((cs) => cs.map((c) => (c.id === conversationId ? { ...c, title } : c)))
+  }, [])
+
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
   return {
@@ -136,5 +139,8 @@ export function useConversations() {
     conversationsLoading,
     sendToBackend,
     addBackendMessages,
+    networkSpecs,
+    addNetworkSpecs,
+    setConversationTitle,
   }
 }

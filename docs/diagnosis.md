@@ -295,6 +295,22 @@ SSH/watchdogs still bound admitted probes. Multiple workers require an ownership
 and lease protocol before this startup policy can be changed safely.
 Live acceptance of this API/worker flow remains separate from automated mocks.
 
+## Diagnosis in the chat
+
+After a deployment reaches `running` or `failed` and has a usable VM inventory,
+its card in the original conversation offers **Diagnostic**. Clicking it creates
+one Diagnosis job; completing a deployment never starts Diagnosis automatically.
+The queued/running indication and the final summary and probable cause appear
+inline in the same assistant message. There is no separate Diagnosis page, tab,
+deployment picker or JSON dashboard.
+
+The chat reads existing attempts from the owned deployment API, so reloading or
+reopening a conversation restores its latest result or resumes monitoring an
+active attempt without creating another job. Repeated clicks are disabled during
+submission/execution. A failed status request retries retrieval, not execution;
+an ambiguous submission is reconciled with the existing attempts. The chat sends
+`with_rag: false`; the API and CLI retain their explicit RAG authorization options.
+
 
 ## Optional documentary retrieval
 

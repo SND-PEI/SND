@@ -7,14 +7,16 @@
 !shared/
 !shared/**
 !worker/
-!worker/__init__.py
-!worker/config_generator/
-!worker/config_generator/**
+!worker/**
 !frontend/
 !frontend/**
 !infrastructure/
 !infrastructure/docker/
 !infrastructure/docker/nginx.conf
+!infrastructure/ansible/
+!infrastructure/ansible/**
+!infrastructure/proxmox/
+!infrastructure/proxmox/**
 
 # Excluir segredos e artefactos mesmo dentro dos caminhos permitidos.
 **/.env
@@ -36,3 +38,5 @@
 **/secrets
 **/*credentials*
 backend/tests
+# Rebuilt by the worker when the knowledge files change.
+worker/rag/.rag_index.json

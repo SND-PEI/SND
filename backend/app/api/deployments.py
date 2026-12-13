@@ -3,6 +3,7 @@ from sqlalchemy import select
 from app.api.dependencies import DB, CurrentUser, owned
 from app.models.deployment import Deployment, DeploymentCheck, Node
 from app.models.job import Job
+from app.models.network_spec import NetworkSpecVersion
 from app.repositories.network_specs import get_version, validated_spec
 from app.schemas.deployments import (
     CreateDeploymentRequest,
@@ -17,7 +18,11 @@ router = APIRouter(prefix='/deployments', tags=['Deployments'], responses={501: 
 
 async def deployment_response(db, row):
     nodes = await db.scalars(select(Node).where(Node.deployment_id == row.id).order_by(Node.name))
-    return {"id": str(row.id), "spec_id": str(row.spec_id), "version": row.version, "user_id": str(row.user_id),
+    # The network's name from the spec, so the UI can show "office-5g v2" instead of the spec id.
+    spec_name = await db.scalar(select(NetworkSpecVersion.spec_data["name"].astext).where(
+        NetworkSpecVersion.spec_id == row.spec_id, NetworkSpecVersion.version == row.version))
+    return {"id": str(row.id), "spec_id": str(row.spec_id), "spec_name": spec_name, "version": row.version,
+            "user_id": str(row.user_id),
             "job_id": str(row.job_id) if row.job_id else None, "status": row.status,
             "startedAt": row.started_at, "stoppedAt": row.stopped_at, "error_lines": row.error_lines or [],
             "nodes": [{"name": n.name, "type": n.type, "address": n.address, "vmid": n.vmid,
