@@ -70,7 +70,8 @@ export default function ChatDiagnosis({ deploymentId, available }) {
   const { row, loading, error } = state
   if (!available && !row) return null
   const summary = row?.result?.summary
-  const observations = row && !summary ? evidenceSummary(row.evidence) : ''
+  // Raw check counts only as a fallback when a finished diagnosis has no summary; never while it is running.
+  const observations = row && !summary && !active(row) ? evidenceSummary(row.evidence) : ''
 
   return (
     <section className="chat-diagnosis" aria-label="Deployment diagnostic">
