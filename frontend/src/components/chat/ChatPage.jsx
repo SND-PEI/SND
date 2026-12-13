@@ -142,6 +142,29 @@ function saveProposalRecord(userId, conversationId, messageId, record) {
   )
 }
 
+// Loads the specs of the assistant messages that have one and are not loaded yet.
+// Failed loads come back as null, so the message shows an error instead of loading forever.
+async function loadMissingSpecs(messages, loaded) {
+  return Promise.all(
+    messages
+      .filter(
+        (message) =>
+          message.sender === 'assistant' &&
+          message.spec_id &&
+          message.spec_version != null &&
+          !loaded[message.id]
+      )
+      .map(async (message) => {
+        try {
+          return [message.id, await getNetworkSpecVersion(message.spec_id, message.spec_version)]
+        } catch (error) {
+          console.error('Failed to load NetworkSpec: ', error)
+          return [message.id, null]
+        }
+      })
+  )
+}
+
 function DeploymentChecks({ deploymentId }) {
   const [result, setResult] = useState({
     deploymentId: null,
@@ -333,8 +356,15 @@ function DeploymentJobStatus({ jobId }) {
 
 function ChatPage() {
   const { id } = useParams()
-  const { conversations, conversationsLoading, sendToBackend, addBackendMessages, user } =
-    useOutletContext()
+  const {
+    conversations,
+    conversationsLoading,
+    sendToBackend,
+    addBackendMessages,
+    networkSpecs,
+    addNetworkSpecs,
+    user,
+  } = useOutletContext()
   const navigate = useNavigate()
   const userId = user?.id ?? user?.email
 
@@ -347,7 +377,8 @@ function ChatPage() {
   const [sending, setSending] = useState(false)
   const [sendError, setSendError] = useState('')
   const [activeJob, setActiveJob] = useState(null)
-  const [networkSpecs, setNetworkSpecs] = useState({})
+  // Latest specs for the loaders below, without re-running them when a spec arrives.
+  const networkSpecsRef = useRef(networkSpecs)
   const [configRequest, setConfigRequest] = useState(null)
   const [deployRequest, setDeployRequest] = useState(null)
   const [proposalOutcomes, setProposalOutcomes] = useState({})
@@ -361,6 +392,10 @@ function ChatPage() {
   })
 
   const [planningResultRetry, setPlanningResultRetry] = useState(0)
+
+  useEffect(() => {
+    networkSpecsRef.current = networkSpecs
+  }, [networkSpecs])
 
   function beginProposalOperation(messageId, kind) {
     const operations = proposalOperationsRef.current
@@ -750,31 +785,11 @@ function ChatPage() {
     async function fetchMessages() {
       try {
         const result = await getMessages(id)
-
-        const specs = await Promise.all(
-          result
-            .filter(
-              (message) =>
-                message.sender === 'assistant' &&
-                message.spec_id &&
-                message.spec_version != null
-            )
-            .map(async (message) => [
-              message.id,
-              await getNetworkSpecVersion(
-                message.spec_id,
-                message.spec_version
-              ),
-            ])
-        )
+        const specs = await loadMissingSpecs(result, networkSpecsRef.current)
 
         if (!active) return
 
-        setNetworkSpecs((current) => ({
-          ...current,
-          ...Object.fromEntries(specs),
-        }))
-
+        addNetworkSpecs(specs)
         addBackendMessages(id, result)
 
         // Only mark as completed after all requests succeed.
@@ -812,6 +827,7 @@ function ChatPage() {
     jobStatus,
     id,
     addBackendMessages,
+    addNetworkSpecs,
     planningResultRetry,
   ])
 
@@ -844,35 +860,11 @@ function ChatPage() {
 
         addBackendMessages(id, result)
 
-        const specs = await Promise.all(
-          result
-            .filter(
-              (message) =>
-                message.sender === 'assistant' &&
-                message.spec_id &&
-                message.spec_version != null
-            )
-            .map(async (message) => {
-              try {
-                const spec = await getNetworkSpecVersion(
-                  message.spec_id,
-                  message.spec_version
-                )
-
-                return [message.id, spec]
-              } catch (error) {
-                console.error('Failed to load NetworkSpec: ', error)
-                return null
-              }
-            })
-        )
+        const specs = await loadMissingSpecs(result, networkSpecsRef.current)
 
         if (!active) return
 
-        setNetworkSpecs((current) => ({
-          ...current,
-          ...Object.fromEntries(specs.filter(Boolean)),
-        }))
+        addNetworkSpecs(specs)
       } catch (error) {
         if (active) {
           console.error('Failed to load conversation history: ', error)
@@ -885,7 +877,7 @@ function ChatPage() {
     return () => {
       active = false
     }
-  }, [id, conversation?.id, addBackendMessages])
+  }, [id, conversation?.id, addBackendMessages, addNetworkSpecs])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -1303,6 +1295,12 @@ function ChatPage() {
                                                     : ''}
                             </p>
                           )}
+                        </article>
+                      ) : m.specId ? (
+                        <article className="proposal proposal--loading" role="status">
+                          {networkSpecs[m.id] === null
+                            ? 'Could not load this proposal.'
+                            : 'Loading proposal…'}
                         </article>
                       ) : (
                         <p>{m.text}</p>

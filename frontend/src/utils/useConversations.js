@@ -14,6 +14,9 @@ function makeTitle(text) {
 export function useConversations() {
   const [conversations, setConversations] = useState([])
   const [conversationsLoading, setConversationsLoading] = useState(true)
+  // NetworkSpec per assistant message id, kept here so a conversation opens instantly when you come back to it.
+  // null = the spec failed to load (retried the next time the conversation opens).
+  const [networkSpecs, setNetworkSpecs] = useState({})
 
   useEffect(() => {
     let active = true
@@ -129,6 +132,10 @@ export function useConversations() {
       )
   }, [])
 
+  const addNetworkSpecs = useCallback((entries) => {
+    setNetworkSpecs((current) => ({ ...current, ...Object.fromEntries(entries) }))
+  }, [])
+
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
   return {
@@ -136,5 +143,7 @@ export function useConversations() {
     conversationsLoading,
     sendToBackend,
     addBackendMessages,
+    networkSpecs,
+    addNetworkSpecs,
   }
 }

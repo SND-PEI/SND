@@ -153,6 +153,12 @@
   padding-top: 14px;
 }
 
+/* Placeholder about the height of a proposal card, so the page doesn't jump when the spec arrives. */
+.proposal--loading {
+  min-height: 520px;
+  color: var(--text-muted);
+}
+
 .proposal hr {
   margin: 20px 0;
   border: none;
