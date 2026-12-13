@@ -1,17 +1,10 @@
-import { useState } from 'react'
-import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
-import NetworkModal from '../NetworkModal.jsx'
-import ProposalView from '../ProposalView.jsx'
-import { mockProposal } from '../../data/mock.js'
+import { listDeployments, getDeployment, getDeploymentChecks, stopDeployment } from '../../api/deployments.js'
+import { getJobSteps } from '../../api/jobs.js'
 import './implementations.css'
-
-const statusLabels = {
-  deployed: 'Deployed (Simulated)',
-  deploying: 'Deploying…',
-  saved: 'Saved',
-}
 
 function formatDate(timestamp) {
   return new Date(timestamp).toLocaleDateString('en-US', {
@@ -22,13 +15,267 @@ function formatDate(timestamp) {
 }
 
 function ImplementationsPage() {
-  const { networks } = useOutletContext()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState(null)
-  const count = networks.networks.length
+  const [deployments, setDeployments] = useState([])
+  const [deploymentsLoading, setDeploymentsLoading] = useState(true)
+  const [deploymentsError, setDeploymentsError] = useState('')
+  const [stoppingId, setStoppingId] = useState(null)
+  const [stopError, setStopError] = useState('')
+
+  const count = deployments.length
+
+  const detailsDeploymentId =
+    dialog?.type === 'deployment-details'
+      ? dialog.deployment.id
+      : null
+
+  const detailsJobId =
+    dialog?.type === 'deployment-details'
+      ? dialog.deployment.job_id
+      : null
+
+  useEffect(() => {
+    let active = true
+    let timerId
+
+    async function loadDeployments() {
+      try {
+        const result = await listDeployments()
+
+        if (!active) return
+
+        setDeployments(result)
+        setDeploymentsError('')
+
+        setDialog((current) => {
+          if (current?.type !== 'deployment-details') {
+            return current
+          }
+
+          const updatedDeployment = result.find(
+            (deployment) => deployment.id === current.deployment.id
+          )
+
+          if (!updatedDeployment) return current
+
+          return {
+            ...current,
+            deployment: updatedDeployment,
+          }
+        })
+
+      } catch (error) {
+        if (!active) return
+
+        setDeploymentsError(
+          `Failed to load deployments (HTTP ${error.status ?? 'unknown'}).`
+        )
+      } finally {
+        if (active) {
+          setDeploymentsLoading(false)
+          timerId = setTimeout(loadDeployments, 5000)
+        }
+      }
+    }
+
+    loadDeployments()
+
+    return () => {
+      active = false
+      clearTimeout(timerId)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!detailsDeploymentId) return
+
+    let active = true
+    let timerId
+
+    async function refreshChecksAndSteps() {
+      const [checksResult, stepsResult] = await Promise.allSettled([
+        getDeploymentChecks(detailsDeploymentId),
+        detailsJobId ? getJobSteps(detailsJobId) : Promise.resolve([]),
+      ])
+
+      if (!active) return
+
+      setDialog((current) => {
+        if (
+          current?.type !== 'deployment-details' ||
+          current.deployment.id !== detailsDeploymentId ||
+          current.deployment.job_id !== detailsJobId
+        ) {
+          return current
+        }
+
+        return {
+          ...current,
+          checks:
+            checksResult.status === 'fulfilled'
+              ? checksResult.value
+              : current.checks,
+          checksLoading: false,
+          checksError:
+            checksResult.status === 'fulfilled'
+              ? null
+              : 'Failed to refresh network checks.',
+          steps:
+            stepsResult.status === 'fulfilled'
+              ? stepsResult.value
+              : current.steps,
+          stepsLoading: false,
+          stepsError:
+            stepsResult.status === 'fulfilled'
+              ? null
+              : 'Failed to refresh deployment steps.',
+        }
+      })
+
+      timerId = setTimeout(refreshChecksAndSteps, 5000)
+    }
+
+    timerId = setTimeout(refreshChecksAndSteps, 5000)
+
+    return () => {
+      active = false
+      clearTimeout(timerId)
+    }
+  }, [detailsDeploymentId, detailsJobId])
 
   function createNetwork() {
     navigate('/chat')
+  }
+
+  async function openDeploymentDetails(deployment) {
+    setDialog({
+      type: 'deployment-details',
+      deployment,
+      loading: true,
+      error: null,
+      checks: [],
+      checksLoading: true,
+      checksError: null,
+      steps: [],
+      stepsLoading: true,
+      stepsError: null
+    })
+
+    try {
+      const updatedDeployment = await getDeployment(deployment.id)
+
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+            ...current,
+            deployment: updatedDeployment,
+            loading: false,
+          }
+          : current
+      )
+    } catch (error) {
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+            ...current,
+            loading: false,
+            error: `Failed to refresh deployment (HTTP ${error.status ?? 'unknown'}).`
+          }
+          : current
+      )
+    }
+
+    try {
+      const checks = await getDeploymentChecks(deployment.id)
+
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+              ...current,
+              checks,
+              checksLoading: false,
+            }
+          : current
+      )
+    } catch (error) {
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+              ...current,
+              checksLoading: false,
+              checksError: `Failed to load checks (HTTP ${error.status ?? 'unknown'}).`,
+            }
+          : current
+      )
+    }
+    if (!deployment.job_id) {
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? { ...current, stepsLoading: false }
+          : current
+      )
+      return
+    }
+
+    try {
+      const steps = await getJobSteps(deployment.job_id)
+
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+              ...current,
+              steps,
+              stepsLoading: false,
+            }
+          : current
+      )
+    } catch (error) {
+      setDialog((current) =>
+        current?.type === 'deployment-details' &&
+        current.deployment.id === deployment.id
+          ? {
+              ...current,
+              stepsLoading: false,
+              stepsError: `Failed to load job steps (HTTP ${error.status ?? 'unknown'}).`,
+            }
+          : current
+      )
+    }
+  }
+
+  async function handleStopDeployment(deployment) {
+    setStoppingId(deployment.id)
+    setStopError('')
+    setDialog(null)
+
+    try {
+      const result = await stopDeployment(deployment.id)
+
+      setDeployments((current) =>
+        current.map((item) =>
+          item.id === deployment.id
+            ? {
+                ...item,
+                status: 'stopping',
+                job_id: result.job_id,
+              }
+            : item
+        )
+      )
+    } catch (error) {
+      setStopError(
+        `Failed to request stop (HTTP ${error.status ?? 'unknown'}).`
+      )
+    } finally {
+      setStoppingId(null)
+    }
   }
 
   return (
@@ -47,80 +294,96 @@ function ImplementationsPage() {
 
       <div className="impl-toolbar">
         <h2>
-          Saved networks <span className="impl-count">{count}</span>
+          Your networks <span className="impl-count">{count}</span>
         </h2>
-        <span className="impl-storage">Stored in this demo session</span>
+        <span className="impl-storage">Stored in SND backend</span>
       </div>
+      {stopError && (
+        <p role="alert">{stopError}</p>
+      )}
 
-      {count === 0 ? (
+      {deploymentsLoading ? (
+        <p role="status">Loading deployments...</p>
+      ) : deploymentsError ? (
+        <p role="alert">{deploymentsError}</p>
+      ) : count === 0 ? (
         <section className="impl-empty">
           <span className="impl-icon impl-icon--lg">
             <Icon name="layers" size={26} />
           </span>
-          <h3>No saved networks yet.</h3>
+          <h3>No deployments yet.</h3>
           <p>
-            Start a conversation with the AI assistant to create your first 5G network
-            configuration.
+            Start a conversation with the AI assistant to create
+            and deploy your first 5G network.
           </p>
-          <button type="button" className="impl-create" onClick={createNetwork}>
+          <button
+            type="button"
+            className="impl-create"
+            onClick={createNetwork}
+          >
             <Icon name="plus" />
             New network request
           </button>
         </section>
       ) : (
         <ul className="impl-grid">
-          {networks.networks.map((n) => (
-            <li key={n.id} className="impl-card">
+          {deployments.map((deployment) => (
+            <li key={deployment.id} className="impl-card">
               <div className="impl-card-top">
                 <span className="impl-icon">
                   <Icon name="network" />
                 </span>
-                <span className={`impl-status impl-status--${n.status}`}>
-                  {n.status === 'deployed' && <Icon name="check" size={12} />}
-                  {statusLabels[n.status]}
+
+                <span className={`impl-status impl-status--${deployment.status}`}>
+                  {deployment.status}
                 </span>
-                <button
-                  type="button"
-                  className="impl-delete"
-                  onClick={() => setDialog({ type: 'delete', network: n })}
-                  aria-label={`Delete ${n.name}`}
-                >
-                  <Icon name="trash" size={16} />
-                </button>
               </div>
 
-              <h3>{n.name}</h3>
-              <p className="impl-description">{n.description || 'No description.'}</p>
+              <h3>Deployment {deployment.id.slice(0, 8)}</h3>
+
+              <p className="impl-description">
+                NetworkSpec: {deployment.spec_id}
+              </p>
 
               <dl className="impl-specs">
-                {n.specs.map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
+                <div>
+                  <dt>Version</dt>
+                  <dd>{deployment.version}</dd>
+                </div>
+                <div>
+                  <dt>Virtual machines</dt>
+                  <dd>{deployment.nodes.length}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>{deployment.status}</dd>
+                </div>
               </dl>
-
-              <div className="impl-actions">
-                <button
-                  type="button"
-                  className="impl-btn impl-btn--deploy"
-                  onClick={() => networks.deploy(n.id)}
-                  disabled={n.status === 'deploying'}
-                >
-                  {n.status === 'deploying' ? 'Deploying…' : 'Deploy'}
-                </button>
-                <button type="button" className="impl-btn" onClick={() => setDialog({ type: 'edit', network: n })}>
-                  Edit
-                </button>
-              </div>
-
+              {['running', 'failed'].includes(deployment.status) && (
+                <div className="impl-actions">
+                  <button
+                    type="button"
+                    className="impl-btn"
+                    onClick={() =>
+                      setDialog({ type: 'stop-confirm', deployment })
+                    }
+                    disabled={stoppingId === deployment.id}
+                  >
+                    {stoppingId === deployment.id ? 'Requesting stop...' : 'Stop'}
+                  </button>
+                </div>
+              )}
               <div className="impl-card-footer">
-                <span>Created {formatDate(n.createdAt)}</span>
+                <span>
+                  {deployment.startedAt
+                    ? `Started ${formatDate(deployment.startedAt)}`
+                    : 'Not started yet'}
+                </span>
+
                 <button
                   type="button"
                   className="impl-details"
-                  onClick={() => setDialog({ type: 'details', network: n })}
+                  onClick={() => openDeploymentDetails(deployment)}
                 >
                   View Details
                   <Icon name="chevronRight" size={14} />
@@ -133,59 +396,116 @@ function ImplementationsPage() {
 
       <p className="impl-footnote">
         <Icon name="lock" size={12} />
-        Saved plans are for reference only. No infrastructure has been deployed.
+        Deployment information is retrieved from the SND backend.
       </p>
-
-      {dialog?.type === 'edit' && (
-        <NetworkModal
-          title="Edit Network"
-          submitLabel="Save Changes"
-          initialValues={{ name: dialog.network.name, description: dialog.network.description }}
-          summary={dialog.network.summary}
-          onSubmit={({ name, description }) => {
-            networks.update(dialog.network.id, { name: name.trim(), description: description.trim() })
-            setDialog(null)
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-
-      {dialog?.type === 'delete' && (
+      {dialog?.type === 'stop-confirm' && (
         <ConfirmDialog
-          title="Delete network?"
-          message={`“${dialog.network.name}” will be removed from your library. This can't be undone.`}
-          confirmLabel="Delete"
-          onConfirm={() => {
-            networks.remove(dialog.network.id)
-            setDialog(null)
-          }}
+          title="Stop deployment?"
+          message="Stopping this deployment will delete its virtual machines and release its resources. A stopped network cannot be restarted; a new deployment will be required."
+          confirmLabel="Stop deployment"
           onCancel={() => setDialog(null)}
+          onConfirm={() => handleStopDeployment(dialog.deployment)}
         />
       )}
+      {dialog?.type === 'deployment-details' && (
+        <Modal
+          title={`Deployment ${dialog.deployment.id.slice(0, 8)}`}
+          onClose={() => setDialog(null)}
+          size="lg"
+        >
+          {dialog.loading && (
+            <p role="status">Loading latest deployment details...</p>
+          )}
 
-      {dialog?.type === 'details' && (
-        <NetworkDetails network={dialog.network} onClose={() => setDialog(null)} />
+          {dialog.error && (
+            <p role="alert">
+              {dialog.error} Displaying last known data.
+            </p>
+          )}
+          <p>
+            <strong>Status:</strong> {dialog.deployment.status}
+          </p>
+
+          <p>
+            <strong>NetworkSpec:</strong> {dialog.deployment.spec_id}
+          </p>
+
+          <p>
+            <strong>Version:</strong> {dialog.deployment.version}
+          </p>
+
+          <h3>Deployment progress</h3>
+          {dialog.stepsLoading ? (
+            <p role="status">Loading deployment steps...</p>
+          ) : dialog.stepsError ? (
+            <p role="alert">{dialog.stepsError}</p>
+          ) : dialog.steps.length === 0 ? (
+            <p>No deployment steps available yet.</p>
+          ) : (
+            <ol>
+              {dialog.steps.map((step, index) => (
+                <li key={`${step.name}-${index}`}>
+                  <strong>{step.name}</strong>
+
+                  <p>Status: {step.status}</p>
+
+                  {step.error && (
+                    <p role="alert">Error: {step.error}</p>
+                  )}
+
+                  {step.error_lines?.length > 0 && (
+                    <ul>
+                      {step.error_lines.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <h3>Virtual machines</h3>
+
+          {dialog.deployment.nodes.length === 0 ? (
+            <p>No virtual machines created yet.</p>
+          ) : (
+            <ul>
+              {dialog.deployment.nodes.map((node) => (
+                <li key={`${node.type}-${node.name}-${node.vmid ?? 'none'}`}>
+                  <strong>{node.name}</strong>
+                  <p>Type: {node.type}</p>
+                  <p>VM ID: {node.vmid ?? 'Not assigned'}</p>
+                  <p>IP address: {node.address ?? 'Not assigned'}</p>
+                  <p>State: {node.state}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3>Network checks</h3>
+
+          {dialog.checksLoading ? (
+            <p role="status">Loading network checks...</p>
+          ) : dialog.checksError ? (
+            <p role="alert">{dialog.checksError}</p>
+          ) : dialog.checks.length === 0 ? (
+            <p>No network checks available yet.</p>
+          ) : (
+            <ul>
+              {dialog.checks.map((check, index) => (
+                <li key={`${check.name}-${check.target ?? index}`}>
+                  <strong>{check.name}</strong>
+                  <p>Result: {check.passed ? 'Passed' : 'Failed'}</p>
+                  {check.target && <p>Target: {check.target}</p>}
+                  <p>{check.detail}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
       )}
     </div>
-  )
-}
-
-function NetworkDetails({ network, onClose }) {
-  return (
-    <Modal title={network.name} onClose={onClose} size="lg">
-      {network.description && <p className="modal-subtitle">{network.description}</p>}
-      <span className={`impl-status impl-status--${network.status}`}>
-        {network.status === 'deployed' && <Icon name="check" size={12} />}
-        {statusLabels[network.status]} · Saved {formatDate(network.createdAt)}
-      </span>
-      <ProposalView proposal={network.proposal ?? mockProposal} accent />
-      {network.conversationId && (
-        <Link to={`/chat/${network.conversationId}`} className="impl-details impl-details--modal">
-          Open the original conversation
-          <Icon name="chevronRight" size={14} />
-        </Link>
-      )}
-    </Modal>
   )
 }
 

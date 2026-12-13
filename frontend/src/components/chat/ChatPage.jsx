@@ -9,8 +9,9 @@ import { getMessages } from '../../api/conversations.js'
 import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
 import { downloadConfigGeneration, getConfigGeneration } from '../../api/configurations.js'
 import { approveNetworkSpec } from '../../api/networkSpecs.js'
-import { createDeployment, listDeployments } from '../../api/deployments.js'
+import { createDeployment, listDeployments, getDeploymentChecks } from '../../api/deployments.js'
 import { ConfirmDialog } from '../Modal.jsx'
+import { getJobSteps } from '../../api/jobs.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 
@@ -141,6 +142,195 @@ function saveProposalRecord(userId, conversationId, messageId, record) {
   )
 }
 
+function DeploymentChecks({ deploymentId }) {
+  const [result, setResult] = useState({
+    deploymentId: null,
+    items: [],
+    error: null,
+  })
+
+  useEffect(() => {
+    if (!deploymentId) return
+
+    let active = true
+    let timerId
+
+    async function refreshChecks() {
+      try {
+        const items = await getDeploymentChecks(deploymentId)
+
+        if (!active) return
+
+        setResult({
+          deploymentId,
+          items,
+          error: null,
+        })
+      } catch (error) {
+        if (!active) return
+
+        setResult((current) => ({
+          deploymentId,
+          items: current.deploymentId === deploymentId
+            ? current.items
+            : [],
+          error: `Failed to load network checks (HTTP ${error.status ?? 'unknown'}).`,
+        }))
+      } finally {
+        if (active) {
+          timerId = setTimeout(refreshChecks, 5000)
+        }
+      }
+    }
+
+    refreshChecks()
+
+    return () => {
+      active = false
+      clearTimeout(timerId)
+    }
+  }, [deploymentId])
+
+  return (
+    <div className="deployment-checks">
+      <strong>Network checks</strong>
+
+      {result.deploymentId !== deploymentId ? (
+        <p>Loading network checks...</p>
+      ) : result.error ? (
+        <p role="alert">{result.error}</p>
+      ) : result.items.length === 0 ? (
+        <p>No network checks available yet.</p>
+      ) : (
+        <ul>
+          {result.items.map((check, index) => (
+            <li key={`${check.name}-${check.target ?? index}`}>
+              <strong>{check.name}</strong>
+
+              <p>Result: {check.passed ? 'Passed' : 'Failed'}</p>
+
+              {check.target && (
+                <p>Target: {check.target}</p>
+              )}
+
+              <p>{check.detail}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function DeploymentSteps({ jobId }) {
+  const [result, setResult] = useState({
+    jobId: null,
+    items: [],
+    error: null,
+  })
+
+  useEffect(() => {
+    if (!jobId) return
+
+    let active = true
+    let timerId
+
+    async function refreshSteps() {
+      try {
+        const items = await getJobSteps(jobId)
+
+        if (!active) return
+
+        setResult({
+          jobId,
+          items,
+          error: null,
+        })
+      } catch (error) {
+        if (!active) return
+
+        setResult((current) => ({
+          jobId,
+          items: current.jobId === jobId ? current.items : [],
+          error: `Failed to load deployment steps (HTTP ${error.status ?? 'unknown'}).`,
+        }))
+      } finally {
+        if (active) {
+          timerId = setTimeout(refreshSteps, 5000)
+        }
+      }
+    }
+
+    refreshSteps()
+
+    return () => {
+      active = false
+      clearTimeout(timerId)
+    }
+  }, [jobId])
+
+  return (
+    <div className="deployment-steps">
+      <strong>Deployment steps</strong>
+
+      {result.jobId !== jobId ? (
+        <p>Loading deployment steps...</p>
+      ) : result.error ? (
+        <p role="alert">{result.error}</p>
+      ) : result.items.length === 0 ? (
+        <p>No deployment steps available yet.</p>
+      ) : (
+        <ol>
+          {result.items.map((step, index) => (
+            <li key={`${step.name}-${index}`}>
+              <strong>{step.name}</strong>
+              <p>Status: {step.status}</p>
+
+              {step.error && (
+                <p role="alert">Error: {step.error}</p>
+              )}
+
+              {step.error_lines?.length > 0 && (
+                <ul>
+                  {step.error_lines.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+function DeploymentJobStatus({ jobId }) {
+  const {
+    status,
+    loading,
+    error,
+  } = useJobStatus(jobId)
+
+  return (
+    <p role="status">
+      {error
+        ? `Failed to check deployment job: ${error.message}`
+        : loading
+          ? 'Checking deployment progress...'
+          : status === 'pending'
+            ? 'Deployment queued...'
+            : status === 'running'
+              ? 'Deploying network...'
+              : status === 'succeeded'
+                ? 'Deployment job completed.'
+                : status === 'failed'
+                  ? 'Deployment job failed. Check deployment details for errors.'
+                  : 'Deployment job status unavailable.'}
+    </p>
+  )
+}
+
 function ChatPage() {
   const { id } = useParams()
   const { conversations, conversationsLoading, sendToBackend, addBackendMessages, user } =
@@ -161,7 +351,7 @@ function ChatPage() {
   const [deployRequest, setDeployRequest] = useState(null)
   const [proposalOutcomes, setProposalOutcomes] = useState({})
   const [deployConfirmation, setDeployConfirmation] = useState(null)
-  const [deploymentStatuses, setDeploymentStatuses] = useState({})
+  const [deploymentInfo, setDeploymentInfo] = useState({})
 
   useEffect(() => {
     if (!id || !userId) return
@@ -274,6 +464,7 @@ function ChatPage() {
         const verifiedDeployments = savedDeployments
           .map(([messageId, record]) => ({
             messageId,
+            record,
             deployment: deploymentsById.get(record.deploymentId),
           }))
           .filter(({ deployment }) => Boolean(deployment))
@@ -290,15 +481,32 @@ function ChatPage() {
           )
         }))
 
-        setDeploymentStatuses((current) => ({
+        setDeploymentInfo((current) => ({
           ...current,
           ...Object.fromEntries(
-            verifiedDeployments.map(({ messageId, deployment }) => [
+            verifiedDeployments.map(({ messageId, record, deployment }) => [
               messageId,
-              deployment.status,
+              {
+                deploymentId: deployment.id,
+                jobId: record.jobId ?? deployment.job_id,
+                status: deployment.status,
+              },
             ])
-          )
+          ),
         }))
+
+        const latest = verifiedDeployments.at(-1)
+
+        if (latest.record.jobId) {
+          setDeployRequest({
+            messageId: latest.messageId,
+            deploymentId: latest.deployment.id,
+            jobId: latest.record.jobId,
+            loading: false,
+            error: null,
+          })
+        }
+
       } catch (error) {
         if (!cancelled) {
           console.error('Failed to restore deployments:', error)
@@ -569,6 +777,15 @@ function ChatPage() {
         [message.id]: 'deployment_requested',
       }))
 
+      setDeploymentInfo((current) => ({
+        ...current,
+        [message.id]: {
+          deploymentId: result.deployment_id,
+          jobId: result.job_id,
+          status: null,
+        },
+      }))
+
       if (userId && id && result.deployment_id) {
         saveProposalRecord(userId, id, message.id, {
           outcome: 'deployment_requested',
@@ -743,10 +960,21 @@ function ChatPage() {
                                 Deployment request accepted.
                               </p>
 
-                              {deploymentStatuses[m.id] && (
+                              {deploymentInfo[m.id]?.status && (
                                 <p>
-                                  Current deployment status: {deploymentStatuses[m.id]}
+                                  Current deployment status: {deploymentInfo[m.id].status}
                                 </p>
+                              )}
+                              {deploymentInfo[m.id]?.jobId && (
+                                <DeploymentJobStatus jobId={deploymentInfo[m.id].jobId} />
+                              )}
+                              {deploymentInfo[m.id]?.jobId && (
+                                <DeploymentSteps jobId={deploymentInfo[m.id].jobId} />
+                              )}
+                              {deploymentInfo[m.id]?.deploymentId && (
+                                <DeploymentChecks
+                                  deploymentId={deploymentInfo[m.id].deploymentId}
+                                />
                               )}
                             </div>
                           ) : proposalOutcomes[m.id] === 'configs_ready' ? (

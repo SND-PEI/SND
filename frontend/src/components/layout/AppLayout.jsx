@@ -5,7 +5,7 @@ import ThemeToggle from '../ThemeToggle.jsx'
 import logo from '../../assets/logo.png'
 import { getCurrentUser } from '../../api/users.js'
 import { useConversations } from '../../utils/useConversations.js'
-import { useNetworks } from '../../utils/useNetworks.js'
+import { listDeployments } from '../../api/deployments.js'
 import { logoutUser } from '../../api/auth.js'
 import './layout.css'
 
@@ -15,6 +15,7 @@ function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [profileError, setProfileError] = useState(null)
+  const [deploymentCount, setDeploymentCount] = useState(null)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -42,9 +43,39 @@ function AppLayout() {
 
   const menuButtonRef = useRef(null)
   const chat = useConversations()
-  const networks = useNetworks()
   const { pathname } = useLocation()
   const pageTitle = pathname.startsWith('/implementations') ? 'Implementations' : 'Chat'
+
+  useEffect(() => {
+    let active = true
+    let timerId
+
+    async function refreshDeploymentCount() {
+      try {
+        const deployments = await listDeployments()
+
+        if (active) {
+          setDeploymentCount(deployments.length)
+        }
+      } catch (error) {
+        if (active) {
+          setDeploymentCount(null)
+          console.error('Failed to load deployment count:', error)
+        }
+      } finally {
+        if (active) {
+          timerId = setTimeout(refreshDeploymentCount, 5000)
+        }
+      }
+    }
+
+    refreshDeploymentCount()
+
+    return () => {
+      active = false
+      clearTimeout(timerId)
+    }
+  }, [])
 
   function newChat() {
     setMobileOpen(false)
@@ -97,8 +128,8 @@ function AppLayout() {
           <NavLink to="/implementations" className="nav-item" onClick={() => setMobileOpen(false)}>
             <Icon name="layers" />
             <span className="label">Implementations</span>
-            {networks.networks.length > 0 && (
-              <span className="nav-count label">{networks.networks.length}</span>
+            {deploymentCount > 0 && (
+              <span className="nav-count label">{deploymentCount}</span>
             )}
           </NavLink>
         </nav>
@@ -128,7 +159,7 @@ function AppLayout() {
           <div className="workspace-status label">
             <span>
               <span className="status-dot" />
-              Demo workspace
+              SND workspace
             </span>
             <span className="muted">Prototype Environment</span>
           </div>
@@ -199,7 +230,7 @@ function AppLayout() {
         </header>
 
         <main className="content" id="main-content" tabIndex={-1}>
-          <Outlet context={{ ...chat, networks, user }} />
+          <Outlet context={{ ...chat, user }} />
         </main>
       </div>
     </div>
