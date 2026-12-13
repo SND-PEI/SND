@@ -7,6 +7,8 @@ from app.models.job import Job
 from app.schemas.conversations import ConversationResponse, CreateMessageRequest, MessageAcceptedResponse, MessageResponse
 
 router = APIRouter(prefix="/conversations", tags=["Conversations"])
+NEW_TITLE = "New conversation"
+TITLE_LENGTH = 60
 
 
 async def conversation_response(db, row):
@@ -19,7 +21,7 @@ async def conversation_response(db, row):
 
 @router.post("", status_code=201, response_model=ConversationResponse, summary="Create a network conversation", description="Create a conversation owned by the authenticated user.")
 async def create_conversation(db: DB, user: CurrentUser):
-    row = Conversation(user_id=user.id, title="New conversation")
+    row = Conversation(user_id=user.id, title=NEW_TITLE)
     db.add(row)
     await db.flush()
     return await conversation_response(db, row)
@@ -39,6 +41,9 @@ async def get_conversation(conversation_id: str, db: DB, user: CurrentUser):
 @router.post("/{conversation_id}/messages", status_code=202, response_model=MessageAcceptedResponse, summary="Send a network request or refinement", description="Persist the message and a pending planning job. Planner execution is integrated separately.")
 async def send_message(conversation_id: str, data: CreateMessageRequest, db: DB, user: CurrentUser):
     row = await owned(db, Conversation, conversation_id, user.id)
+    if row.title == NEW_TITLE:  # the first message names the conversation
+        first_line = data.text.strip().splitlines()[0] if data.text.strip() else NEW_TITLE
+        row.title = first_line if len(first_line) <= TITLE_LENGTH else first_line[:TITLE_LENGTH].rstrip() + "…"
     message = Message(conversation_id=row.id, sender="user", text=data.text)
     db.add(message)
     await db.flush()

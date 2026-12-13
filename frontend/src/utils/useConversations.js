@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { createId } from './storage.js'
 import { createConversation, getConversations, sendMessage } from '../api/conversations.js'
 
-const TITLE_MAX_LENGTH = 40
+// Same rule as the backend, which saves the title from the first message.
+const NEW_TITLE = 'New conversation'
+const TITLE_MAX_LENGTH = 60
 
 function makeTitle(text) {
-  const firstLine = text.split('\n')[0].trim()
+  const firstLine = text.trim().split('\n')[0]
   return firstLine.length > TITLE_MAX_LENGTH
     ? `${firstLine.slice(0, TITLE_MAX_LENGTH).trimEnd()}…`
     : firstLine
@@ -78,7 +80,7 @@ export function useConversations() {
       setConversations((cs) => [
         { id,
           source: 'backend',
-          title: conversation.title || makeTitle(text),
+          title: conversation.title,
           messages: [],
           updatedAt: Date.now(),
         },
@@ -94,6 +96,8 @@ export function useConversations() {
         role: 'user',
         text,
       })
+      // Show the title the backend just saved, without reloading the list.
+      updateConversation(id, (c) => (c.title === NEW_TITLE ? { title: makeTitle(text) } : {}))
 
       return {
         conversationId: id,

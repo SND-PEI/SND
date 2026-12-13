@@ -51,7 +51,10 @@ function Steps({ phases, steps }) {
             </span>
             <span>
               {label}
-              {step?.error && <span className="deploy-step-error">{step.error}</span>}
+              {/* On the VM steps the error is only "Create VM"/"Find VM"; on the Ansible ones it names the failed task. */}
+              {step?.error && !['validate', 'vms'].includes(name) && (
+                <span className="deploy-step-error">Failed at: {step.error}</span>
+              )}
             </span>
           </li>
         )

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import ThemeToggle from '../ThemeToggle.jsx'
@@ -15,7 +15,8 @@ function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [user, setUser] = useState(null)
   const [profileError, setProfileError] = useState(null)
-  const [deploymentCount, setDeploymentCount] = useState(null)
+  // The user's deployments, polled here once for the sidebar count and the Implementations page.
+  const [deployments, setDeployments] = useState({ items: [], loading: true, error: '' })
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -46,36 +47,38 @@ function AppLayout() {
   const { pathname } = useLocation()
   const pageTitle = pathname.startsWith('/implementations') ? 'Implementations' : 'Chat'
 
+  const refreshDeployments = useCallback(async () => {
+    try {
+      const items = await listDeployments()
+      setDeployments({ items, loading: false, error: '' })
+    } catch (error) {
+      setDeployments((current) => ({
+        ...current,
+        loading: false,
+        error: `Failed to load deployments (HTTP ${error.status ?? 'unknown'}).`,
+      }))
+    }
+  }, [])
+
   useEffect(() => {
     let active = true
     let timerId
 
-    async function refreshDeploymentCount() {
-      try {
-        const deployments = await listDeployments()
-
-        if (active) {
-          setDeploymentCount(deployments.filter((d) => !['failed', 'stopped'].includes(d.status) || d.nodes.length > 0).filter((d) => d.status !== 'stopped').length)
-        }
-      } catch (error) {
-        if (active) {
-          setDeploymentCount(null)
-          console.error('Failed to load deployment count:', error)
-        }
-      } finally {
-        if (active) {
-          timerId = setTimeout(refreshDeploymentCount, 5000)
-        }
-      }
+    async function poll() {
+      await refreshDeployments()
+      if (active) timerId = setTimeout(poll, 5000)
     }
 
-    refreshDeploymentCount()
-
+    poll()
     return () => {
       active = false
       clearTimeout(timerId)
     }
-  }, [])
+  }, [refreshDeployments])
+
+  // A deployment that failed before making any VM is not a network: not listed.
+  const networks = deployments.items.filter((d) => !(d.status === 'failed' && d.nodes.length === 0))
+  const deploymentCount = networks.filter((d) => d.status !== 'stopped').length
 
   function newChat() {
     setMobileOpen(false)
@@ -230,7 +233,16 @@ function AppLayout() {
         </header>
 
         <main className="content" id="main-content" tabIndex={-1}>
-          <Outlet context={{ ...chat, user }} />
+          <Outlet
+            context={{
+              ...chat,
+              user,
+              networks,
+              deploymentsLoading: deployments.loading,
+              deploymentsError: deployments.error,
+              refreshDeployments,
+            }}
+          />
         </main>
       </div>
     </div>

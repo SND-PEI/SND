@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
-import { listDeployments, stopDeployment } from '../../api/deployments.js'
+import { stopDeployment } from '../../api/deployments.js'
 import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
 
@@ -17,50 +17,11 @@ function formatDate(timestamp) {
 function ImplementationsPage() {
   const navigate = useNavigate()
   const [dialog, setDialog] = useState(null)
-  const [deployments, setDeployments] = useState([])
-  const [deploymentsLoading, setDeploymentsLoading] = useState(true)
-  const [deploymentsError, setDeploymentsError] = useState('')
+  const { networks, deploymentsLoading, deploymentsError, refreshDeployments } = useOutletContext()
   const [stoppingId, setStoppingId] = useState(null)
   const [stopError, setStopError] = useState('')
 
-  // A deployment that ended without ever making a VM is not a network: not listed.
-  const networks = deployments.filter((d) => !(['failed', 'stopped'].includes(d.status) && d.nodes.length === 0))
   const count = networks.length
-
-  useEffect(() => {
-    let active = true
-    let timerId
-
-    async function loadDeployments() {
-      try {
-        const result = await listDeployments()
-
-        if (!active) return
-
-        setDeployments(result)
-        setDeploymentsError('')
-
-      } catch (error) {
-        if (!active) return
-
-        setDeploymentsError(
-          `Failed to load deployments (HTTP ${error.status ?? 'unknown'}).`
-        )
-      } finally {
-        if (active) {
-          setDeploymentsLoading(false)
-          timerId = setTimeout(loadDeployments, 5000)
-        }
-      }
-    }
-
-    loadDeployments()
-
-    return () => {
-      active = false
-      clearTimeout(timerId)
-    }
-  }, [])
 
   function createNetwork() {
     navigate('/chat')
@@ -72,19 +33,8 @@ function ImplementationsPage() {
     setDialog(null)
 
     try {
-      const result = await stopDeployment(deployment.id)
-
-      setDeployments((current) =>
-        current.map((item) =>
-          item.id === deployment.id
-            ? {
-                ...item,
-                status: 'stopping',
-                job_id: result.job_id,
-              }
-            : item
-        )
-      )
+      await stopDeployment(deployment.id)
+      await refreshDeployments()
     } catch (error) {
       setStopError(
         `Failed to request stop (HTTP ${error.status ?? 'unknown'}).`
