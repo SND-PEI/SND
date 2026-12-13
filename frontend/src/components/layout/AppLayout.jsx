@@ -55,7 +55,7 @@ function AppLayout() {
         const deployments = await listDeployments()
 
         if (active) {
-          setDeploymentCount(deployments.filter((d) => d.status !== 'stopped').length)
+          setDeploymentCount(deployments.filter((d) => !['failed', 'stopped'].includes(d.status) || d.nodes.length > 0).filter((d) => d.status !== 'stopped').length)
         }
       } catch (error) {
         if (active) {

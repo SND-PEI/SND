@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
-import { listDeployments, getDeployment, getDeploymentChecks, stopDeployment } from '../../api/deployments.js'
-import { getJobSteps } from '../../api/jobs.js'
+import { listDeployments, stopDeployment } from '../../api/deployments.js'
+import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
 
 function formatDate(timestamp) {
@@ -23,17 +23,9 @@ function ImplementationsPage() {
   const [stoppingId, setStoppingId] = useState(null)
   const [stopError, setStopError] = useState('')
 
-  const count = deployments.length
-
-  const detailsDeploymentId =
-    dialog?.type === 'deployment-details'
-      ? dialog.deployment.id
-      : null
-
-  const detailsJobId =
-    dialog?.type === 'deployment-details'
-      ? dialog.deployment.job_id
-      : null
+  // A deployment that ended without ever making a VM is not a network: not listed.
+  const networks = deployments.filter((d) => !(['failed', 'stopped'].includes(d.status) && d.nodes.length === 0))
+  const count = networks.length
 
   useEffect(() => {
     let active = true
@@ -47,23 +39,6 @@ function ImplementationsPage() {
 
         setDeployments(result)
         setDeploymentsError('')
-
-        setDialog((current) => {
-          if (current?.type !== 'deployment-details') {
-            return current
-          }
-
-          const updatedDeployment = result.find(
-            (deployment) => deployment.id === current.deployment.id
-          )
-
-          if (!updatedDeployment) return current
-
-          return {
-            ...current,
-            deployment: updatedDeployment,
-          }
-        })
 
       } catch (error) {
         if (!active) return
@@ -87,167 +62,8 @@ function ImplementationsPage() {
     }
   }, [])
 
-  useEffect(() => {
-    if (!detailsDeploymentId) return
-
-    let active = true
-    let timerId
-
-    async function refreshChecksAndSteps() {
-      const [checksResult, stepsResult] = await Promise.allSettled([
-        getDeploymentChecks(detailsDeploymentId),
-        detailsJobId ? getJobSteps(detailsJobId) : Promise.resolve([]),
-      ])
-
-      if (!active) return
-
-      setDialog((current) => {
-        if (
-          current?.type !== 'deployment-details' ||
-          current.deployment.id !== detailsDeploymentId ||
-          current.deployment.job_id !== detailsJobId
-        ) {
-          return current
-        }
-
-        return {
-          ...current,
-          checks:
-            checksResult.status === 'fulfilled'
-              ? checksResult.value
-              : current.checks,
-          checksLoading: false,
-          checksError:
-            checksResult.status === 'fulfilled'
-              ? null
-              : 'Failed to refresh network checks.',
-          steps:
-            stepsResult.status === 'fulfilled'
-              ? stepsResult.value
-              : current.steps,
-          stepsLoading: false,
-          stepsError:
-            stepsResult.status === 'fulfilled'
-              ? null
-              : 'Failed to refresh deployment steps.',
-        }
-      })
-
-      timerId = setTimeout(refreshChecksAndSteps, 5000)
-    }
-
-    timerId = setTimeout(refreshChecksAndSteps, 5000)
-
-    return () => {
-      active = false
-      clearTimeout(timerId)
-    }
-  }, [detailsDeploymentId, detailsJobId])
-
   function createNetwork() {
     navigate('/chat')
-  }
-
-  async function openDeploymentDetails(deployment) {
-    setDialog({
-      type: 'deployment-details',
-      deployment,
-      loading: true,
-      error: null,
-      checks: [],
-      checksLoading: true,
-      checksError: null,
-      steps: [],
-      stepsLoading: true,
-      stepsError: null
-    })
-
-    try {
-      const updatedDeployment = await getDeployment(deployment.id)
-
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-            ...current,
-            deployment: updatedDeployment,
-            loading: false,
-          }
-          : current
-      )
-    } catch (error) {
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-            ...current,
-            loading: false,
-            error: `Failed to refresh deployment (HTTP ${error.status ?? 'unknown'}).`
-          }
-          : current
-      )
-    }
-
-    try {
-      const checks = await getDeploymentChecks(deployment.id)
-
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-              ...current,
-              checks,
-              checksLoading: false,
-            }
-          : current
-      )
-    } catch (error) {
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-              ...current,
-              checksLoading: false,
-              checksError: `Failed to load checks (HTTP ${error.status ?? 'unknown'}).`,
-            }
-          : current
-      )
-    }
-    if (!deployment.job_id) {
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? { ...current, stepsLoading: false }
-          : current
-      )
-      return
-    }
-
-    try {
-      const steps = await getJobSteps(deployment.job_id)
-
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-              ...current,
-              steps,
-              stepsLoading: false,
-            }
-          : current
-      )
-    } catch (error) {
-      setDialog((current) =>
-        current?.type === 'deployment-details' &&
-        current.deployment.id === deployment.id
-          ? {
-              ...current,
-              stepsLoading: false,
-              stepsError: `Failed to load job steps (HTTP ${error.status ?? 'unknown'}).`,
-            }
-          : current
-      )
-    }
   }
 
   async function handleStopDeployment(deployment) {
@@ -327,7 +143,7 @@ function ImplementationsPage() {
         </section>
       ) : (
         <ul className="impl-grid">
-          {deployments.map((deployment) => (
+          {networks.map((deployment) => (
             <li key={deployment.id} className="impl-card">
               <div className="impl-card-top">
                 <span className="impl-icon">
@@ -359,11 +175,11 @@ function ImplementationsPage() {
                   <dd>{deployment.status}</dd>
                 </div>
               </dl>
-              {['running', 'failed'].includes(deployment.status) && (
+              {['running', 'failed'].includes(deployment.status) && deployment.nodes.length > 0 && (
                 <div className="impl-actions">
                   <button
                     type="button"
-                    className="impl-btn"
+                    className="pill-btn pill-btn--danger"
                     onClick={() =>
                       setDialog({ type: 'stop-confirm', deployment })
                     }
@@ -383,7 +199,7 @@ function ImplementationsPage() {
                 <button
                   type="button"
                   className="impl-details"
-                  onClick={() => openDeploymentDetails(deployment)}
+                  onClick={() => setDialog({ type: 'deployment-details', deployment })}
                 >
                   View Details
                   <Icon name="chevronRight" size={14} />
@@ -414,96 +230,7 @@ function ImplementationsPage() {
           onClose={() => setDialog(null)}
           size="lg"
         >
-          {dialog.loading && (
-            <p role="status">Loading latest deployment details...</p>
-          )}
-
-          {dialog.error && (
-            <p role="alert">
-              {dialog.error} Displaying last known data.
-            </p>
-          )}
-          <p>
-            <strong>Status:</strong> {dialog.deployment.status}
-          </p>
-
-          <p>
-            <strong>Network:</strong> {dialog.deployment.spec_name ?? 'Unknown'}
-          </p>
-
-          <p>
-            <strong>Version:</strong> {dialog.deployment.version}
-          </p>
-
-          <h3>Deployment progress</h3>
-          {dialog.stepsLoading ? (
-            <p role="status">Loading deployment steps...</p>
-          ) : dialog.stepsError ? (
-            <p role="alert">{dialog.stepsError}</p>
-          ) : dialog.steps.length === 0 ? (
-            <p>No deployment steps available yet.</p>
-          ) : (
-            <ol>
-              {dialog.steps.map((step, index) => (
-                <li key={`${step.name}-${index}`}>
-                  <strong>{step.name}</strong>
-
-                  <p>Status: {step.status}</p>
-
-                  {step.error && (
-                    <p role="alert">Error: {step.error}</p>
-                  )}
-
-                  {step.error_lines?.length > 0 && (
-                    <ul>
-                      {step.error_lines.map((line, i) => (
-                        <li key={i}>{line}</li>
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-
-          <h3>Virtual machines</h3>
-
-          {dialog.deployment.nodes.length === 0 ? (
-            <p>No virtual machines created yet.</p>
-          ) : (
-            <ul>
-              {dialog.deployment.nodes.map((node) => (
-                <li key={`${node.type}-${node.name}-${node.vmid ?? 'none'}`}>
-                  <strong>{node.name}</strong>
-                  <p>Type: {node.type}</p>
-                  <p>VM ID: {node.vmid ?? 'Not assigned'}</p>
-                  <p>IP address: {node.address ?? 'Not assigned'}</p>
-                  <p>State: {node.state}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <h3>Network checks</h3>
-
-          {dialog.checksLoading ? (
-            <p role="status">Loading network checks...</p>
-          ) : dialog.checksError ? (
-            <p role="alert">{dialog.checksError}</p>
-          ) : dialog.checks.length === 0 ? (
-            <p>No network checks available yet.</p>
-          ) : (
-            <ul>
-              {dialog.checks.map((check, index) => (
-                <li key={`${check.name}-${check.target ?? index}`}>
-                  <strong>{check.name}</strong>
-                  <p>Result: {check.passed ? 'Passed' : 'Failed'}</p>
-                  {check.target && <p>Target: {check.target}</p>}
-                  <p>{check.detail}</p>
-                </li>
-              ))}
-            </ul>
-          )}
+          <DeploymentView deploymentId={dialog.deployment.id} />
         </Modal>
       )}
     </div>

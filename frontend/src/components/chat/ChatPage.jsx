@@ -9,9 +9,9 @@ import { getMessages } from '../../api/conversations.js'
 import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
 import { downloadConfigGeneration, getConfigGeneration } from '../../api/configurations.js'
 import { approveNetworkSpec } from '../../api/networkSpecs.js'
-import { createDeployment, listDeployments, getDeploymentChecks } from '../../api/deployments.js'
+import { createDeployment, listDeployments } from '../../api/deployments.js'
 import { ConfirmDialog } from '../Modal.jsx'
-import { getJobSteps } from '../../api/jobs.js'
+import DeploymentView from '../deployment/DeploymentView.jsx'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 
@@ -165,195 +165,6 @@ async function loadMissingSpecs(messages, loaded) {
   )
 }
 
-function DeploymentChecks({ deploymentId }) {
-  const [result, setResult] = useState({
-    deploymentId: null,
-    items: [],
-    error: null,
-  })
-
-  useEffect(() => {
-    if (!deploymentId) return
-
-    let active = true
-    let timerId
-
-    async function refreshChecks() {
-      try {
-        const items = await getDeploymentChecks(deploymentId)
-
-        if (!active) return
-
-        setResult({
-          deploymentId,
-          items,
-          error: null,
-        })
-      } catch (error) {
-        if (!active) return
-
-        setResult((current) => ({
-          deploymentId,
-          items: current.deploymentId === deploymentId
-            ? current.items
-            : [],
-          error: `Failed to load network checks (HTTP ${error.status ?? 'unknown'}).`,
-        }))
-      } finally {
-        if (active) {
-          timerId = setTimeout(refreshChecks, 5000)
-        }
-      }
-    }
-
-    refreshChecks()
-
-    return () => {
-      active = false
-      clearTimeout(timerId)
-    }
-  }, [deploymentId])
-
-  return (
-    <div className="deployment-checks">
-      <strong>Network checks</strong>
-
-      {result.deploymentId !== deploymentId ? (
-        <p>Loading network checks...</p>
-      ) : result.error ? (
-        <p role="alert">{result.error}</p>
-      ) : result.items.length === 0 ? (
-        <p>No network checks available yet.</p>
-      ) : (
-        <ul>
-          {result.items.map((check, index) => (
-            <li key={`${check.name}-${check.target ?? index}`}>
-              <strong>{check.name}</strong>
-
-              <p>Result: {check.passed ? 'Passed' : 'Failed'}</p>
-
-              {check.target && (
-                <p>Target: {check.target}</p>
-              )}
-
-              <p>{check.detail}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-function DeploymentSteps({ jobId }) {
-  const [result, setResult] = useState({
-    jobId: null,
-    items: [],
-    error: null,
-  })
-
-  useEffect(() => {
-    if (!jobId) return
-
-    let active = true
-    let timerId
-
-    async function refreshSteps() {
-      try {
-        const items = await getJobSteps(jobId)
-
-        if (!active) return
-
-        setResult({
-          jobId,
-          items,
-          error: null,
-        })
-      } catch (error) {
-        if (!active) return
-
-        setResult((current) => ({
-          jobId,
-          items: current.jobId === jobId ? current.items : [],
-          error: `Failed to load deployment steps (HTTP ${error.status ?? 'unknown'}).`,
-        }))
-      } finally {
-        if (active) {
-          timerId = setTimeout(refreshSteps, 5000)
-        }
-      }
-    }
-
-    refreshSteps()
-
-    return () => {
-      active = false
-      clearTimeout(timerId)
-    }
-  }, [jobId])
-
-  return (
-    <div className="deployment-steps">
-      <strong>Deployment steps</strong>
-
-      {result.jobId !== jobId ? (
-        <p>Loading deployment steps...</p>
-      ) : result.error ? (
-        <p role="alert">{result.error}</p>
-      ) : result.items.length === 0 ? (
-        <p>No deployment steps available yet.</p>
-      ) : (
-        <ol>
-          {result.items.map((step, index) => (
-            <li key={`${step.name}-${index}`}>
-              <strong>{step.name}</strong>
-              <p>Status: {step.status}</p>
-
-              {step.error && (
-                <p role="alert">Error: {step.error}</p>
-              )}
-
-              {step.error_lines?.length > 0 && (
-                <ul>
-                  {step.error_lines.map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  )
-}
-
-function DeploymentJobStatus({ jobId }) {
-  const {
-    status,
-    loading,
-    error,
-  } = useJobStatus(jobId)
-
-  return (
-    <p role="status">
-      {error
-        ? `Failed to check deployment job: ${error.message}`
-        : loading
-          ? 'Checking deployment progress...'
-          : status === 'pending'
-            ? 'Deployment queued...'
-            : status === 'running'
-              ? 'Deploying network...'
-              : status === 'succeeded'
-                ? 'Deployment job completed.'
-                : status === 'failed'
-                  ? 'Deployment job failed. Check deployment details for errors.'
-                  : 'Deployment job status unavailable.'}
-    </p>
-  )
-}
-
 function ChatPage() {
   const { id } = useParams()
   const {
@@ -397,10 +208,11 @@ function ChatPage() {
     networkSpecsRef.current = networkSpecs
   }, [networkSpecs])
 
-  function beginProposalOperation(messageId, kind) {
+  // again: a new deployment of a proposal whose last deployment failed.
+  function beginProposalOperation(messageId, kind, again = false) {
     const operations = proposalOperationsRef.current
 
-    if (operations[messageId] || proposalOutcomes[messageId]) {
+    if (operations[messageId] || (proposalOutcomes[messageId] && !again)) {
       return null
     }
 
@@ -891,8 +703,8 @@ function ChatPage() {
     return <Navigate to ="/chat" replace />
   }
 
-  async function handleDeploy(message) {
-    const operation = beginProposalOperation(message.id, 'deploy')
+  async function handleDeploy(message, again = false) {
+    const operation = beginProposalOperation(message.id, 'deploy', again)
 
     if (!operation) return
 
@@ -1137,29 +949,12 @@ function ChatPage() {
                               Proposal cancelled.
                             </p>
                           ) : proposalOutcomes[m.id] === 'deployment_requested' ? (
-                            <div className="proposal-result" role="status">
-                              <p className="deploy-success">
-                                <Icon name="check" size={16} />
-                                Deployment request accepted.
-                              </p>
-
-                              {deploymentInfo[m.id]?.status && (
-                                <p>
-                                  Current deployment status: {deploymentInfo[m.id].status}
-                                </p>
-                              )}
-                              {deploymentInfo[m.id]?.jobId && (
-                                <DeploymentJobStatus jobId={deploymentInfo[m.id].jobId} />
-                              )}
-                              {deploymentInfo[m.id]?.jobId && (
-                                <DeploymentSteps jobId={deploymentInfo[m.id].jobId} />
-                              )}
-                              {deploymentInfo[m.id]?.deploymentId && (
-                                <DeploymentChecks
-                                  deploymentId={deploymentInfo[m.id].deploymentId}
-                                />
-                              )}
-                            </div>
+                            deploymentInfo[m.id]?.deploymentId && (
+                              <DeploymentView
+                                deploymentId={deploymentInfo[m.id].deploymentId}
+                                onDeployAgain={() => setDeployConfirmation({ message: m, again: true })}
+                              />
+                            )
                           ) : proposalOutcomes[m.id] === 'configs_ready' ? (
                             <div className="proposal-result">
                               <p className="deploy-success" role="status">
@@ -1194,7 +989,7 @@ function ChatPage() {
                                 <button
                                   type="button"
                                   className="pill-btn pill-btn--deploy"
-                                  onClick={() => setDeployConfirmation(m)}
+                                  onClick={() => setDeployConfirmation({ message: m, again: false })}
                                   disabled={
                                     Boolean(proposalBusy[m.id]) ||
                                     (deployRequest?.messageId === m.id &&
@@ -1257,7 +1052,7 @@ function ChatPage() {
                               </div>
                             </>
                           )}
-                          {!proposalOutcomes[m.id] && deployRequest?.messageId === m.id && (
+                          {deployRequest?.messageId === m.id && (!proposalOutcomes[m.id] || deployRequest.error) && (
                             <p role="status">
                               {deployRequest.error
                                 ? deployRequest.error
@@ -1406,9 +1201,9 @@ function ChatPage() {
                 confirmLabel="Deploy network"
                 onCancel={() => setDeployConfirmation(null)}
                 onConfirm={() => {
-                  const message = deployConfirmation
+                  const { message, again } = deployConfirmation
                   setDeployConfirmation(null)
-                  handleDeploy(message)
+                  handleDeploy(message, again)
                 }}
               />
             )}
