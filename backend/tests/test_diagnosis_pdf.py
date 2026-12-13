@@ -58,3 +58,22 @@ def test_report_requires_auth_and_preserves_owner_lookup(monkeypatch):
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(authenticated_user, None)
+
+
+def test_multiple_causes_and_final_analysis_follow_the_test_results():
+    data = record().model_dump(mode='json')
+    evidence = [dict(id=f'e{n}', tool='get_checks', vm_role='all',
+        output={'checks': [{'name': 'nf_running', 'target': service, 'passed': False}]},
+        result={'status': 'fail', 'detail': f'{service} was observed stopped.'})
+        for n, service in enumerate(('AMF', 'SMF'), 1)]
+    data['evidence'] = evidence
+    data['result'].update(health='unhealthy', outcome='diagnosed', evidence=evidence,
+        cause='AMF is stopped. SMF is stopped.', probable_causes=['AMF is stopped', 'SMF is stopped'],
+        cause_evidence_ids=['e1', 'e2'], summary='Two independent service failures were observed.\n\nBoth prevent normal session establishment; their underlying causes remain uncertain.')
+    row = DiagnosisRecord.model_validate(data)
+    pdf = PdfReader(io.BytesIO(build_diagnosis_pdf(row)))
+    text = '\n'.join(page.extract_text() for page in pdf.pages)
+    assert text.index('Evidence and measurements') < text.rindex('Analysis and interpretation') < text.rindex('Report summary')
+    ending = text[text.rindex('Report summary'):]
+    assert 'AMF is stopped' in ending and 'SMF is stopped' in ending
+    assert 'failed: 2' in ending

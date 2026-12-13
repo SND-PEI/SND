@@ -6,8 +6,8 @@ test('chat stays concise and never promotes unknown health to healthy', () => {
   assert.deepEqual(compactDiagnosis({ health: 'healthy', summary: 'long report', cause: 'ignored' }),
     { health: 'healthy', detail: 'The executed checks passed.' })
   assert.equal(compactDiagnosis({ health: 'unknown' }).health, 'undetermined')
-  assert.equal(compactDiagnosis({ health: 'unhealthy', cause: 'The gNB stopped. More detail.' }).detail, 'The gNB stopped.')
-  assert.ok(compactDiagnosis({ health: 'unhealthy', cause: 'x'.repeat(500) }).detail.length <= 180)
+  assert.equal(compactDiagnosis({ health: 'unhealthy', cause: 'AMF stopped. SMF stopped.' }).detail, 'AMF stopped. SMF stopped.')
+  assert.equal(compactDiagnosis({ health: 'unhealthy', cause: 'Detailed cause', probable_causes: ['AMF is stopped', 'SMF is stopped'] }).detail, 'AMF is stopped; SMF is stopped')
 })
 
 test('Diagnostic is available only after deployment with a usable runtime VM', () => {

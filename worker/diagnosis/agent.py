@@ -31,6 +31,7 @@ class AgentAnswer(ContractModel):
     outcome: Literal['healthy', 'diagnosed', 'inconclusive']
     summary: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')]
     cause: Annotated[str, Field(min_length=1, max_length=4000, pattern=r'\S')] | None = None
+    probable_causes: list[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')]] = Field(default_factory=list, max_length=13)
     knowledge_reference_ids: list[Text] = Field(default_factory=list, max_length=40)
     cause_evidence_ids: list[Text] = Field(default_factory=list, max_length=13)
 
@@ -60,6 +61,13 @@ def _json_object(content: str) -> dict:
 def _prompt() -> str:
     return '''You are the SND Diagnosis agent. Respond in English using one JSON object.
 Use supplied observations and available diagnostic tools to explain what is wrong with the network.
+In summary, explain the test results, how the observations relate, and the limits or uncertainties
+in a few clear paragraphs suitable for the detailed report. Do not merely repeat a check list.
+If several independent problems are supported by evidence, include ALL of them in cause and
+probable_causes rather than selecting only one. probable_causes contains one short plain-language
+clause per supported problem (at most 160 characters each), for the compact chat presentation.
+Never turn each failed symptom into a separate root cause without supporting evidence.
+For healthy or inconclusive results, return an empty probable_causes list.
 You are strictly informative. NEVER propose fixes, commands, replacement plans, configuration
 changes, troubleshooting instructions to repair a service, or actions for the user to apply.
 Never restart services, modify routes/firewalls, provision/delete VMs or claim to fix a problem.

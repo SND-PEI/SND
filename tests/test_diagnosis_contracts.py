@@ -127,3 +127,14 @@ def test_cause_requires_usable_evidence_in_shared_contract(output, status):
             health='unhealthy', outcome='diagnosed', summary='Observed failure', cause='Supported explanation',
             cause_evidence_ids=['e1'], evidence=[dict(id='e1', tool='get_checks', output=output,
                 result=dict(status=status, detail='Observation'))])
+
+
+def test_brief_causes_preserve_multiple_supported_problems(request_data):
+    data = diagnosed(request_data)
+    data['probable_causes'] = ['AMF is stopped', 'SMF is stopped']
+    obj = DiagnosisResult.model_validate(data)
+    assert obj.probable_causes == data['probable_causes']
+    for outcome in ('healthy', 'inconclusive'):
+        invalid = dict(data, outcome=outcome, cause=None, cause_evidence_ids=[])
+        with pytest.raises(ValidationError):
+            DiagnosisResult.model_validate(invalid)

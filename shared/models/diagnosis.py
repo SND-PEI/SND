@@ -127,6 +127,7 @@ class DiagnosisResult(ContractModel):
     outcome: Literal["healthy", "diagnosed", "inconclusive"]
     summary: Text
     cause: Text | None = None
+    probable_causes: list[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')]] = Field(default_factory=list, max_length=13)
     evidence: list[DiagnosisEvidence] = Field(default_factory=list)
     knowledge_sources: list[KnowledgeReference] = Field(default_factory=list, max_length=40)
     knowledge_reference_ids: list[Text] = Field(default_factory=list, max_length=40)
@@ -134,6 +135,8 @@ class DiagnosisResult(ContractModel):
 
     @model_validator(mode="after")
     def consistent_result(self) -> Self:
+        if self.probable_causes and self.outcome != 'diagnosed':
+            raise ValueError('Brief causes require an evidence-supported diagnosed result')
         source_ids = [item.id for item in self.knowledge_sources]
         if len(set(source_ids)) != len(source_ids) or len(set(self.knowledge_reference_ids)) != len(self.knowledge_reference_ids) or not set(self.knowledge_reference_ids) <= set(source_ids):
             raise ValueError('Invalid knowledge references')

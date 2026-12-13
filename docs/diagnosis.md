@@ -379,3 +379,15 @@ This is lexical/document coverage, not semantic embedding acceptance. Controlled
 agent tests cover no-RAG/default/healthy, selective/unused retrieval, unavailable
 search, invalid citations and provider failure. No real model comparison with and
 without RAG has been run; that still requires separate authorization and review.
+
+
+### Compact causes and detailed report
+
+New diagnoses provide `probable_causes`: one short clause for each independently
+evidenced problem. The chat preserves all of these clauses; older records without
+this optional field retain their original cause text instead of losing later
+sentences. Healthy and inconclusive results cannot claim probable causes.
+The report presents the recorded tests and measurements, then the stored detailed
+analysis and supporting evidence references, ending with a concise report summary.
+Export does not invoke the model again. While an attempt runs, the chat shows only
+its progress message, consistent with #113; raw checks remain in the report.

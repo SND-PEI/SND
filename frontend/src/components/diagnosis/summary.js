@@ -24,8 +24,9 @@ export function evidenceSummary(evidence = []) {
 export function compactDiagnosis(result) {
   const health = ['healthy', 'unhealthy'].includes(result.health) ? result.health : 'undetermined'
   if (health === 'healthy') return { health, detail: 'The executed checks passed.' }
-  if (!result.cause) return { health, detail: health === 'unhealthy'
+  const causes = result.probable_causes?.length ? result.probable_causes : result.cause ? [result.cause] : []
+  if (!causes.length) return { health, detail: health === 'unhealthy'
     ? 'The cause could not be confirmed.' : 'Not enough evidence to determine the network state.' }
-  const sentence = result.cause.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0]
-  return { health, detail: sentence.length > 180 ? sentence.slice(0, 177).trimEnd() + '…' : sentence }
+  // Preserve every supported problem, including legacy records with several sentences.
+  return { health, detail: causes.map(cause => cause.replace(/\s+/g, ' ').trim()).join('; ') }
 }
