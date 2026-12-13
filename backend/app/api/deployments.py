@@ -31,13 +31,20 @@ async def deployment_response(db, row):
     summary='Request deployment of an approved specification',
     description='UC09, UC14; FR10, FR18, FR22-FR27, FR31, FR35. Requires validation and exact-version approval. '
                 'Acceptance does not mean deployment is complete: the worker runs the job; follow it in '
-                'GET /jobs/{job_id}/steps and GET /deployments/{deployment_id}.',
+                'GET /jobs/{job_id}/steps and GET /deployments/{deployment_id}. '
+                '409 if the version already has a pending, deploying or running deployment.',
 )
 async def create_deployment(data: CreateDeploymentRequest, db: DB, user: CurrentUser):
-    row = await get_version(db, data.spec_id, data.version, user.id)
+    # Locked: two quick requests (a double click) can't both pass the check below.
+    row = await get_version(db, data.spec_id, data.version, user.id, lock=True)
     validated_spec(row)
     if row.approved_at is None:
         raise HTTPException(409, "Specification version is not approved")
+    active = await db.scalar(select(Deployment.id).where(
+        Deployment.spec_id == row.spec_id, Deployment.version == row.version,
+        Deployment.status.in_(("pending", "deploying", "running"))).limit(1))
+    if active is not None:
+        raise HTTPException(409, "This version already has a pending or running deployment")
     job = Job(user_id=user.id, type="deployment")
     db.add(job)
     await db.flush()

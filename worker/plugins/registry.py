@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import json
+import logging
 import re
 from collections.abc import Mapping
 from typing import Callable
@@ -13,8 +14,18 @@ from shared.models.plugin import PluginMetadata
 from .contracts import Plugin, PluginRepository, PluginTool
 
 
+logger = logging.getLogger(__name__)
+
+
 class RegistryError(RuntimeError):
     """Erro público: não expõe exceções de fornecedores ou credenciais."""
+
+
+def _cause(error: Exception) -> str:
+    """For the server log: the type always; the message only from errors that declare it safe."""
+    if getattr(type(error), "public_message", False):
+        return f"{type(error).__name__}: {error}"
+    return f"{type(error).__name__} (message hidden: it may contain provider details)"
 
 
 class PluginRegistry:
@@ -63,7 +74,8 @@ class PluginRegistry:
                 definitions = list(plugin.get_tools())
             except RegistryError:
                 raise
-            except Exception:
+            except Exception as error:
+                logger.error("Could not initialize plugin %s: %s", record.plugin_id, _cause(error))
                 raise RegistryError(f"Could not initialize plugin: {record.plugin_id}") from None
             seen_names: set[str] = set()
             for tool in definitions:

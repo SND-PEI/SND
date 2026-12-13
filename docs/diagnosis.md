@@ -148,11 +148,27 @@ alter routes. The registry policy, execution boundary and CLI are documented her
 there is no separate plugin or implementation-review guide.
 
 
+The CLI prints a deterministic English assessment of the recorded checks and
+TCP/UDP measurements, alongside the agent summary when present. A healthy result
+only covers the executed checks; an iPerf pass means the measurement completed,
+not QoS compliance. Unavailable or incomplete tests are not presented as successes.
+
+The complete JSON result is saved privately at `--output PATH`, or a unique
+`.diagnosis-lab/diagnosis-*.json` path when omitted. Files use mode 0600; newly
+created report directories use 0700. Existing files and symlinks are never
+replaced, and sensitive fields are scrubbed. `.diagnosis-lab/` is git-ignored.
+Read the exported file for structured results instead of parsing stdout. Export
+does not change the agent/checks-only result schema or replace the agent summary.
+A zero CLI exit code means execution and export completed, not that the network
+is healthy or that live acceptance has been approved.
+
+
 ## Live acceptance before merge
 
 Automated tests control HTTP/SSH I/O; they do not establish live VM/UE connectivity,
-cleanup or model interpretation quality. The existing #94/#95 clone acceptance
-requirements remain pending. Supply designated disposable S2/S3 deployments, their
+cleanup or model interpretation quality. The Flux observations recorded below cover
+part of the acceptance matrix; other cases remain unverified in that report.
+For further acceptance, supply designated disposable S2/S3 deployments, their
 actual NetworkSpecs/revisions and inventories, and operator-owned access. Include a
 sample larger than 64 UEs for #94 and at least two same-DNN UEs for iPerf in S3.
 Do not substitute active deployments or fixture identities.
@@ -186,3 +202,53 @@ Fault injection belongs only on designated disposable clones with an independent
 cleanup path. Restore each controlled fault and attach actual captures/results to
 the relevant PRs, distinguishing executed from untested cases. Upstream-derived
 fixtures in `tests/check/fixtures/iperf` are not laboratory observations.
+
+
+### Recorded Flux validation
+
+On 2026-12-11, Mário reported live validation with the PR #97 branch on Flux,
+without a separate validation runner ([PR comment](https://github.com/SND-PEI/SND/pull/97#issuecomment-7626356215)):
+
+| Observation | Reported result |
+| --- | --- |
+| S3 with two UEs per DNN | Deployment succeeded; 34/34 checks and peer ring 4/4. |
+| Healthy network | `healthy` in 11 seconds, without calling the model. |
+| AMF stopped manually, real model | `unhealthy`; cause identified as AMF termination after SIGTERM, supported by checks and AMF/NRF logs; no invented cause or repair proposal. |
+| Explicit iPerf using `--checks-only --tests` | TCP 1.05 Mbit/s with zero retransmits; UDP 1.00 Mbit/s with 0% loss. |
+
+These are operator-reported results, not tests rerun during the runner removal.
+The comment does not establish both VM layouts, >64-UE sampling, reverse/varied-load
+measurements, missing sessions, ICMP blocking, unavailable iPerf, concurrent probes,
+interruption/SSH loss, cleanup/recovery, or model interpretation of iPerf metrics.
+Keep those cases open until actual observations and manual review are recorded.
+
+### Repeat acceptance with the production CLI
+
+Use the normal Diagnosis CLI for checks, explicit TCP/UDP measurements and the
+agent's independent assessment. The separate laboratory runner has been removed.
+Use private files containing the actual deployment request and authorized UE pairs:
+
+```bash
+python -m worker.diagnosis --request /private/request.json --checks-only \
+  --output .diagnosis-lab/checks.json
+python -m worker.diagnosis --request /private/request.json --checks-only \
+  --tests /private/tests.json --output .diagnosis-lab/iperf.json
+python -m worker.diagnosis --request /private/request.json \
+  --output .diagnosis-lab/diagnosis.json
+```
+
+Include separate TCP and UDP entries in the tests file to measure both protocols.
+Each invocation collects fresh evidence. Healthy initial checks return immediately
+without calling the model or running optional iPerf; when investigation is needed,
+the agent chooses its tools. Explicit-test evidence is not injected into that run.
+Logs remain available through the agent's registry. The CLI does not inject faults
+or restore services; prepare and restore controlled faults manually on designated
+laboratory deployments, recording fresh recovery evidence.
+
+The removed runner's automatic checker/expected.json hash gates and pre/post
+process snapshots are not part of the CLI. Record deployment identity/revision, checker and package
+versions and process/socket ownership separately when reviewing live acceptance.
+The existing iPerf authorization, safety limits, VM lock, watchdogs and owned-process
+cleanup remain in the production tools. On interruption, the CLI may exit without
+a JSON result; verify cleanup after the remote watchdogs settle. A missing report
+is not evidence of cleanup or success.
