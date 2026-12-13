@@ -4,7 +4,8 @@ import { getJob } from '../api/jobs.js'
 const POLL_INTERVAL_MS = 2000
 const MAX_RETRY_MS = 30000
 
-export function useJobStatus(jobId) {
+// attempt: bump it to poll the same job again (e.g. after a retry put it back in the queue).
+export function useJobStatus(jobId, attempt = 0) {
     const [result, setResult] = useState({
         jobId: null,
         job: null,
@@ -62,7 +63,7 @@ export function useJobStatus(jobId) {
             cancelled = true
             clearTimeout(timerId)
         }
-    }, [jobId])
+    }, [jobId, attempt])
 
     const job = result.jobId === jobId ? result.job : null
     const error = result.jobId === jobId ? result.error : null

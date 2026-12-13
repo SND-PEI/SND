@@ -201,16 +201,6 @@
   background: #ddd0f7;
 }
 
-.pill-btn--outline {
-  color: var(--text);
-  background: none;
-  border-color: var(--text-muted);
-}
-
-.pill-btn--outline:hover {
-  background: var(--surface-raised);
-}
-
 .decision {
   margin: 0;
   font-size: 0.85rem;
