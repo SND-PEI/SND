@@ -42,6 +42,7 @@ OPERATIONS = [
     ('post', '/deployments/{deployment_id}/stop', 202, 'JobAcceptedResponse'),
     ('get', '/jobs/{job_id}', 200, 'JobResponse'),
     ('get', '/jobs/{job_id}/steps', 200, 'JobStepResponse[]'),
+    ('post', '/jobs/{job_id}/retry', 202, 'JobAcceptedResponse'),
     ('post', '/saved-networks', 201, 'SavedNetworkResponse'),
     ('get', '/saved-networks', 200, 'SavedNetworkResponse[]'),
     ('get', '/saved-networks/{network_id}', 200, 'SavedNetworkResponse'),

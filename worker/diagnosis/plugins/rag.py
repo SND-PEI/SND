@@ -51,7 +51,7 @@ class DiagnosisRagPlugin:
             if self.delegate is None:
                 settings = RagSettings.from_env()
                 settings = settings.model_copy(update={'timeout_seconds': min(settings.timeout_seconds, 10)})
-                self.delegate = RagPlugin(self.metadata, index=load_index(settings))
+                self.delegate = RagPlugin(self.metadata, index=load_index(settings), include_diagnosis=True)
             result = self.delegate.search(arguments)
             seen, sections = set(), []
             for section in result['sections']:

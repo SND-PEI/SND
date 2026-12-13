@@ -1,0 +1,15 @@
+.chat-diagnosis {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.chat-diagnosis p {
+  margin: 12px 0 0;
+  line-height: 1.6;
+}
+
+.chat-diagnosis-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

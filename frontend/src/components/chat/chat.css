@@ -153,6 +153,12 @@
   padding-top: 14px;
 }
 
+/* Placeholder about the height of a proposal card, so the page doesn't jump when the spec arrives. */
+.proposal--loading {
+  min-height: 520px;
+  color: var(--text-muted);
+}
+
 .proposal hr {
   margin: 20px 0;
   border: none;
@@ -193,16 +199,6 @@
 .pill-btn--soft {
   color: #2a1f4a;
   background: #ddd0f7;
-}
-
-.pill-btn--outline {
-  color: var(--text);
-  background: none;
-  border-color: var(--text-muted);
-}
-
-.pill-btn--outline:hover {
-  background: var(--surface-raised);
 }
 
 .decision {
@@ -356,57 +352,6 @@
   .steps {
     gap: 8px 24px;
     margin-top: 32px;
-  }
-}
-
-.deploy-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 14px 0 0;
-  padding: 0;
-  font-size: 0.85rem;
-  list-style: none;
-}
-
-.deploy-step {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--text-muted);
-}
-
-.deploy-step--active {
-  color: var(--text);
-}
-
-.deploy-step--pending {
-  opacity: 0.5;
-}
-
-.deploy-step-icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid var(--border);
-  border-radius: 50%;
-}
-
-.deploy-step--done .deploy-step-icon {
-  color: var(--success);
-  border-color: var(--success);
-}
-
-.deploy-step--active .deploy-step-icon {
-  border-color: var(--border);
-  border-top-color: var(--accent);
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 

@@ -295,6 +295,22 @@ SSH/watchdogs still bound admitted probes. Multiple workers require an ownership
 and lease protocol before this startup policy can be changed safely.
 Live acceptance of this API/worker flow remains separate from automated mocks.
 
+## Diagnosis in the chat
+
+After a deployment reaches `running` or `failed` and has a usable VM inventory,
+its card in the original conversation offers **Diagnostic**. Clicking it creates
+one Diagnosis job; completing a deployment never starts Diagnosis automatically.
+The queued/running indication and the final summary and probable cause appear
+inline in the same assistant message. There is no separate Diagnosis page, tab,
+deployment picker or JSON dashboard.
+
+The chat reads existing attempts from the owned deployment API, so reloading or
+reopening a conversation restores its latest result or resumes monitoring an
+active attempt without creating another job. Repeated clicks are disabled during
+submission/execution. A failed status request retries retrieval, not execution;
+an ambiguous submission is reconciled with the existing attempts. The chat sends
+`with_rag: false`; the API and CLI retain their explicit RAG authorization options.
+
 
 ## Optional documentary retrieval
 
@@ -335,3 +351,27 @@ To prepare an index explicitly, use the existing `python -m worker.rag.index`
 with `IT_EMBEDDING_*` and a private `RAG_INDEX_PATH`. Do not rebuild a shared index
 without authorization. Automated tests use controlled retrieval/model responses;
 real embedding relevance and model-quality comparisons remain separate acceptance.
+
+## Knowledge corpus and retrieval evaluation
+
+The existing Markdown corpus now includes an observation inventory, core/session
+symptom correlations, ICMP/coverage interpretation and TCP/UDP measurement semantics
+in `worker/rag/knowledge/snd_diagnosis_*.md`. Each level-two heading becomes a stable
+source chunk. Official Open5GS 2.8.0 and UERANSIM 3.3.0 sources were consulted with
+ESnet, Linux kernel/iputils and RFC references; references appear with each topic.
+iPerf packages are not version-pinned; fixtures do not certify deployed versions.
+3GPP TS 23.501/24.501 pages could not be retrieved during this review, so no complete
+NAS cause-code mapping or specification-conformance claim is made. Mario's nine
+break tests have not been independently reproduced; no unseen log signatures were
+invented. Examples in the corpus are explicitly illustrative.
+
+Planner `RagPlugin` excludes `snd_diagnosis_` sources by default, reusing existing
+vectors; Diagnosis explicitly includes them. Corpus changes invalidate the shared
+index hash: prepare a new index explicitly in a separate path before selecting it.
+No shared or production index was rebuilt. The offline test builds an isolated
+TF-IDF index and checks eight symptom/metric queries against expected top-three
+source files, plus source identity, chunk size and Planner-domain separation.
+This is lexical/document coverage, not semantic embedding acceptance. Controlled
+agent tests cover no-RAG/default/healthy, selective/unused retrieval, unavailable
+search, invalid citations and provider failure. No real model comparison with and
+without RAG has been run; that still requires separate authorization and review.

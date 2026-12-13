@@ -1,0 +1,169 @@
+/* Deployment progress and result (chat card + Implementations details). */
+
+.deploy-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  font-size: 0.85rem;
+  list-style: none;
+}
+
+.deploy-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-muted);
+}
+
+.deploy-step--active {
+  color: var(--text);
+}
+
+.deploy-step--pending {
+  opacity: 0.5;
+}
+
+.deploy-step-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+}
+
+.deploy-step--done .deploy-step-icon {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.deploy-step--active .deploy-step-icon {
+  border-color: var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+
+.deploy-step--failed {
+  color: var(--text);
+}
+
+.deploy-step--failed .deploy-step-icon {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.deploy-step-error {
+  display: block;
+  margin-top: 2px;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.deployment-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.deployment-view .deploy-steps {
+  margin: 0;
+}
+
+.deploy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.deploy-title--running {
+  color: var(--success);
+}
+
+.deploy-title--failed {
+  color: var(--danger);
+}
+
+.deployment-view .kv-table {
+  font-size: 0.85rem;
+}
+
+.deploy-error-lines {
+  margin: 0;
+  padding: 10px 14px 10px 28px;
+  font-family: monospace;
+  font-size: 0.8rem;
+  color: var(--danger);
+  background: var(--bg-deep);
+  border-radius: 8px;
+}
+
+.deploy-checks p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.deploy-checks-summary--ok {
+  color: var(--success);
+}
+
+.deploy-checks-summary--bad {
+  color: var(--danger);
+}
+
+.deploy-checks ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.deploy-checks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.deploy-check-target {
+  color: var(--text-muted);
+}
+
+.deploy-check-detail {
+  flex-basis: 100%;
+  padding-left: 20px;
+  color: var(--text-muted);
+}
+
+.deploy-link-btn {
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--accent);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+/* Stop deletes VMs: same red as the confirm dialog's danger button. */
+.pill-btn--danger {
+  color: #fff;
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+.pill-btn--danger:hover {
+  background: #b91c1c;
+}

@@ -1,17 +1,10 @@
 import { useState } from 'react'
-import { Link, useNavigate, useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
-import NetworkModal from '../NetworkModal.jsx'
-import ProposalView from '../ProposalView.jsx'
-import { mockProposal } from '../../data/mock.js'
+import { stopDeployment } from '../../api/deployments.js'
+import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
-
-const statusLabels = {
-  deployed: 'Deployed (Simulated)',
-  deploying: 'Deploying…',
-  saved: 'Saved',
-}
 
 function formatDate(timestamp) {
   return new Date(timestamp).toLocaleDateString('en-US', {
@@ -22,13 +15,33 @@ function formatDate(timestamp) {
 }
 
 function ImplementationsPage() {
-  const { networks } = useOutletContext()
   const navigate = useNavigate()
   const [dialog, setDialog] = useState(null)
-  const count = networks.networks.length
+  const { networks, deploymentsLoading, deploymentsError, refreshDeployments } = useOutletContext()
+  const [stoppingId, setStoppingId] = useState(null)
+  const [stopError, setStopError] = useState('')
+
+  const count = networks.length
 
   function createNetwork() {
     navigate('/chat')
+  }
+
+  async function handleStopDeployment(deployment) {
+    setStoppingId(deployment.id)
+    setStopError('')
+    setDialog(null)
+
+    try {
+      await stopDeployment(deployment.id)
+      await refreshDeployments()
+    } catch (error) {
+      setStopError(
+        `Failed to request stop (HTTP ${error.status ?? 'unknown'}).`
+      )
+    } finally {
+      setStoppingId(null)
+    }
   }
 
   return (
@@ -45,82 +58,99 @@ function ImplementationsPage() {
         </button>
       </div>
 
+
       <div className="impl-toolbar">
         <h2>
-          Saved networks <span className="impl-count">{count}</span>
+          Your networks <span className="impl-count">{count}</span>
         </h2>
-        <span className="impl-storage">Stored in this demo session</span>
+        <span className="impl-storage">Stored in SND backend</span>
       </div>
+      {stopError && (
+        <p role="alert">{stopError}</p>
+      )}
 
-      {count === 0 ? (
+      {deploymentsLoading ? (
+        <p role="status">Loading deployments...</p>
+      ) : deploymentsError ? (
+        <p role="alert">{deploymentsError}</p>
+      ) : count === 0 ? (
         <section className="impl-empty">
           <span className="impl-icon impl-icon--lg">
             <Icon name="layers" size={26} />
           </span>
-          <h3>No saved networks yet.</h3>
+          <h3>No deployments yet.</h3>
           <p>
-            Start a conversation with the AI assistant to create your first 5G network
-            configuration.
+            Start a conversation with the AI assistant to create
+            and deploy your first 5G network.
           </p>
-          <button type="button" className="impl-create" onClick={createNetwork}>
+          <button
+            type="button"
+            className="impl-create"
+            onClick={createNetwork}
+          >
             <Icon name="plus" />
             New network request
           </button>
         </section>
       ) : (
         <ul className="impl-grid">
-          {networks.networks.map((n) => (
-            <li key={n.id} className="impl-card">
+          {networks.map((deployment) => (
+            <li key={deployment.id} className="impl-card">
               <div className="impl-card-top">
                 <span className="impl-icon">
                   <Icon name="network" />
                 </span>
-                <span className={`impl-status impl-status--${n.status}`}>
-                  {n.status === 'deployed' && <Icon name="check" size={12} />}
-                  {statusLabels[n.status]}
+
+                <span className={`impl-status impl-status--${deployment.status}`}>
+                  {deployment.status}
                 </span>
-                <button
-                  type="button"
-                  className="impl-delete"
-                  onClick={() => setDialog({ type: 'delete', network: n })}
-                  aria-label={`Delete ${n.name}`}
-                >
-                  <Icon name="trash" size={16} />
-                </button>
               </div>
 
-              <h3>{n.name}</h3>
-              <p className="impl-description">{n.description || 'No description.'}</p>
+              <h3>{deployment.spec_name ?? 'Network'} · v{deployment.version}</h3>
+
+              <p className="impl-description">
+                Deployment {deployment.id.slice(0, 8)}
+              </p>
 
               <dl className="impl-specs">
-                {n.specs.map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
+                <div>
+                  <dt>Version</dt>
+                  <dd>{deployment.version}</dd>
+                </div>
+                <div>
+                  <dt>Virtual machines</dt>
+                  <dd>{deployment.nodes.length}</dd>
+                </div>
+                <div>
+                  <dt>Status</dt>
+                  <dd>{deployment.status}</dd>
+                </div>
               </dl>
-
-              <div className="impl-actions">
-                <button
-                  type="button"
-                  className="impl-btn impl-btn--deploy"
-                  onClick={() => networks.deploy(n.id)}
-                  disabled={n.status === 'deploying'}
-                >
-                  {n.status === 'deploying' ? 'Deploying…' : 'Deploy'}
-                </button>
-                <button type="button" className="impl-btn" onClick={() => setDialog({ type: 'edit', network: n })}>
-                  Edit
-                </button>
-              </div>
-
+              {['running', 'failed'].includes(deployment.status) && deployment.nodes.length > 0 && (
+                <div className="impl-actions">
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn--danger"
+                    onClick={() =>
+                      setDialog({ type: 'stop-confirm', deployment })
+                    }
+                    disabled={stoppingId === deployment.id}
+                  >
+                    {stoppingId === deployment.id ? 'Requesting stop...' : 'Stop'}
+                  </button>
+                </div>
+              )}
               <div className="impl-card-footer">
-                <span>Created {formatDate(n.createdAt)}</span>
+                <span>
+                  {deployment.startedAt
+                    ? `Started ${formatDate(deployment.startedAt)}`
+                    : 'Not started yet'}
+                </span>
+
                 <button
                   type="button"
                   className="impl-details"
-                  onClick={() => setDialog({ type: 'details', network: n })}
+                  onClick={() => setDialog({ type: 'deployment-details', deployment })}
                 >
                   View Details
                   <Icon name="chevronRight" size={14} />
@@ -133,59 +163,28 @@ function ImplementationsPage() {
 
       <p className="impl-footnote">
         <Icon name="lock" size={12} />
-        Saved plans are for reference only. No infrastructure has been deployed.
+        Deployment information is retrieved from the SND backend.
       </p>
-
-      {dialog?.type === 'edit' && (
-        <NetworkModal
-          title="Edit Network"
-          submitLabel="Save Changes"
-          initialValues={{ name: dialog.network.name, description: dialog.network.description }}
-          summary={dialog.network.summary}
-          onSubmit={({ name, description }) => {
-            networks.update(dialog.network.id, { name: name.trim(), description: description.trim() })
-            setDialog(null)
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-
-      {dialog?.type === 'delete' && (
+      {dialog?.type === 'stop-confirm' && (
         <ConfirmDialog
-          title="Delete network?"
-          message={`“${dialog.network.name}” will be removed from your library. This can't be undone.`}
-          confirmLabel="Delete"
-          onConfirm={() => {
-            networks.remove(dialog.network.id)
-            setDialog(null)
-          }}
+          title="Stop deployment?"
+          message="Stopping this deployment will delete its virtual machines and release its resources. A stopped network cannot be restarted; a new deployment will be required."
+          confirmLabel="Stop deployment"
+          danger
           onCancel={() => setDialog(null)}
+          onConfirm={() => handleStopDeployment(dialog.deployment)}
         />
       )}
-
-      {dialog?.type === 'details' && (
-        <NetworkDetails network={dialog.network} onClose={() => setDialog(null)} />
+      {dialog?.type === 'deployment-details' && (
+        <Modal
+          title={`${dialog.deployment.spec_name ?? 'Network'} · v${dialog.deployment.version}`}
+          onClose={() => setDialog(null)}
+          size="lg"
+        >
+          <DeploymentView deploymentId={dialog.deployment.id} />
+        </Modal>
       )}
     </div>
-  )
-}
-
-function NetworkDetails({ network, onClose }) {
-  return (
-    <Modal title={network.name} onClose={onClose} size="lg">
-      {network.description && <p className="modal-subtitle">{network.description}</p>}
-      <span className={`impl-status impl-status--${network.status}`}>
-        {network.status === 'deployed' && <Icon name="check" size={12} />}
-        {statusLabels[network.status]} · Saved {formatDate(network.createdAt)}
-      </span>
-      <ProposalView proposal={network.proposal ?? mockProposal} accent />
-      {network.conversationId && (
-        <Link to={`/chat/${network.conversationId}`} className="impl-details impl-details--modal">
-          Open the original conversation
-          <Icon name="chevronRight" size={14} />
-        </Link>
-      )}
-    </Modal>
   )
 }
 
