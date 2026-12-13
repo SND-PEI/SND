@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { canDiagnoseDeployment, evidenceSummary } from '../src/components/diagnosis/summary.js'
+import { canDiagnoseDeployment, compactDiagnosis, evidenceSummary } from '../src/components/diagnosis/summary.js'
+
+test('chat stays concise and never promotes unknown health to healthy', () => {
+  assert.deepEqual(compactDiagnosis({ health: 'healthy', summary: 'long report', cause: 'ignored' }),
+    { health: 'healthy', detail: 'The executed checks passed.' })
+  assert.equal(compactDiagnosis({ health: 'unknown' }).health, 'undetermined')
+  assert.equal(compactDiagnosis({ health: 'unhealthy', cause: 'The gNB stopped. More detail.' }).detail, 'The gNB stopped.')
+  assert.ok(compactDiagnosis({ health: 'unhealthy', cause: 'x'.repeat(500) }).detail.length <= 180)
+})
 
 test('Diagnostic is available only after deployment with a usable runtime VM', () => {
   const node = { vmid: 130, address: '10.0.0.5', state: 'running' }

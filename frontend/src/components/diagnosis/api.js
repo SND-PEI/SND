@@ -1,9 +1,9 @@
 import { apiRequest } from '../../api/client.js'
 
-export async function diagnosisRequest(path, { signal, method = 'GET', body } = {}) {
+export async function diagnosisRequest(path, { signal, method = 'GET', body, responseType = 'json' } = {}) {
   try {
     return await apiRequest(path, {
-      method, signal, body, credentials: 'omit', cache: 'no-store',
+      method, signal, body, responseType, credentials: 'omit', cache: 'no-store',
     })
   } catch (error) {
     if (error.name === 'AbortError') throw error

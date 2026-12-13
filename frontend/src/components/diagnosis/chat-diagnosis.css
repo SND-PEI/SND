@@ -13,3 +13,31 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+.diagnosis-brief {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.diagnosis-brief p:first-child { margin-top: 0; }
+.diagnosis-health { display: flex; align-items: center; gap: 7px; }
+.diagnosis-health-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.diagnosis-health--healthy .diagnosis-health-dot { background: var(--success); }
+.diagnosis-health--unhealthy .diagnosis-health-dot { background: var(--danger); }
+.diagnosis-report-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.diagnosis-report-button:hover { text-decoration: underline; }
+.diagnosis-report-button:disabled { opacity: .6; cursor: wait; }
+.diagnosis-report-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; }
+.diagnosis-pdf-tag { padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: .7rem; }

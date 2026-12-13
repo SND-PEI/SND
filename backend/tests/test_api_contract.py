@@ -121,7 +121,7 @@ def test_health_and_swagger(client):
 def test_exact_operation_inventory(openapi):
     actual = {(method, path) for path, methods in openapi['paths'].items() for method in methods}
     expected = {(method, path) for method, path, _, _ in OPERATIONS} | {('get', '/health')}
-    expected |= {('get','/diagnoses/{diagnosis_id}'), ('get','/deployments/{deployment_id}/diagnoses'),
+    expected |= {('get','/diagnoses/{diagnosis_id}'), ('get','/diagnoses/{diagnosis_id}/report'), ('get','/deployments/{deployment_id}/diagnoses'),
                  ('post','/deployments/{deployment_id}/diagnoses'), ('post','/diagnoses/{diagnosis_id}/cancel')}
     assert actual == expected
     operation_ids = [op['operationId'] for methods in openapi['paths'].values() for op in methods.values()]

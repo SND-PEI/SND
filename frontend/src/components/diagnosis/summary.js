@@ -19,3 +19,13 @@ export function evidenceSummary(evidence = []) {
     return `${name}${count}: ${states[result.status] || 'no result'}.${tested}${names}${metrics ? ` ${metrics}.` : ''}`
   }).join('\n')
 }
+
+// Keep the chat deliberately short; the PDF retains the complete original text.
+export function compactDiagnosis(result) {
+  const health = ['healthy', 'unhealthy'].includes(result.health) ? result.health : 'undetermined'
+  if (health === 'healthy') return { health, detail: 'The executed checks passed.' }
+  if (!result.cause) return { health, detail: health === 'unhealthy'
+    ? 'The cause could not be confirmed.' : 'Not enough evidence to determine the network state.' }
+  const sentence = result.cause.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0]
+  return { health, detail: sentence.length > 180 ? sentence.slice(0, 177).trimEnd() + '…' : sentence }
+}

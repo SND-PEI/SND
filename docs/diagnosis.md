@@ -301,7 +301,11 @@ After a deployment reaches `running` or `failed` and has a usable VM inventory,
 its card in the original conversation offers **Diagnostic**. Clicking it creates
 one Diagnosis job; completing a deployment never starts Diagnosis automatically.
 The queued/running indication and the final summary and probable cause appear
-inline in the same assistant message. There is no separate Diagnosis page, tab,
+inline in the same assistant message. The chat shows only network health and a
+brief probable cause (or a short confirmation when healthy). The full summary,
+evidence, measurements and references are available through the authenticated
+**Open report · PDF** action; generating a report reads the stored attempt and
+never reruns Diagnosis. Unknown health is displayed as undetermined. There is no separate Diagnosis page, tab,
 deployment picker or JSON dashboard.
 
 The chat reads existing attempts from the owned deployment API, so reloading or
