@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.models.conversation import Message
+from app.models.conversation import Conversation, Message
 from app.models.deployment import Deployment, DeploymentCheck, Node
 from app.models.job import Job, JobStep
 from app.models.network_spec import NetworkSpecModel, NetworkSpecVersion
@@ -97,6 +97,11 @@ def run_planning_job(db: Session, job: Job) -> None:
         db.flush()
         answer.text = "\n".join([result.summary, *(f"- {a}" for a in result.assumptions)])
         answer.spec_id, answer.spec_version = model.id, latest + 1
+        # The first proposal names the conversation after its network: "office-5g" -> "Office 5g".
+        conversation = db.get(Conversation, job.conversation_id)
+        if conversation.title == "New conversation":
+            words = spec.name.replace("-", " ").strip()
+            conversation.title = words[:1].upper() + words[1:]
     elif result.status == "clarification":
         answer.text = "\n".join(result.questions)
     else:

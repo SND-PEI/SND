@@ -2,17 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { createId } from './storage.js'
 import { createConversation, getConversations, sendMessage } from '../api/conversations.js'
 
-// Same rule as the backend, which saves the title from the first message.
-const NEW_TITLE = 'New conversation'
-const TITLE_MAX_LENGTH = 60
-
-function makeTitle(text) {
-  const firstLine = text.trim().split('\n')[0]
-  return firstLine.length > TITLE_MAX_LENGTH
-    ? `${firstLine.slice(0, TITLE_MAX_LENGTH).trimEnd()}…`
-    : firstLine
-}
-
 export function useConversations() {
   const [conversations, setConversations] = useState([])
   const [conversationsLoading, setConversationsLoading] = useState(true)
@@ -96,8 +85,6 @@ export function useConversations() {
         role: 'user',
         text,
       })
-      // Show the title the backend just saved, without reloading the list.
-      updateConversation(id, (c) => (c.title === NEW_TITLE ? { title: makeTitle(text) } : {}))
 
       return {
         conversationId: id,
@@ -140,6 +127,11 @@ export function useConversations() {
     setNetworkSpecs((current) => ({ ...current, ...Object.fromEntries(entries) }))
   }, [])
 
+  // The worker names a conversation after its first proposal; the chat passes the new title here.
+  const setConversationTitle = useCallback((conversationId, title) => {
+    setConversations((cs) => cs.map((c) => (c.id === conversationId ? { ...c, title } : c)))
+  }, [])
+
   const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt)
 
   return {
@@ -149,5 +141,6 @@ export function useConversations() {
     addBackendMessages,
     networkSpecs,
     addNetworkSpecs,
+    setConversationTitle,
   }
 }

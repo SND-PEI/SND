@@ -5,7 +5,7 @@ import ProposalView from '../ProposalView.jsx'
 import logo from '../../assets/logo.png'
 import './chat.css'
 import { useJobStatus } from '../../hooks/useJobStatus.js'
-import { getMessages } from '../../api/conversations.js'
+import { getConversation, getMessages } from '../../api/conversations.js'
 import { getNetworkSpecVersion, createConfigGeneration } from '../../api/networkSpecs.js'
 import { downloadConfigGeneration } from '../../api/configurations.js'
 import { retryJob } from '../../api/jobs.js'
@@ -142,6 +142,7 @@ function ChatPage() {
     addBackendMessages,
     networkSpecs,
     addNetworkSpecs,
+    setConversationTitle,
     user,
   } = useOutletContext()
   const navigate = useNavigate()
@@ -351,6 +352,11 @@ function ChatPage() {
         addNetworkSpecs(specs)
         addBackendMessages(id, result)
 
+        // A first proposal renames the conversation; the sidebar shows it without a reload.
+        getConversation(id)
+          .then(({ title }) => active && setConversationTitle(id, title))
+          .catch((error) => console.error('Failed to refresh the conversation title: ', error))
+
         // Only mark as completed after all requests succeed.
         fetchedMessagesForJobRef.current = key
 
@@ -387,6 +393,7 @@ function ChatPage() {
     id,
     addBackendMessages,
     addNetworkSpecs,
+    setConversationTitle,
     planningResultRetry,
   ])
 
