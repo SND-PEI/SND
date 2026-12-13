@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-snd}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks: [database]
@@ -19,11 +19,16 @@ services:
     restart: unless-stopped
 
   backend:
+    image: snd-app
     build:
       context: ../..
       dockerfile: backend/Dockerfile
+      args:
+        SND_UID: ${SND_UID:-1000}
+    # Bring the database to the latest migration before the API starts.
+    command: ["sh", "-c", "python -m alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?Defina POSTGRES_USER}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?Defina POSTGRES_DB}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?Defina POSTGRES_USER}:${POSTGRES_PASSWORD:-snd}@db:5432/${POSTGRES_DB:?Defina POSTGRES_DB}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     networks: [database, web]
@@ -36,6 +41,28 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+    restart: unless-stopped
+
+  # Runs the planning, deployment and stop jobs the API queues.
+  worker:
+    image: snd-app
+    command: ["python", "-m", "worker.jobs"]
+    # Planner, Proxmox and SSH settings from the repo-root .env (git-ignored).
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?Defina POSTGRES_USER}:${POSTGRES_PASSWORD:-snd}@db:5432/${POSTGRES_DB:?Defina POSTGRES_DB}
+      SND_SSH_KEY: /run/snd/ssh_key
+    volumes:
+      - ${SND_SSH_KEY:?Defina SND_SSH_KEY (private key for the SND VMs)}:/run/snd/ssh_key:ro
+    # database: the jobs table; web: a network with a way out (Skynet, Proxmox through the host's VPN).
+    networks: [database, web]
+    # Passes docker stop's SIGTERM to the worker (a process with pid 1 ignores it otherwise).
+    init: true
+    depends_on:
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
   frontend:
