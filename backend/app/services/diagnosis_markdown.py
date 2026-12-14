@@ -8,7 +8,11 @@ def build_diagnosis_markdown(record):
 
     def literal(value):
         # Stored observations are text, never Markdown/HTML instructions.
-        return re.sub(r'([\\`*_{}\[\]<>()#+.!|~>-])', r'\\\1', str(value))
+        value = re.sub(r'([\\`*_\[\]<>!])', r'\\\1', str(value))
+        # Ordinary punctuation in timestamps, addresses and prose stays readable.
+        value = re.sub(r'(?m)^([ \t]{0,3})(#{1,6}|[-+])(?=[ \t]|$)', r'\1\\\2', value)
+        value = re.sub(r'(?m)^([ \t]{0,3}\d{1,9})([.)])(?=[ \t]|$)', r'\1\\\2', value)
+        return re.sub(r'(?m)^([ \t]{0,3})-(?=(?:[ \t]*-){2,}[ \t]*$)', r'\1\\-', value)
 
     def text(value):
         lines.extend([literal(value), ''])
@@ -49,8 +53,6 @@ def build_diagnosis_markdown(record):
         for source in result.knowledge_sources:
             text(f'{source.id} · {source.source}')
             text(source.content)
-    heading('Complete stored record')
-    structured(record.model_dump(mode='json'))
     heading('Analysis and interpretation')
     if result:
         text(result.summary)
@@ -62,7 +64,8 @@ def build_diagnosis_markdown(record):
     else:
         text('The diagnosis did not produce a final analysis. Only the collected observations are available.')
     heading('Report summary')
-    text(f'Execution: {record.status.value}. Network: {result.health if result else "undetermined"}.')
+    health = result.health if result and result.health in ('healthy', 'unhealthy') else 'undetermined'
+    text(f'Execution: {record.status.value}. Network: {health}.')
     checks = [check for item in record.evidence if isinstance(item.output, dict)
               for check in item.output.get('checks', []) if isinstance(check, dict)]
     if checks:

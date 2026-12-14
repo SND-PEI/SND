@@ -7,6 +7,7 @@ from app.main import app
 from app.api.dependencies import authenticated_user
 from app.db.session import get_db
 from app.services.diagnosis_markdown import build_diagnosis_markdown
+from shared.models.diagnosis import DiagnosisEvidence
 from shared.models.diagnosis_record import DiagnosisRecord
 
 
@@ -23,8 +24,8 @@ def test_report_is_markdown_with_full_unicode_text_and_literal_markup():
     result = build_diagnosis_markdown(row)
     assert result.startswith('# SND · Diagnosis report')
     text = result
-    assert r'ação \<b\>literal\</b\> & values\.' in text
-    assert 'Complete stored record' in text
+    assert r'ação \<b\>literal\</b\> & values.' in text
+    assert 'Complete stored record' not in text
     assert str(row.id) in text
     assert 'Long evidence description.' in text
 
@@ -77,11 +78,44 @@ def test_multiple_causes_and_final_analysis_follow_the_test_results():
 
 def test_model_markup_is_literal_and_cannot_break_out_of_json_fences():
     row = record()
+    row.evidence = [DiagnosisEvidence(id='e1', tool='read_logs', output={'line': '```'})]
     row.result.summary = '# Fake section\n![pixel](https://example.test/track)\n<script>alert(1)</script>\n```\nend'
     text = build_diagnosis_markdown(row)
     analysis = text[text.rindex('## Analysis and interpretation'):]
     assert r'\# Fake section' in analysis
-    assert r'\!\[pixel\]\(https://example\.test/track\)' in analysis
-    assert r'\<script\>alert\(1\)\</script\>' in analysis
+    assert r'\!\[pixel\](https://example.test/track)' in analysis
+    assert r'\<script\>alert(1)\</script\>' in analysis
     assert '\n````json\n' in text  # A longer fence protects embedded backticks in JSON.
     assert '\n````\n' in text
+
+
+def test_plain_download_preserves_timestamps_addresses_and_prose():
+    row = record()
+    row.created_at = datetime(2026, 12, 14, 14, 52, 20, 282804, tzinfo=timezone.utc)
+    row.result.summary = 'AMF stopped at 10.0.0.5 (pid 123). A+B; core-service; 1.5 Mbps.'
+    text = build_diagnosis_markdown(row)
+    assert 'Created: 2026-12-14T14:52:20.282804+00:00' in text
+    assert f'Diagnosis: {row.id}' in text
+    assert row.result.summary in text
+    assert 'Network: undetermined.' in text
+    assert 'Network: unknown' not in text
+
+
+def test_line_markers_are_escaped_without_escaping_inline_punctuation():
+    row = record()
+    row.result.summary = '# Heading\n## Heading\n- item\n+ item\n1. item\n2) item\n---\n> quote\n\nAMF - stopped + SMF (pid 1).'
+    text = build_diagnosis_markdown(row)
+    analysis = text[text.index('## Analysis and interpretation'):]
+    for line in [r'\# Heading', r'\## Heading', r'\- item', r'\+ item', r'1\. item', r'2\) item', r'\---', r'\> quote']:
+        assert line in analysis
+    assert 'AMF - stopped + SMF (pid 1).' in analysis
+
+
+def test_each_evidence_payload_is_exported_once():
+    row = record()
+    row.evidence = [DiagnosisEvidence(id='e1', tool='read_logs', output={'line': 'unique-log-payload'})]
+    row.result.evidence = row.evidence
+    text = build_diagnosis_markdown(row)
+    assert text.count('unique-log-payload') == 1
+    assert text.count('### Evidence e1') == 1
+    assert 'Complete stored record' not in text

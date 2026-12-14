@@ -392,3 +392,8 @@ The report presents the recorded tests and measurements, then the stored detaile
 analysis and supporting evidence references, ending with a concise report summary.
 Export does not invoke the model again. While an attempt runs, the chat shows only
 its progress message, consistent with #113; raw checks remain in the report.
+
+The downloadable Markdown preserves ordinary punctuation in timestamps, UUIDs,
+addresses and prose. Evidence JSON is included once under its evidence heading;
+there is no duplicate dump of the full record. Unknown health is presented as
+**undetermined** in both the chat and report.
