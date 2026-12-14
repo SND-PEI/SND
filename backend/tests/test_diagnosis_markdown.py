@@ -1,14 +1,12 @@
-import io
 from datetime import datetime, timezone
 from uuid import uuid4
 from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
-from pypdf import PdfReader
 from app.main import app
 from app.api.dependencies import authenticated_user
 from app.db.session import get_db
-from app.services.diagnosis_pdf import build_diagnosis_pdf
+from app.services.diagnosis_markdown import build_diagnosis_markdown
 from shared.models.diagnosis_record import DiagnosisRecord
 
 
@@ -20,14 +18,12 @@ def record():
                     outcome='inconclusive', health='unknown', summary='Detailed observation: ação <b>literal</b> & values.\n' + 'Long evidence description. ' * 2000))
 
 
-def test_report_is_a_readable_paginated_pdf_with_full_text():
+def test_report_is_markdown_with_full_unicode_text_and_literal_markup():
     row = record()
-    result = build_diagnosis_pdf(row)
-    assert result.startswith(b'%PDF-')
-    pdf = PdfReader(io.BytesIO(result))
-    assert len(pdf.pages) > 1
-    text = '\n'.join(page.extract_text() for page in pdf.pages)
-    assert 'ação <b>literal</b> & values.' in text
+    result = build_diagnosis_markdown(row)
+    assert result.startswith('# SND · Diagnosis report')
+    text = result
+    assert r'ação \<b\>literal\</b\> & values\.' in text
     assert 'Complete stored record' in text
     assert str(row.id) in text
     assert 'Long evidence description.' in text
@@ -51,10 +47,11 @@ def test_report_requires_auth_and_preserves_owner_lookup(monkeypatch):
             get.return_value = row
             response = client.get(f'/diagnoses/{row.id}/report')
             assert response.status_code == 200
-            assert response.headers['content-type'] == 'application/pdf'
+            assert response.headers['content-type'] == 'text/markdown; charset=utf-8'
             assert response.headers['cache-control'] == 'no-store'
             assert response.headers['content-disposition'].startswith('inline;')
-            assert response.content.startswith(b'%PDF-')
+            assert response.headers['content-disposition'].endswith('.md"')
+            assert response.text.startswith('# SND · Diagnosis report')
     finally:
         app.dependency_overrides.pop(get_db, None)
         app.dependency_overrides.pop(authenticated_user, None)
@@ -71,9 +68,20 @@ def test_multiple_causes_and_final_analysis_follow_the_test_results():
         cause='AMF is stopped. SMF is stopped.', probable_causes=['AMF is stopped', 'SMF is stopped'],
         cause_evidence_ids=['e1', 'e2'], summary='Two independent service failures were observed.\n\nBoth prevent normal session establishment; their underlying causes remain uncertain.')
     row = DiagnosisRecord.model_validate(data)
-    pdf = PdfReader(io.BytesIO(build_diagnosis_pdf(row)))
-    text = '\n'.join(page.extract_text() for page in pdf.pages)
+    text = build_diagnosis_markdown(row)
     assert text.index('Evidence and measurements') < text.rindex('Analysis and interpretation') < text.rindex('Report summary')
     ending = text[text.rindex('Report summary'):]
     assert 'AMF is stopped' in ending and 'SMF is stopped' in ending
     assert 'failed: 2' in ending
+
+
+def test_model_markup_is_literal_and_cannot_break_out_of_json_fences():
+    row = record()
+    row.result.summary = '# Fake section\n![pixel](https://example.test/track)\n<script>alert(1)</script>\n```\nend'
+    text = build_diagnosis_markdown(row)
+    analysis = text[text.rindex('## Analysis and interpretation'):]
+    assert r'\# Fake section' in analysis
+    assert r'\!\[pixel\]\(https://example\.test/track\)' in analysis
+    assert r'\<script\>alert\(1\)\</script\>' in analysis
+    assert '\n````json\n' in text  # A longer fence protects embedded backticks in JSON.
+    assert '\n````\n' in text

@@ -1,52 +1,39 @@
-"""Render a persisted, owner-authorized diagnosis without executing tools."""
-import io
+"""Export a persisted, owner-authorized diagnosis as portable Markdown."""
 import json
-from pathlib import Path
-from xml.sax.saxutils import escape
-
-import reportlab
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
-
-_fonts = Path(reportlab.__file__).parent / 'fonts'
-pdfmetrics.registerFont(TTFont('SND', str(_fonts / 'Vera.ttf')))
-pdfmetrics.registerFont(TTFont('SND-Bold', str(_fonts / 'VeraBd.ttf')))
+import re
 
 
-def build_diagnosis_pdf(record):
-    output = io.BytesIO()
-    document = SimpleDocTemplate(output, pagesize=A4, rightMargin=44, leftMargin=44,
-                                topMargin=44, bottomMargin=44, title='SND Diagnosis report', author='SND')
-    body = ParagraphStyle('body', fontName='SND', fontSize=9, leading=14, spaceAfter=8,
-                          textColor=colors.HexColor('#272039'), splitLongWords=True)
-    heading = ParagraphStyle('heading', parent=body, fontName='SND-Bold', fontSize=14,
-                             leading=20, spaceBefore=14, textColor=colors.HexColor('#6940ac'))
-    story = []
+def build_diagnosis_markdown(record):
+    lines = []
 
-    def text(value, style=body):
-        # Never interpret model text, logs or source content as report markup.
-        for line in str(value).splitlines() or ['']:
-            story.append(Paragraph(escape(line) or '&#160;', style))
+    def literal(value):
+        # Stored observations are text, never Markdown/HTML instructions.
+        return re.sub(r'([\\`*_{}\[\]<>()#+.!|~>-])', r'\\\1', str(value))
+
+    def text(value):
+        lines.extend([literal(value), ''])
+
+    def heading(value, level=2):
+        lines.extend(['#' * level + ' ' + literal(value).replace('\n', ' '), ''])
 
     def structured(value):
-        text(json.dumps(value, ensure_ascii=False, indent=2))
+        content = json.dumps(value, ensure_ascii=False, indent=2)
+        fence = '`' * max(3, max((len(m.group()) + 1 for m in re.finditer(r'`+', content)), default=3))
+        lines.extend([fence + 'json', content, fence, ''])
 
-    text('SND · Diagnosis report', heading)
+    heading('SND · Diagnosis report', 1)
     text(f'Diagnosis: {record.id}')
     text(f'Deployment: {record.deployment_id} · Revision {record.spec_version}')
     text(f'Created: {record.created_at.isoformat()} · Execution: {record.status.value}')
     result = record.result
     if record.error_code:
         text(f'Execution ended: {record.error_code}')
-    text('Evidence and measurements', heading)
+    heading('Evidence and measurements')
     if not record.evidence:
         text('No evidence collected.')
     for item in record.evidence:
-        text(f'{item.id} · {item.tool}', heading)
+        heading('Evidence ' + item.id, 3)
+        text(f'Tool: {item.tool}')
         if item.result:
             text(f'Result: {item.result.status} · {item.result.detail}')
             for metric in item.result.measurements:
@@ -58,23 +45,23 @@ def build_diagnosis_pdf(record):
                     text(f"{check.get('name', 'Check')} · {check.get('target', '')}: {state}. {check.get('detail', '')}")
         structured(item.model_dump(mode='json'))
     if result and result.knowledge_sources:
-        text('Documentary references', heading)
+        heading('Documentary references')
         for source in result.knowledge_sources:
-            text(f'{source.id} · {source.source}', heading)
+            text(f'{source.id} · {source.source}')
             text(source.content)
-    text('Complete stored record', heading)
+    heading('Complete stored record')
     structured(record.model_dump(mode='json'))
-    text('Analysis and interpretation', heading)
+    heading('Analysis and interpretation')
     if result:
         text(result.summary)
         if result.cause:
-            text('Probable causes', heading)
+            heading('Probable causes', 3)
             text(result.cause)
         if result.cause_evidence_ids:
             text('Supporting evidence: ' + ', '.join(result.cause_evidence_ids))
     else:
         text('The diagnosis did not produce a final analysis. Only the collected observations are available.')
-    text('Report summary', heading)
+    heading('Report summary')
     text(f'Execution: {record.status.value}. Network: {result.health if result else "undetermined"}.')
     checks = [check for item in record.evidence if isinstance(item.output, dict)
               for check in item.output.get('checks', []) if isinstance(check, dict)]
@@ -88,16 +75,5 @@ def build_diagnosis_pdf(record):
             text(cause)
     else:
         text('A probable cause could not be established from the available evidence.')
-    story.append(Spacer(1, 10))
     text('Health describes the executed observations. Unmeasured performance is outside their scope.')
-
-    def footer(canvas, doc):
-        canvas.saveState()
-        canvas.setFont('SND', 8)
-        canvas.setFillColor(colors.HexColor('#665c7c'))
-        canvas.drawString(44, 25, 'SND · Diagnosis')
-        canvas.drawRightString(A4[0] - 44, 25, f'Page {doc.page}')
-        canvas.restoreState()
-
-    document.build(story, onFirstPage=footer, onLaterPages=footer)
-    return output.getvalue()
+    return '\n'.join(lines)

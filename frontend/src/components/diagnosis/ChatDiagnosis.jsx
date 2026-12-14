@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { diagnosisRequest } from './api.js'
 import { compactDiagnosis } from './summary.js'
+import Modal from '../Modal.jsx'
+import Markdown from 'react-markdown'
 import './chat-diagnosis.css'
 
 const active = row => row && ['pending', 'running'].includes(row.status)
@@ -18,7 +20,7 @@ export default function ChatDiagnosis({ deploymentId, available }) {
   const mutation = useRef(null)
   const reportBlob = useRef(null)
   const reportRequest = useRef(null)
-  const [report, setReport] = useState({ loading: false, error: '', url: '' })
+  const [report, setReport] = useState({ loading: false, error: '', url: '', text: '', open: false })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -44,8 +46,7 @@ export default function ChatDiagnosis({ deploymentId, available }) {
 
   useEffect(() => () => {
     mutation.current?.abort()
-    reportRequest.current?.controller.abort()
-    reportRequest.current?.tab?.close()
+    reportRequest.current?.abort()
     if (reportBlob.current) URL.revokeObjectURL(reportBlob.current)
   }, [])
 
@@ -79,27 +80,30 @@ export default function ChatDiagnosis({ deploymentId, available }) {
   if (!available && !row) return null
   const compact = row?.result ? compactDiagnosis(row.result) : null
 
+  function closeReport() {
+    reportRequest.current?.abort()
+    reportRequest.current = null
+    setReport(current => ({ ...current, loading: false, open: false }))
+  }
+
   async function openReport() {
     if (reportRequest.current) return
     const controller = new AbortController()
-    const tab = window.open('about:blank', '_blank')
-    reportRequest.current = { controller, tab }
-    if (tab) { tab.opener = null; tab.document.title = 'Loading diagnosis report…' }
-    setReport({ loading: true, error: '', url: '' })
+    reportRequest.current = controller
+    setReport(current => ({ ...current, loading: true, error: '', open: true }))
     try {
       const blob = await diagnosisRequest(`/diagnoses/${row.id}/report`, { responseType: 'blob', signal: controller.signal })
+      if (blob.type.split(';')[0] !== 'text/markdown') throw new Error('Invalid Markdown report.')
+      const text = await blob.text()
       if (controller.signal.aborted) return
-      if (blob.type !== 'application/pdf') throw new Error('Invalid PDF report.')
       if (reportBlob.current) URL.revokeObjectURL(reportBlob.current)
       const url = URL.createObjectURL(blob)
       reportBlob.current = url
-      if (tab && !tab.closed) tab.location.replace(url)
-      setReport({ loading: false, error: '', url: tab && !tab.closed ? '' : url })
+      setReport({ loading: false, error: '', url, text, open: true })
     } catch (error) {
-      tab?.close()
-      if (!controller.signal.aborted) setReport({ loading: false, error: error.message, url: '' })
+      if (!controller.signal.aborted) setReport({ loading: false, error: error.message, url: '', text: '', open: true })
     } finally {
-      reportRequest.current = null
+      if (reportRequest.current === controller) reportRequest.current = null
     }
   }
 
@@ -135,12 +139,32 @@ export default function ChatDiagnosis({ deploymentId, available }) {
         )}
         {row && !active(row) && (
           <button type="button" className="diagnosis-report-button" onClick={openReport} disabled={report.loading}>
-            <span aria-hidden="true">↗</span> {report.loading ? 'Preparing report…' : 'Open report'}
-            <span className="diagnosis-pdf-tag">PDF</span>
+            <span aria-hidden="true">↗</span> {report.loading ? 'Preparing report…' : 'View report'}
+            <span className="diagnosis-format-tag">MD</span>
           </button>
         )}
-        {report.error && <p role="alert">{report.error}</p>}
-        {report.url && <p><a href={report.url} target="_blank" rel="noopener noreferrer">Open PDF report</a></p>}
+        {report.open && (
+          <Modal title="Diagnosis report" onClose={closeReport} size="lg">
+            {report.loading ? <p role="status">Loading report…</p> : report.error ? (
+              <div role="alert"><p>{report.error}</p>
+                <button type="button" className="btn-secondary" onClick={openReport}>Retry report</button>
+              </div>
+            ) : (
+              <>
+                <div className="diagnosis-report-actions">
+                  <a className="btn-secondary" href={report.url} download={`snd-diagnosis-${row.id}.md`}>Download .md</a>
+                </div>
+                <article className="diagnosis-report-content">
+                  <Markdown skipHtml components={{
+                    a: ({ children }) => <span>{children}</span>,
+                    img: () => null,
+                    pre: ({ children }) => <details><summary>Technical details</summary><pre>{children}</pre></details>,
+                  }}>{report.text}</Markdown>
+                </article>
+              </>
+            )}
+          </Modal>
+        )}
 
       </div>
     </section>

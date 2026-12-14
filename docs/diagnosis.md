@@ -304,7 +304,7 @@ The queued/running indication and the final summary and probable cause appear
 inline in the same assistant message. The chat shows only network health and a
 brief probable cause (or a short confirmation when healthy). The full summary,
 evidence, measurements and references are available through the authenticated
-**Open report · PDF** action; generating a report reads the stored attempt and
+**View report · MD** action; generating a report reads the stored attempt and
 never reruns Diagnosis. Unknown health is displayed as undetermined. There is no separate Diagnosis page, tab,
 deployment picker or JSON dashboard.
 
@@ -387,6 +387,7 @@ New diagnoses provide `probable_causes`: one short clause for each independently
 evidenced problem. The chat preserves all of these clauses; older records without
 this optional field retain their original cause text instead of losing later
 sentences. Healthy and inconclusive results cannot claim probable causes.
+The Markdown report opens formatted in a modal over the chat, with a `.md` download option.
 The report presents the recorded tests and measurements, then the stored detailed
 analysis and supporting evidence references, ending with a concise report summary.
 Export does not invoke the model again. While an attempt runs, the chat shows only

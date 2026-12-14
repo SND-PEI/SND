@@ -20,7 +20,7 @@ export function evidenceSummary(evidence = []) {
   }).join('\n')
 }
 
-// Keep the chat deliberately short; the PDF retains the complete original text.
+// Keep the chat deliberately short; the Markdown report retains the complete original text.
 export function compactDiagnosis(result) {
   const health = ['healthy', 'unhealthy'].includes(result.health) ? result.health : 'undetermined'
   if (health === 'healthy') return { health, detail: 'The executed checks passed.' }
