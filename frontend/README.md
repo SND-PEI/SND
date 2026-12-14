@@ -1,20 +1,29 @@
 # frontend
 
-self network deployer (snd) frontend prototype built with react.
+React (Vite) web app of SND: sign up / log in, chat with the Planner, deploy a
+proposal, follow steps and checks, run Diagnostic and stop the network. All data
+comes from the backend API under `/api/`.
+
+In docker compose (see the main README) it is built and served by Nginx on
+http://127.0.0.1:5173, which forwards `/api/` to the backend.
 
 ## develop
+
+Needs the backend running on http://127.0.0.1:8000 (for example
+`docker compose up -d db backend worker`).
 
 ```bash
 cd frontend
 npm install
-npm run start
+npm run dev
 ```
 
-## lint
+## lint and tests
 
 ```bash
 cd frontend
 npm run lint
+node --test tests/
 ```
 
 ## test production build

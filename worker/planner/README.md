@@ -211,14 +211,16 @@ não expõe nem grava a proposta inválida como sucesso.
 
 Perguntas são JSON estruturado; no `--chat`, a resposta seguinte do utilizador e
 as perguntas anteriores entram no histórico. Com persistência, a resposta validada
-é guardada como JSON no texto de Message. Ainda NÃO são criadas linhas nas tabelas
-network_specs/network_spec_versions nem gerido versionamento de planos na BD.
-`revision` continua a ser o campo do contrato, não uma versão persistida automaticamente.
+é guardada como JSON no texto de Message. Na aplicação web, o job de planeamento
+(`worker/jobs.py`) guarda cada proposta como a versão seguinte (`validated`) da network
+spec da conversa, em `network_spec_versions`. `revision` continua a ser o campo do
+contrato; a versão persistida é atribuída pela BD.
 
 Validação do contrato não garante que os requisitos do utilizador foram todos
 satisfeitos, que o dimensionamento é adequado ou que existem recursos reserváveis.
-As observações das tools não são reservas. Faltam verificação pelo Resource Manager,
-revisão/aprovação na aplicação e integração com o Deployer. Não há aprovação automática.
+As observações das tools não são reservas: não há Resource Manager que reserve
+recursos antes do deploy. A aprovação é feita pelo utilizador na aplicação, antes do
+deploy pelo worker; não há aprovação automática.
 
 ```bash
 python -m pytest tests/test_planner_plans.py -q
@@ -236,7 +238,8 @@ sobre o histórico. Campos omitidos são propostos como pressupostos, não trata
 perguntas obrigatórias. Para uma rede básica, o prompt dá referências de laboratório:
 PLMN 001/01, TAC 1, um gNB, eMBB SST 1 sem SD, DNN internet com NAT e subnet candidata
 192.168.100.0/24. Se a quantidade de UEs for omitida, propõe um UE. Valores explícitos
-do utilizador prevalecem sobre essas referências. Nomes, grupos e distribuição de serviços fica limitada a uma VM no MVP.
+do utilizador prevalecem sobre essas referências. A distribuição usa uma VM por omissão, ou três VMs (core, gNB e UEs, cada um na sua)
+quando o utilizador o pede; outras distribuições levam a um pedido de esclarecimento.
 
 `assumptions` deve distinguir essas escolhas dos requisitos fornecidos. Contradições ou
 requisitos explícitos incompatíveis exigem esclarecimento; o modelo não os deve alterar
@@ -305,7 +308,8 @@ O diagnóstico não repara automaticamente JSON nem aceita planos inválidos.
 
 O contrato exige um gNB, IDs/nomes DNN seguros, no máximo 1024 UEs por grupo e
 no total, e capacidade por DNN de `num_addresses - 3`. A proposta do Planner
-exige uma única VM. Os quatro cenários s1–s4 são carregados e validados para
+usa uma VM ou três VMs (core / gNB / UEs), as únicas distribuições aceites pelo deploy
+(`worker/config_generator/render.py`, `vm_count`). Os quatro cenários s1–s4 são carregados e validados para
 compor os exemplos do prompt; pedidos explícitos prevalecem sobre exemplos.
 
 Pedidos HTTP ao modelo repetem apenas falhas transitórias (429, 500, 502, 503,

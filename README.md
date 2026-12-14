@@ -1,103 +1,107 @@
-# SND
+# SND — Self Network Deployer
 
-## Configuração da Infraestrutura Proxmox — MVP
+Describe a 5G laboratory network in plain language and SND plans it, deploys it on
+Proxmox and checks that it works:
 
-Os valores atuais da infraestrutura para o MVP são:
+1. **Chat:** the Planner agent (Skynet LLM, Proxmox resources and RAG) turns the
+   request into a validated `NetworkSpec` proposal.
+2. **Deploy:** after the user approves it, the worker clones the VMs on Proxmox and
+   configures Open5GS 2.8 and UERANSIM 3.3 with Ansible.
+3. **Checks:** `snd-check` validates the network (NFs, registration, PDU sessions,
+   slices, ping and optional iperf3).
+4. **Diagnostic:** on demand, the Diagnosis agent explains failures from the
+   recorded checks and logs.
+5. **Stop:** deletes the deployment's VMs.
 
-- **Node:** `flux-node5`
-- **Template:** Ubuntu 24.04 sem GUI
-- **Resource Pool:** `pei-smart-networks`
-- **Storage principal:** `performance`
+Two layouts are supported: **one VM** with everything (the default), or **three VMs**
+with the core, the gNB and the UEs each on their own VM.
 
-Todas as VMs utilizarão o mesmo template base. O Planner será responsável por
-planear os recursos necessários, a quantidade de VMs e a distribuição dos
-serviços pelas VMs, respeitando estas configurações.
+## Run the whole stack
 
-Os parâmetros de infraestrutura e autenticação são configuráveis por ambiente.
-Consultar [a configuração partilhada do Proxmox](docs/proxmox.md) e o
-[ficheiro de exemplo](.env.example). O cliente Proxmox e a execução automática
-de deployments serão integrados em alterações posteriores.
-
-## Correr a API
-
-Com Python 3.11 ou superior, executar na raiz do projeto:
+Requirements: Docker with Compose, access to the Proxmox cluster (VPN) and to the
+university Skynet/embedding APIs, and an SSH key pair for the SND VMs.
 
 ```bash
-python3 -m venv backend/.venv
-source backend/.venv/bin/activate
+cp .env.example .env      # fill in Proxmox, Skynet, embeddings and SND_SSH_KEY; never commit it
+docker compose up -d --build
+```
+
+| Service | What it does | Address |
+|---|---|---|
+| `frontend` | React app served by Nginx; `/api/` goes to the backend | http://127.0.0.1:5173 |
+| `backend` | FastAPI; runs `alembic upgrade head` before starting | http://127.0.0.1:8000/docs |
+| `worker` | builds the RAG index, then runs planning, deployment, stop and diagnosis jobs | — |
+| `db` | PostgreSQL (jobs, specs, deployments, RAG vectors) | internal only |
+
+Open the frontend, create an account, describe the network in the chat
+(for example *"Create a 5G lab network with 10 UEs"*), then **Deploy**, follow the
+steps and checks, run **Diagnostic** if needed and **Stop** to delete the VMs.
+
+After pulling new code, rebuild with `docker compose up -d --build`. The RAG index is
+rebuilt automatically when the documents in `worker/rag/knowledge/` change; to force
+it: `docker compose exec worker python -m worker.rag.index --force`.
+
+Proxmox settings: [docs/proxmox.md](docs/proxmox.md).
+
+## Documentation
+
+| Topic | Where |
+|---|---|
+| REST API | [docs/api-contract.md](docs/api-contract.md) and Swagger at `/docs` |
+| NetworkSpec v3 contract | [shared/models/README.md](shared/models/README.md), [shared/schemas/README.md](shared/schemas/README.md) |
+| Planner agent | [worker/planner/README.md](worker/planner/README.md) |
+| Plugins | [worker/planner/plugins/README.md](worker/planner/plugins/README.md) |
+| RAG | [worker/rag/README.md](worker/rag/README.md) |
+| Diagnosis | [docs/diagnosis.md](docs/diagnosis.md) |
+| Proxmox | [docs/proxmox.md](docs/proxmox.md), [infrastructure/proxmox/README.md](infrastructure/proxmox/README.md) |
+| Manual Open5GS/UERANSIM setup (reference) | [docs/runbook.md](docs/runbook.md) |
+| Frontend development | [frontend/README.md](frontend/README.md) |
+
+## Development without Docker
+
+Python 3.12 or later, from the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --app-dir backend --reload
+export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
+alembic upgrade head
+python -m uvicorn app.main:app --app-dir backend --reload   # API
+PYTHONPATH=.:backend python -m worker.jobs                  # worker, in another terminal
 ```
 
-Swagger: http://127.0.0.1:8000/docs
-
-## Comandos do Planner
-
-Executar na raiz do projeto, com o ambiente virtual ativo e o `.env` configurado
-conforme o [README do Planner](worker/planner/README.md).
-Os comandos de execução usam as APIs reais; `--demo-proxmox` usa um catálogo de
-plugins em memória, sem precisar da BD, mas não simula o Proxmox.
-
-Consultar recursos e receber uma explicação em texto:
+Tests:
 
 ```bash
+python -m pytest -q tests
+cd backend && python -m pytest -q tests
+cd frontend && npm install && npm run lint && node --test tests/ && npm run build
+```
+
+## Planner from the command line
+
+Useful to test the Planner without the web app. Run from the repository root with the
+virtual environment active and `.env` filled in, as described in the
+[Planner README](worker/planner/README.md). `--demo-proxmox` uses an in-memory plugin
+catalog (no database), but the Proxmox and model calls are real.
+
+```bash
+# Ask about the current CPU, RAM and storage
 python -m worker.planner --demo-proxmox "Consulta os recursos atuais de CPU, RAM e armazenamento."
-```
 
-Abrir uma conversa com histórico apenas durante a sessão (`/sair` termina):
-
-```bash
-python -m worker.planner --demo-proxmox --chat
-```
-
-Adicionar pesquisa na documentação RAG à conversa (requer índice preparado):
-
-```bash
+# Chat with session-only history (/sair to quit), optionally with RAG
 python -m worker.planner --demo-proxmox --with-rag --chat
-```
 
-Gerar propostas em JSON com NetworkSpec validado, consultando Proxmox e RAG.
-Também pode devolver pedidos de esclarecimento ou um motivo de bloqueio:
-
-```bash
+# Generate validated NetworkSpec proposals (or clarification requests)
 python -m worker.planner --demo-proxmox --with-rag --plan --chat
-```
 
-Executar o mesmo modo e guardar respostas inválidas em `.planner-debug/`
-para diagnosticar erros de JSON ou validação:
-
-```bash
+# Same, saving invalid model answers to .planner-debug/
 python -m worker.planner --demo-proxmox --with-rag --plan --chat --debug
-```
 
-Gerar uma proposta com um único pedido, sem abrir uma conversa:
-
-```bash
+# One request, no chat
 python -m worker.planner --demo-proxmox --with-rag --plan "Quero uma rede 5G de laboratório com 10 UEs. Escolhe os restantes parâmetros."
-```
 
-Usar os plugins ativos na BD e guardar o histórico para um utilizador existente
-(requer `DATABASE_URL`, migrações e plugins configurados):
-
-```bash
-PYTHONPATH=backend:. python -m worker.planner --plan --user-id UUID_DO_UTILIZADOR --chat
-```
-
-Retomar uma conversa guardada, usando o ID apresentado na execução anterior:
-
-```bash
-PYTHONPATH=backend:. python -m worker.planner --plan --user-id UUID_DO_UTILIZADOR --conversation-id UUID_DA_CONVERSA --chat
-```
-
-Ver todas as opções disponíveis:
-
-```bash
+# All options
 python -m worker.planner --help
-```
-
-Executar os testes do agente, propostas e histórico com respostas simuladas,
-sem contactar as APIs reais:
-
-```bash
-python -m pytest tests/test_planner_agent.py tests/test_planner_plans.py tests/test_planner_history.py -q
 ```
