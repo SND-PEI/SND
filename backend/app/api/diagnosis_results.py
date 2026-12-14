@@ -1,11 +1,28 @@
 """Authenticated persisted Diagnosis queries; no client-supplied runtime targets."""
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from app.api.dependencies import DB, CurrentUser, resource_id
 from app.repositories.diagnosis_repository import SQLAlchemyDiagnosisRepository
 from shared.interfaces.diagnosis_repository import DiagnosisAccessError
 from shared.models.diagnosis_record import DiagnosisRecord
 
 router = APIRouter(tags=['Diagnoses'])
+
+
+@router.get('/diagnoses/{diagnosis_id}/report', response_class=Response,
+            summary='Open the detailed diagnosis report',
+            responses={200: {'content': {'text/markdown': {}}}})
+async def diagnosis_report(diagnosis_id: str, db: DB, user: CurrentUser):
+    from starlette.concurrency import run_in_threadpool
+    from app.services.diagnosis_markdown import build_diagnosis_markdown
+    row = await SQLAlchemyDiagnosisRepository(db).get(user.id, resource_id(diagnosis_id))
+    if row is None:
+        raise HTTPException(404, 'Resource not found')
+    content = await run_in_threadpool(build_diagnosis_markdown, row)
+    return Response(content, media_type='text/markdown', headers={
+        'Content-Disposition': f'inline; filename="snd-diagnosis-{row.id}.md"',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+    })
 
 
 @router.get('/diagnoses/{diagnosis_id}', response_model=DiagnosisRecord,

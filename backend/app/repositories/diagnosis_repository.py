@@ -145,7 +145,8 @@ class SQLAlchemyDiagnosisRepository:
             raise DiagnosisConflictError('Result identity does not match diagnosis.')
         data = result.model_dump(mode='json')
         if 'outcome' in row.result:
-            if row.result == data:
+            # Compare validated values: older records may omit newly optional fields.
+            if DiagnosisResult.model_validate(row.result).model_dump(mode='json') == data:
                 return await self._view(row)
             raise DiagnosisConflictError('Terminal result is immutable.')
         if job.status != 'running':
