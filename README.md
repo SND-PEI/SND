@@ -31,7 +31,7 @@ docker compose up -d --build
 | `frontend` | React app served by Nginx; `/api/` goes to the backend | http://127.0.0.1:5173 |
 | `backend` | FastAPI; runs `alembic upgrade head` before starting | http://127.0.0.1:8000/docs |
 | `worker` | builds the RAG index, then runs planning, deployment, stop and diagnosis jobs | — |
-| `db` | PostgreSQL (jobs, specs, deployments, RAG vectors) | internal only |
+| `db` | PostgreSQL (users, conversations, jobs, specs, deployments, diagnoses) | internal only |
 
 Open the frontend, create an account, describe the network in the chat
 (for example *"Create a 5G lab network with 10 UEs"*), then **Deploy**, follow the
