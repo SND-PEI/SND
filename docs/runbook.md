@@ -1,5 +1,8 @@
 # Runbook: S1-S3 by hand
 
+> Reference only. SND deploys this automatically (Proxmox template + Ansible in
+> `infrastructure/ansible/`); use this page to understand or debug a deployment by hand.
+
 Versions: Ubuntu 24.04 LTS, MongoDB 8.0, Open5GS 2.8.0 (PPA), UERANSIM v3.3.0.
 VM: 2 vCPU, 4 GB RAM, 30 GB disk, CPU type `host` (MongoDB needs AVX), user `atnoguser` with SSH key.
 

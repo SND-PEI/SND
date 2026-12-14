@@ -146,8 +146,9 @@ deve respeitar também as limitações descritas em
 
 `memory_mib` e `disk_mib` são inteiros em MiB (1 MiB = 1 048 576 bytes).
 As propriedades Python `memory_bytes` e `disk_bytes` não acrescentam campos ao JSON.
-O Planner MVP propõe uma VM do template 136 (`snd-template-v2`): 2 vCPUs,
-4096 MiB de RAM e 41472 MiB de disco. Não redimensiona o clone.
+O Planner MVP propõe uma VM (ou três, core / gNB / UEs, quando pedido) do
+template 136 (`snd-template-v2`), cada uma com 2 vCPUs, 4096 MiB de RAM e
+41472 MiB de disco. Não redimensiona o clone.
 
 A versão 3 substitui `memory_mb`/`disk_gb`; payloads v2 são rejeitados, não
 reinterpretados. Para dados antigos, confirmar primeiro as unidades reais:

@@ -1,3 +1,5 @@
+> **Archived (2026-12-01 work log).** Kept for history; branches, commits and pending items below are outdated. Current Planner documentation: [worker/planner/README.md](../../worker/planner/README.md).
+
 # SND — contexto para continuar o Planner
 
 Atualizado em 2026-11-21. Repositório: `/home/kiko/Desktop/SND`, GitHub `SND-PEI/SND`.

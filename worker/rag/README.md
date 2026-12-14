@@ -2,15 +2,13 @@
 
 ## Origem
 
-Integração seletiva dos ficheiros `worker/rag/` e `tests/test_rag.py` da branch
-`origin/feature/rag-pgvector`, commit `5d8db52`. Esta inclui o trabalho de
-`feature/rag` (`53c6013`) e `feature/rag-store` (`0f31420`). Não foi feito merge
-completo nem copiadas alterações de infraestrutura de outras branches.
+Junta o trabalho das branches de RAG (chunking, embeddings, armazenamento em ficheiro
+e pgvector), adaptado ao Planner e ao Diagnosis.
 
-Reutilizados: chunking Markdown, documentos, ItEmbedder, KnowledgeIndex,
-serialização do índice, retrieve_for_agent, PgVectorIndex e testes do colega.
-Adaptações: modelo IT obrigatório sem fallback, validação de vetores, identidade
-do índice inclui endpoint/modelo, escrita atómica e separação entre preparação
+Componentes: chunking Markdown, documentos, ItEmbedder, KnowledgeIndex,
+serialização do índice, retrieve_for_agent e PgVectorIndex. Características:
+modelo IT obrigatório sem fallback, validação de vetores, identidade do índice
+inclui endpoint/modelo, escrita atómica e separação entre preparação
 e pesquisa. TF-IDF permanece como implementação explícita usada pelos testes;
 nunca é selecionado automaticamente em produção ou em caso de falha.
 
@@ -37,6 +35,11 @@ essa configuração será confirmada com o modelo escolhido antes do teste real.
 source .venv/bin/activate
 python -m worker.rag.index
 ```
+
+Com docker compose, o serviço `worker` corre este comando ao arrancar; um índice
+atualizado (mesmos documentos e mesmo modelo) é mantido, por isso basta
+`docker compose up -d --build` depois de alterar `knowledge/`. Para forçar:
+`docker compose exec worker python -m worker.rag.index --force`.
 
 Este comando contacta o modelo para indexar os documentos de `knowledge/` e grava
 `.rag_index.json`. É a única operação do fluxo integrado que escreve o índice.

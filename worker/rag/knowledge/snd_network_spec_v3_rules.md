@@ -13,7 +13,7 @@ At the root of `NetworkSpec`:
   - `mcc`: 3-digit string (`^[0-9]{3}$`, default `"001"`).
   - `mnc`: 2-digit or 3-digit string (`^[0-9]{2,3}$`, default `"01"`).
 - `tac`: valid TAC values in `NetworkSpec` v3.0 are 24-bit integers between `1` and `16777215` (`0xFFFFFF`), excluding the reserved TAC value `0xFFFFFE` (`16777214`) in Open5GS AMF. Default is `1`.
-- `virtual_machines` (list of `1` to `3` `VirtualMachineSpec` objects in the schema; the current MVP deployment supports exactly one VM, so propose one VM until the team defines the multi-VM rule):
+- `virtual_machines` (list of `1` to `3` `VirtualMachineSpec` objects in the schema; the deployment accepts exactly two layouts: one VM running everything (the default), or three VMs with the core, the gNB and all UE groups each on their own VM. Use three VMs only when the user asks for them or asks to separate the core, the gNB and the UEs. Two VMs, more than three, UE groups split across VMs or a VM with nothing on it are refused):
   - Fields: `id` (unique string), `name` (non-empty string), `vcpu_count` (`int > 0`), `memory_mib` (`int > 0`), `disk_mib` (`int > 0`).
   - Fixed MVP template 136 (snd-template-v2), binary MiB units: `vcpu_count: 2`, `memory_mib: 4096`, `disk_mib: 41472`.
 - `core` (`CoreSpec`):
@@ -45,7 +45,7 @@ At the root of `NetworkSpec`:
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
   - `dnn_names`: non-empty list of unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
 
-MVP planning limits: exactly one VM and one gNB. All IDs and DNN names match
+MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and one gNB. All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters and UE group ids
 at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
