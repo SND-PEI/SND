@@ -59,7 +59,8 @@ Proxmox settings: [docs/proxmox.md](docs/proxmox.md).
 
 ## Development without Docker
 
-Python 3.12 or later, from the repository root:
+Python 3.12 or later, from the repository root. Fill in `.env` as above,
+including the embedding settings, and use a PostgreSQL database reachable from the host:
 
 ```bash
 python3 -m venv .venv
@@ -67,16 +68,24 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
 alembic upgrade head
+python -m worker.rag.index                               # required before planning; rebuild after knowledge changes
 python -m uvicorn app.main:app --app-dir backend --reload   # API
-PYTHONPATH=.:backend python -m worker.jobs                  # worker, in another terminal
 ```
 
-Tests:
+In another terminal, from the repository root, activate the same environment and
+set the same database URL before starting the worker:
 
 ```bash
-python -m pytest -q tests
-cd backend && python -m pytest -q tests
-cd frontend && npm install && npm run lint && node --test tests/ && npm run build
+source .venv/bin/activate
+export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
+PYTHONPATH=.:backend python -m worker.jobs
+```
+
+Tests, from the repository root:
+
+```bash
+python -m pytest -q tests backend/tests
+(cd frontend && npm ci && npm run lint && node --test tests/*.test.js && npm run build)
 ```
 
 ## Planner from the command line

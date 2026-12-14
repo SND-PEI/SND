@@ -23,7 +23,7 @@ npm run dev
 ```bash
 cd frontend
 npm run lint
-node --test tests/
+node --test tests/*.test.js
 ```
 
 ## test production build
