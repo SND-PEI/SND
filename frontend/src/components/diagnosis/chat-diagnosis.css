@@ -1,0 +1,56 @@
+.chat-diagnosis {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.chat-diagnosis p {
+  margin: 12px 0 0;
+  line-height: 1.6;
+}
+
+.chat-diagnosis-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.diagnosis-brief {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.diagnosis-brief p:first-child { margin-top: 0; }
+.diagnosis-health { display: flex; align-items: center; gap: 7px; }
+.diagnosis-health-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.diagnosis-health--healthy .diagnosis-health-dot { background: var(--success); }
+.diagnosis-health--unhealthy .diagnosis-health-dot { background: var(--danger); }
+.diagnosis-report-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.diagnosis-report-button:hover { text-decoration: underline; }
+.diagnosis-report-button:disabled { opacity: .6; cursor: wait; }
+.diagnosis-report-button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; }
+.diagnosis-format-tag { padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; font-size: .7rem; }
+
+.diagnosis-report-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.diagnosis-report-actions a { text-decoration: none; font-size: .85rem; }
+.diagnosis-report-content { overflow-wrap: anywhere; line-height: 1.65; }
+.diagnosis-report-content h1 { font-size: 1.4rem; }
+.diagnosis-report-content h2 { margin-top: 28px; color: var(--text-accent); font-size: 1.15rem; }
+.diagnosis-report-content h3 { font-size: 1rem; }
+.diagnosis-report-content pre { overflow-x: auto; padding: 16px; background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--radius); }
+.diagnosis-report-content code { font-size: .8rem; }
+
+.diagnosis-report-content details { margin-top: 16px; }
+.diagnosis-report-content summary { cursor: pointer; color: var(--text-muted); font-size: .85rem; }
+.diagnosis-report-content summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; }

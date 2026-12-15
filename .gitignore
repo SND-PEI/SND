@@ -1,0 +1,26 @@
+# Segredos locais; apenas o exemplo sem credenciais pode ser publicado.
+.env
+.env.*
+!.env.example
+
+# Ambiente Python e ficheiros gerados localmente.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Índice RAG gerado localmente.
+worker/rag/.rag_index.json
+worker/rag/.rag-*.tmp
+
+# Respostas inválidas do Planner: diagnóstico local opt-in.
+.planner-debug/
+
+# Local Diagnosis planning context
+/docs/diagnosis-plan.md
+
+# Private live Diagnosis observations and laboratory reports.
+.diagnosis-lab/
+
+# Local Diagnosis planning context
+/docs/diagnosis-plan.md

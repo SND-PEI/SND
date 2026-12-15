@@ -1,0 +1,44 @@
+# Clean Ubuntu 24.04 -> MongoDB + Open5GS 2.8.0. Run once, for the template.
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name: [gnupg, curl, nftables]
+    update_cache: true
+
+# MongoDB is not in Ubuntu: add its repo. Needs a CPU with AVX (Proxmox CPU type host).
+- name: Add MongoDB key
+  ansible.builtin.get_url:
+    url: https://pgp.mongodb.com/server-8.0.asc
+    dest: /etc/apt/keyrings/mongodb-server-8.0.asc
+    mode: "0644"
+
+- name: Add MongoDB repo
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/mongodb-server-8.0.asc] https://repo.mongodb.org/apt/ubuntu noble/mongodb-org/8.0 multiverse"
+    filename: mongodb-org-8.0
+
+# mongodb-org includes mongodb-database-tools (mongoimport, used to load the subscribers).
+- name: Install MongoDB
+  ansible.builtin.apt:
+    name: mongodb-org
+    update_cache: true
+
+- name: Start MongoDB at boot
+  ansible.builtin.systemd_service:
+    name: mongod
+    state: started
+    enabled: true
+
+- name: Add Open5GS repo
+  ansible.builtin.apt_repository:
+    repo: ppa:open5gs/latest
+
+# Pinned to 2.8.0 even if the PPA moves on; held so apt upgrade leaves it alone.
+- name: Install Open5GS 2.8.0
+  ansible.builtin.apt:
+    name: "open5gs=2.8.0*"
+    update_cache: true
+
+- name: Hold Open5GS packages
+  ansible.builtin.shell: apt-mark hold $(dpkg-query -W -f '${Package}\n' 'open5gs*')
+  changed_when: false

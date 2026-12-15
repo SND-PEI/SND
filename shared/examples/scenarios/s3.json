@@ -1,0 +1,23 @@
+{
+  "schema_version": "3.0",
+  "name": "s3-two-dnns",
+  "plmn": { "mcc": "001", "mnc": "01" },
+  "tac": 1,
+  "virtual_machines": [
+    { "id": "vm-1", "name": "snd-vm", "vcpu_count": 2, "memory_mib": 4096, "disk_mib": 41472 }
+  ],
+  "core": { "profile": "open5gs-5g-sa", "vm_id": "vm-1" },
+  "slices": [
+    { "id": "embb", "name": "eMBB", "sst": 1 }
+  ],
+  "dnns": [
+    { "name": "internet", "subnet": "192.168.100.0/24", "nat": true, "slice_id": "embb" },
+    { "name": "ims", "subnet": "192.168.101.0/24", "nat": false, "slice_id": "embb" }
+  ],
+  "gnbs": [
+    { "id": "gnb-1", "implementation": "ueransim", "vm_id": "vm-1", "slice_ids": ["embb"] }
+  ],
+  "ue_groups": [
+    { "id": "ues", "implementation": "ueransim", "vm_id": "vm-1", "count": 1, "dnn_names": ["internet", "ims"] }
+  ]
+}

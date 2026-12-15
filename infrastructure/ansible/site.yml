@@ -1,0 +1,21 @@
+# Every deploy: configure and start the network from render() output.
+# Run with: ansible-playbook -i inventory/dev.ini site.yml -e files_dir=/path/to/files
+- name: Core
+  hosts: core
+  become: true
+  roles: [core]
+
+- name: gNB
+  hosts: gnb
+  become: true
+  roles: [gnb]
+
+- name: UEs
+  hosts: ue
+  become: true
+  roles: [ue]
+
+- name: Checks
+  hosts: core:gnb:ue
+  become: true
+  roles: [check]

@@ -1,0 +1,29 @@
+# On 3 VMs the template's Open5GS and MongoDB also run here, unused: stop them for good.
+- name: Stop Open5GS on VMs without the core
+  ansible.builtin.shell: |
+    set -e
+    systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod
+  when: "'core' not in group_names"
+  changed_when: true
+
+- name: Create UERANSIM folder
+  ansible.builtin.file:
+    path: /etc/ueransim
+    state: directory
+    mode: "0755"
+
+- name: Copy gNB config
+  ansible.builtin.copy:
+    src: "{{ files_dir }}/etc/ueransim/gnb.yaml"
+    dest: /etc/ueransim/gnb.yaml
+    mode: "0644"
+
+# Always restart: the gNB does not reconnect by itself after the AMF restarts.
+# Only log lines after this restart count.
+- name: Restart gNB and wait for NG Setup
+  ansible.builtin.shell: |
+    start=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl restart snd-gnb
+    timeout 30 sh -c "until journalctl -u snd-gnb --since '$start' | grep -q 'NG Setup procedure is successful'; do sleep 1; done" \
+      || { echo "gNB did not connect to the AMF"; journalctl -u snd-gnb --since "$start" | tail -20; exit 1; }
+  changed_when: true
