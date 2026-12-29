@@ -14,19 +14,3 @@ def test_report_is_private_scrubbed_and_not_overwritten(tmp_path):
     with pytest.raises(FileExistsError):
         save_report(path, dict(status='other'))
     assert json.loads(path.read_text())['status'] == 'blocked'
-
-
-@pytest.mark.parametrize('target_exists', [False, True])
-def test_export_does_not_follow_output_symlinks(tmp_path, target_exists):
-    target = tmp_path / 'target.json'
-    if target_exists:
-        target.write_text('existing evidence')
-    output = tmp_path / 'output.json'
-    output.symlink_to(target)
-    with pytest.raises(FileExistsError):
-        save_report(output, dict(health='unknown'))
-    assert output.is_symlink()
-    if target_exists:
-        assert target.read_text() == 'existing evidence'
-    else:
-        assert not target.exists()

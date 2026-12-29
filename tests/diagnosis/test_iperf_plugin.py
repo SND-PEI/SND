@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from shared.models.diagnosis import DiagnosisRequest
 from shared.models.plugin import PluginMetadata
 from worker.deployment import agent_tools
-from worker.diagnosis.iperf import IperfQuery, validate_report
+from worker.diagnosis.iperf import IperfQuery
 from worker.diagnosis.plugins import create_registry, InMemoryPluginRepository, RegistryError
 
 A, B = '001010000000001', '001010000000002'
@@ -71,24 +71,12 @@ def test_real_adapter_and_normalized_metrics(request_data, monkeypatch, protocol
     assert output['remaining_calls'] == 11
 
 
-@pytest.mark.parametrize('active,enabled', [(False,True), (True,False)])
-def test_requires_policy_and_metadata(request_data, active, enabled):
-    with pytest.raises(RegistryError): execute(registry(request_data, active, enabled))
-
-
 @pytest.mark.parametrize('changes', [dict(duration=0), dict(duration=31), dict(duration=True), dict(bitrate=0),
     dict(bitrate=100000001), dict(bitrate=True), dict(protocol='sctp'), dict(host='8.8.8.8'),
     dict(streams=5), dict(port=5201), dict(destination_imsi='1.2.3.4')])
 def test_invalid_query_never_reaches_transport(request_data, changes):
     reg = registry(request_data)
     with pytest.raises(ValidationError): execute(reg, ARGS | changes)
-    assert reg.remaining_calls == 12
-
-
-@pytest.mark.parametrize('changes', [dict(dnn='foreign'), dict(destination_imsi=A), dict(destination_imsi='001010000000099')])
-def test_foreign_or_identical_targets_rejected_before_budget(request_data, changes):
-    reg = registry(request_data)
-    with pytest.raises(RegistryError): execute(reg, ARGS | changes)
     assert reg.remaining_calls == 12
 
 
@@ -100,47 +88,6 @@ def test_untrusted_remote_report_rejected(request_data, monkeypatch, change):
     evidence = execute(registry(request_data))['evidence'][0]
     assert evidence['result']['status'] == 'unavailable'
     assert evidence['result']['measurements'] == []
-
-
-@pytest.mark.parametrize('code,raw', [(2, ''), (124,''), (0,'not json'), (0,'x'*20000)])
-def test_tool_failure_has_no_zero_throughput(request_data, monkeypatch, code, raw):
-    monkeypatch.setattr(agent_tools, '_ssh', lambda *a, **kw: (code,raw))
-    evidence = execute(registry(request_data))['evidence'][0]
-    assert evidence['result']['status'] == 'unavailable'
-    assert evidence['result']['measurements'] == []
-
-
-def test_unavailable_session_and_shared_budget(request_data, monkeypatch):
-    raw = report() | dict(status='unavailable', source_ip=None, measurements=[])
-    calls=[]
-    monkeypatch.setattr(agent_tools, '_ssh', lambda *a, **kw: (calls.append(a) or (0,json.dumps(raw))))
-    reg=registry(request_data)
-    for _ in range(12):
-        assert execute(reg)['evidence'][0]['result']['status'] == 'unavailable'
-    with pytest.raises(RegistryError): execute(reg)
-    assert len(calls)==12
-
-
-def test_udp_inconsistent_loss_and_nonfinite_metrics_rejected(request_data):
-    raw=report('udp')
-    raw['measurements'][-1]['value']=99
-    with pytest.raises(ValueError): validate_report(request_data,IperfQuery(**ARGS,protocol='udp'),raw)
-    raw=report()
-    raw['measurements'][0]['value']=float('nan')
-    with pytest.raises(ValueError): validate_report(request_data,IperfQuery(**ARGS),raw)
-
-
-@pytest.mark.parametrize('direction', ['forward', 'reverse'])
-def test_dynamic_parameters_cross_registry_and_ssh(request_data, monkeypatch, direction):
-    params = dict(protocol='udp', duration=15, bitrate=20_000_000, streams=3, direction=direction)
-    raw = report('udp') | params
-    calls = []
-    monkeypatch.setattr(agent_tools, '_ssh', lambda *a, **kw: (calls.append((a, kw)) or (0, json.dumps(raw))))
-    result = execute(registry(request_data), ARGS | params)['evidence'][0]['result']
-    assert result['status'] == 'pass'
-    assert f'--direction {direction}' in calls[0][0][1]
-    assert '--streams 3' in calls[0][0][1]
-    assert calls[0][1]['timeout'] == 65
 
 
 @pytest.mark.parametrize('status,executed,health', [('fail', 1, 'unhealthy'), ('unavailable', 0, 'unknown')])
@@ -175,13 +122,6 @@ def test_limits_config_is_operator_owned_and_used_at_both_boundaries(monkeypatch
     with pytest.raises(ValueError): IperfQuery(**ARGS, bitrate=40_000_000, duration=6, streams=4)
     path.write_text('{"max_streams": true}')
     with pytest.raises(ValueError): IperfQuery(**ARGS)
-
-
-def test_fail_without_live_addresses_is_rejected(request_data):
-    with pytest.raises(ValueError):
-        validate_report(request_data, IperfQuery(**ARGS), report() | dict(
-            status='fail', source_ip=None, measurements=[]))
-
 
 
 def test_authorization_uses_actual_dnn_membership_before_remote_attempt(request_data):

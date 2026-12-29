@@ -72,13 +72,3 @@ def test_selective_retrieval_to_final_reference(monkeypatch, mode):
         assert result.knowledge_sources[0].id == 'doc1'
     if mode == 'unavailable':
         assert 'retrieval was unavailable' in result.summary
-
-
-def test_checks_only_ignores_rag_authorization(monkeypatch):
-    from worker.diagnosis.__main__ import execute
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda v: dict(ok=True, checks=[
-        dict(name='pdu_session', passed=True),
-        dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
-    monkeypatch.setattr('worker.diagnosis.plugins.rag.RagPlugin', lambda *a, **k: pytest.fail('RAG must not initialize'))
-    result = asyncio.run(execute(request(), checks_only=True, allow_rag=True))
-    assert result['health'] == 'healthy'

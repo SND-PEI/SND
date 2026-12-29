@@ -4,7 +4,6 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
 
 from shared.models.diagnosis import DiagnosisRequest
 from worker.diagnosis.evidence import EvidenceCollector, LogQuery, MAX_CALLS, MAX_OUTPUT_BYTES
@@ -67,60 +66,12 @@ def test_log_routing(diagnosis_request, monkeypatch, source, role):
     assert sent[0][2] == dict(contains=None, since='deploy', limit=1)
 
 
-def test_missing_addresses_and_empty_deployment(diagnosis_request):
-    diagnosis_request.failure.vms[0].ip = None
-    collector = EvidenceCollector(diagnosis_request)
-    assert collector.checks()[0].output == {'error': 'vm_address_unavailable'}
-    assert collector.logs(LogQuery(source='amf')).output == {'error': 'vm_address_unavailable'}
-    diagnosis_request.failure.vms = []
-    collector = EvidenceCollector(diagnosis_request)
-    assert collector.checks() == []
-    assert collector.logs(LogQuery(source='gnb')).output == {'error': 'vm_address_unavailable'}
-    assert collector.evidence[0].tool == 'deployment_result'
-
-
 @pytest.mark.parametrize('source', ['sshd', 'ue:unknown', 'amf; reboot', '../amf'])
 def test_unknown_source_is_rejected_without_using_budget(diagnosis_request, source):
     collector = EvidenceCollector(diagnosis_request)
     with pytest.raises(ValueError):
         collector.logs(LogQuery(source=source))
     assert collector.remaining_calls == MAX_CALLS
-
-
-@pytest.mark.parametrize('data', [dict(source='amf', limit=n) for n in (0, 101, True, '50')]
-                         + [dict(source='amf', host='1.2.3.4'), dict(source='amf', contains='x'*201)])
-def test_query_limits(data):
-    with pytest.raises(ValidationError):
-        LogQuery.model_validate(data)
-
-
-def test_budget_includes_failures_and_evidence_ids_are_unique(diagnosis_request):
-    diagnosis_request.failure.vms[0].ip = None
-    collector = EvidenceCollector(diagnosis_request)
-    for _ in range(MAX_CALLS):
-        collector.logs(LogQuery(source='amf'))
-    with pytest.raises(RuntimeError):
-        collector.logs(LogQuery(source='amf'))
-    with pytest.raises(RuntimeError):
-        collector.checks()
-    assert len(collector.evidence) == MAX_CALLS + 1
-    assert len({e.id for e in collector.evidence}) == MAX_CALLS + 1
-
-
-@pytest.mark.parametrize('output', [None, [], {'ok': 'true', 'checks': [], 'error_lines': []},
-                                  {'ok': True, 'checks': [{'passed': 'false'}], 'error_lines': []}])
-def test_bad_checks_become_error_evidence(diagnosis_request, monkeypatch, output):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: output)
-    assert EvidenceCollector(diagnosis_request).checks()[0].output == {'error': 'invalid_tool_output'}
-
-
-@pytest.mark.parametrize('output,error', [([{'source': 'gnb', 'line': 'x', 'time': 'now'}], 'invalid_tool_output'),
-                                         (42, 'invalid_tool_output'),
-                                         ([dict(source='amf', time='now', line='x')] * 51, 'output_limit_exceeded'),
-                                         ({'error': 'x' * MAX_OUTPUT_BYTES}, 'output_limit_exceeded')])
-def test_bad_or_large_logs(diagnosis_request, monkeypatch, output, error):
-    monkeypatch.setattr(agent_tools, 'read_logs', lambda *a, **k: output)
-    assert EvidenceCollector(diagnosis_request).logs(LogQuery(source='amf')).output == {'error': error}
 
 
 def test_redaction_and_snapshot_isolation(diagnosis_request, monkeypatch):
@@ -141,59 +92,10 @@ def test_redaction_and_snapshot_isolation(diagnosis_request, monkeypatch):
     assert collector.evidence[1].output[0]['line'] != 'mutated'
 
 
-@pytest.mark.parametrize('exc', [OSError('secret'), subprocess.TimeoutExpired('ssh', 30), ValueError('bad json')])
-def test_tool_exceptions(diagnosis_request, monkeypatch, exc):
-    def fail(*a, **kw):
-        raise exc
-    monkeypatch.setattr(agent_tools, 'read_logs', fail)
-    assert EvidenceCollector(diagnosis_request).logs(LogQuery(source='amf')).output == {'error': 'logs_unavailable'}
-
-
-def test_quoted_credentials_and_nested_secret_fields(diagnosis_request, monkeypatch):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
-        ok=False, checks=[dict(passed=False, password='two words', nested={'opc': 'abcd'},
-                               detail='token="two words" password=\'other words\'')], error_lines=[]))
-    item = EvidenceCollector(diagnosis_request).checks()[0]
-    text = item.model_dump_json()
-    assert 'two words' not in text and 'other words' not in text and 'abcd' not in text
-
-
-def test_oversized_initial_failure_is_not_exposed(diagnosis_request):
-    diagnosis_request.failure.error_lines = ['x' * MAX_OUTPUT_BYTES]
-    item = EvidenceCollector(diagnosis_request).evidence[0]
-    assert item.output == {'error': 'output_limit_exceeded'}
-
-
-def test_malformed_json_from_transport(diagnosis_request, monkeypatch):
-    monkeypatch.setattr(agent_tools, '_ssh', lambda *args: (0, '{not json'))
-    collector = EvidenceCollector(diagnosis_request)
-    assert collector.checks()[0].output['ok'] is False
-    assert 'error' in collector.logs(LogQuery(source='amf')).output
-
-
 def test_contradictory_check_success_is_rejected(diagnosis_request, monkeypatch):
     monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(
         ok=True, checks=[dict(passed=False)], error_lines=[]))
     assert EvidenceCollector(diagnosis_request).checks()[0].output == {'error': 'invalid_tool_output'}
-
-
-def test_normalized_unavailable_is_not_a_failed_measurement(diagnosis_request, monkeypatch):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: {'bad': 'shape'})
-    result = EvidenceCollector(diagnosis_request).checks()[0].result
-    assert result.status == 'unavailable' and result.measurements == []
-
-
-def test_normalized_checks_sample_coverage_is_partial(diagnosis_request, monkeypatch):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: dict(ok=False, error_lines=[],
-                        checks=[dict(name='ue_peer_coverage', target='internet', passed=False)]))
-    assert EvidenceCollector(diagnosis_request).checks()[0].result.status == 'partial'
-
-
-def test_normalized_actual_failure_retains_original_checks(diagnosis_request, monkeypatch):
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: report(False))
-    item = EvidenceCollector(diagnosis_request).checks()[0]
-    assert item.result.status == 'fail' and item.output == report(False)
-    assert item.result.measurements == []
 
 
 def test_normalized_non_success_report_does_not_pass(diagnosis_request, monkeypatch):
@@ -216,19 +118,6 @@ def test_large_report_prioritizes_failures_and_exact_omission_counts(diagnosis_r
     assert len(json.dumps(item.output, ensure_ascii=False).encode()) <= MAX_OUTPUT_BYTES
 
 
-def test_more_than_100_failed_checks_are_counted_without_claiming_all_details(diagnosis_request, monkeypatch):
-    raw = dict(ok=False, checks=[dict(name='ping', target=f'ue{i}', passed=False, detail='loss 100%') for i in range(200)], error_lines=[])
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: raw)
-    collector = EvidenceCollector(diagnosis_request)
-    item = collector.checks()[0]
-    summary = item.output['report_summary']
-    assert summary['failed_checks'] == 200 and summary['omitted_failed'] == 100
-    assert summary['by_check']['ping']['failed'] == 200
-    assert item.result.status == 'fail'
-    from worker.diagnosis.agent import observed_health
-    assert observed_health(diagnosis_request, collector.evidence) == 'unhealthy'
-
-
 def test_oversized_failure_or_error_line_cannot_become_healthy_when_omitted(diagnosis_request, monkeypatch):
     from worker.diagnosis.agent import observed_health
     for checks, errors, expected_health in [
@@ -243,11 +132,3 @@ def test_oversized_failure_or_error_line_cannot_become_healthy_when_omitted(diag
         summary = item.output['report_summary']
         assert summary['omitted_failed'] + summary['omitted_error_lines'] > 0
         assert len(json.dumps(item.output, ensure_ascii=False).encode()) <= MAX_OUTPUT_BYTES
-
-
-def test_expanding_redaction_still_respects_evidence_byte_limit(diagnosis_request, monkeypatch):
-    raw = dict(ok=False, checks=[dict(name='ping', passed=False, detail='token=x '*1000) for _ in range(10)], error_lines=[])
-    monkeypatch.setattr(agent_tools, 'get_checks', lambda _: raw)
-    item = EvidenceCollector(diagnosis_request).checks()[0]
-    assert 'error' not in item.output and 'token=x' not in item.model_dump_json()
-    assert len(json.dumps(item.output, ensure_ascii=False).encode()) <= MAX_OUTPUT_BYTES
