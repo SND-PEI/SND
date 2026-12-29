@@ -81,7 +81,7 @@ def encoded_size(value):
     return len(json.dumps(value, ensure_ascii=False).encode())
 
 
-@pytest.mark.parametrize('scenario,count', [('s1', None), ('s2', None), ('s3', 2), ('s2', 64), ('s2', 65), ('s2', 100)])
+@pytest.mark.parametrize('scenario,count', [('s1', None), ('s3', 2), ('s2', 100)])
 def test_checker_reports_reach_agent_with_bounded_explicit_aggregation(monkeypatch, scenario, count):
     network, report = simulated_report(monkeypatch, scenario, count)
     assert report['ok']

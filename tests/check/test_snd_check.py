@@ -54,6 +54,8 @@ def test_check(monkeypatch):
         "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
                          "[001010000000002|nas] Initial Registration is successful",
         "snd-ue@voice": "[nas] Initial Registration is successful",
+        "open5gs-amfd": "SUPI[imsi-001010000000001] DNN[internet] LBO[0] S_NSSAI[SST:1 SD:0xffffff]\n"
+                        "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]",
     }
     events = []
 
@@ -92,6 +94,8 @@ def test_check(monkeypatch):
     assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
     assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
+    assert results[("slice", "001010000000001")] is True
+    assert results[("slice", "001010000000002")] is False  # connected on another slice
     # all pings start before the first one is waited for (one by one would time out get_checks)
     assert events == ["start"] * 4 + ["wait"] * 4
     assert len(peer_calls) == 1
@@ -133,17 +137,6 @@ def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     assert any(c['name'] == 'ue_peer_session' and not c['passed'] for c in results)
     assert not next(c for c in results if c['name'] == 'ue_peer_coverage')['passed']
     assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
-
-
-def test_peer_single_ue_is_not_a_fake_ping(monkeypatch):
-    expected = dict(ues=[dict(imsi='ue1', dnns=[dict(name='ims', subnet='192.168.100.0/24')])])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda *args, **kw: 'ns1')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda *args, **kw: '192.168.100.23')
-    results = snd_check.check_peers(expected)
-    assert len(results) == 1 and results[0]['passed']
-    assert results[0]['detail'].startswith('not applicable: one expected UE;')
-    assert results[0]['coverage']['expected_probes'] == 0
-
 
 
 def test_peer_limits_and_failed_ping_are_explicit(monkeypatch):

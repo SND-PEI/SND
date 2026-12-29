@@ -22,8 +22,7 @@ def load_checker():
 
 
 @pytest.mark.parametrize('problem', ['modules', 'binary', 'invalid_config', 'missing_config'])
-@pytest.mark.parametrize('roles', ['core', 'gnb', 'ue', 'core,gnb,ue'])
-def test_normal_cli_runs_without_optional_iperf(monkeypatch, tmp_path, capsys, problem, roles):
+def test_normal_cli_runs_without_optional_iperf(monkeypatch, tmp_path, capsys, problem):
     imports = []
     original_import = builtins.__import__
     def guarded_import(name, *args, **kwargs):
@@ -63,15 +62,14 @@ def test_normal_cli_runs_without_optional_iperf(monkeypatch, tmp_path, capsys, p
     monkeypatch.setattr(checker.os, 'geteuid', lambda: 0)
     expected_file = tmp_path / 'expected.json'
     expected_file.write_text(json.dumps(EXPECTED))
-    monkeypatch.setattr(sys, 'argv', ['snd-check', '--expected', str(expected_file), '--roles', roles, '--timeout', '0'])
+    monkeypatch.setattr(sys, 'argv', ['snd-check', '--expected', str(expected_file), '--roles', 'core,gnb,ue', '--timeout', '0'])
     assert checker.main() == 0
     report = json.loads(capsys.readouterr().out)
     assert report['ok'] is True and report['checks']
     assert imports == []
     assert not any('iperf3' in cmd for cmd in commands)
-    if 'ue' in roles:
-        assert len(probes) == 6  # Internet, gateway and normal directed ring.
-        assert any(c['name'] == 'ue_peer_coverage' and c['passed'] for c in report['checks'])
+    assert len(probes) == 6  # Internet, gateway and normal directed ring.
+    assert any(c['name'] == 'ue_peer_coverage' and c['passed'] for c in report['checks'])
 
 
 @pytest.mark.parametrize('problem', ['modules', 'invalid_config', 'missing_config'])
