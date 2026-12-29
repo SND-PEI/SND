@@ -5,7 +5,3 @@ export function downloadConfigGeneration(generationId) {
         responseType: 'blob'
     })
 }
-
-export function getConfigGeneration(generationId) {
-    return apiRequest(`/config-generations/${generationId}`)
-}
