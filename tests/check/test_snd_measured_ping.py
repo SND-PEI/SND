@@ -136,3 +136,25 @@ def test_measured_total_loss_with_reachable_gateway_is_isolated(monkeypatch):
     assert 'gateway 192.168.100.1: loss 33.3333%; RTT avg 2.2 ms' in isolated['detail']
     assert 'RTT' not in isolated['detail'].split('internet 8.8.8.8:')[1]
     assert set(isolated) == {'name', 'target', 'passed', 'detail'}
+
+
+def test_slow_dnn_discovery_is_not_paid_by_the_other_dnn(monkeypatch):
+    setup_runtime(monkeypatch)
+    network = expected(2)
+    for i in range(2):
+        network['ues'].append(dict(imsi=f'00201000000000{i+1}', dnns=[dict(name='ims', subnet='192.168.101.0/24')]))
+    now = [0]
+    monkeypatch.setattr(checker.time, 'monotonic', lambda: now[0])
+    def namespace(imsi, dnn, *, timeout):
+        if dnn == 'internet':  # answers at the last moment
+            now[0] += timeout
+        return f'{dnn}-{imsi}'
+    def address(ns, *, timeout):
+        if ns.startswith('internet'):
+            now[0] += timeout
+            raise subprocess.TimeoutExpired('ip', timeout)
+        return f'192.168.101.{int(ns[-1])+10}'
+    monkeypatch.setattr(checker, 'namespace_for', namespace)
+    monkeypatch.setattr(checker, 'tun_ip', address)
+    coverage = {c['target']: c['passed'] for c in checker.check_peers(network) if c['name'] == 'ue_peer_coverage'}
+    assert coverage == {'internet': False, 'ims': True}

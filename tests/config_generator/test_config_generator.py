@@ -1,3 +1,4 @@
+import copy
 import json
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -63,6 +64,18 @@ def _reference(imsi):
 def test_subscriber_slice_with_sd_matches_dbctl(scenario):
     ue = derive(scenario("s4")).ues[2]
     assert subscriber(ue) == _reference("001010000000003")
+
+
+def test_subscriber_two_dnns_matches_dbctl(scenario):
+    ue = derive(scenario("s3")).ues[0]
+    doc = subscriber(ue)
+    doc["imsi"] = "001010000000099"
+
+    expected = _reference("001010000000099")
+    # dbctl's update_apn writes other defaults for the 2nd DNN; we write it like the 1st.
+    sessions = expected["slice"][0]["session"]
+    sessions[1] = copy.deepcopy(sessions[0]) | {"name": "ims"}
+    assert doc == expected
 
 
 def test_s3_nat_only_for_internet(scenario):
@@ -166,7 +179,7 @@ def test_values_agree_across_files(scenario, name):
         security = subs[ue["supi"].removeprefix("imsi-")]["security"]
         assert (ue["key"], ue["op"]) == (security["k"], security["opc"])
 
-    # the gNB only announces slices the AMF serves
-    sd = lambda s: int(s["sd"], 16) if "sd" in s else None
-    amf_slices = {(s["sst"], sd(s)) for s in amf["plmn_support"][0]["s_nssai"]}
-    assert {(s["sst"], sd(s)) for s in gnb["slices"]} <= amf_slices
+    # the AMF and the gNB announce exactly the spec's slices
+    slices = lambda conf: {(s["sst"], int(s["sd"], 16) if "sd" in s else None) for s in conf}
+    wanted = {(str(s.sst), int(s.sd, 16) if s.sd else None) for s in spec.slices}
+    assert slices(amf["plmn_support"][0]["s_nssai"]) == slices(gnb["slices"]) == wanted

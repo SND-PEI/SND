@@ -9,7 +9,7 @@ spec.loader.exec_module(snd_check)
 
 
 def test_check(monkeypatch):
-    # phones: 2 UEs (log lines tagged with the IMSI), the second got an IP outside its pool.
+    # phones: 2 UEs (log lines tagged with the IMSI), the second was rejected and has an IP outside its pool.
     # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
     # MongoDB has one subscriber too many.
     internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
@@ -21,7 +21,7 @@ def test_check(monkeypatch):
     logs = {
         "snd-gnb": "NG Setup procedure is successful",
         "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
-                         "[001010000000002|nas] Initial Registration is successful",
+                         "[001010000000002|nas] Initial Registration failed",
         "snd-ue@voice": "[nas] Initial Registration is successful",
         "open5gs-amfd": "SUPI[imsi-001010000000001] DNN[internet] LBO[0] S_NSSAI[SST:1 SD:0xffffff]\n"
                         "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]",
@@ -58,7 +58,9 @@ def test_check(monkeypatch):
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
     assert results[("gnb_connected", "gnb1")] is True
-    assert all(results[("ue_registered", imsi)] for imsi in ips)  # tagged and untagged lines
+    assert results[("ue_registered", "001010000000001")] is True  # tagged line
+    assert results[("ue_registered", "001010000000002")] is False  # the other UE's success is not its own
+    assert results[("ue_registered", "001010000000003")] is True  # untagged line
     assert results[("pdu_session", "001010000000001/internet")] is True
     assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
@@ -86,3 +88,15 @@ def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     assert any(c['name'] == 'ue_peer_session' and not c['passed'] for c in results)
     assert not next(c for c in results if c['name'] == 'ue_peer_coverage')['passed']
     assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
+
+
+def test_journal_reads_only_the_current_run(monkeypatch):
+    runs = {"old": "NG Setup procedure is successful", "now": "NG Setup procedure has failed"}
+
+    def run(*cmd):
+        if cmd[0] == "systemctl":
+            return 0, "now\n"
+        return 0, "\n".join(line for inv, line in runs.items() if f"_SYSTEMD_INVOCATION_ID={inv}" in cmd or "-u" in cmd)
+    monkeypatch.setattr(snd_check, "run", run)
+
+    assert snd_check.journal("snd-gnb") == runs["now"]

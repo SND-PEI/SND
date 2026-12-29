@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from shared.models.diagnosis import DiagnosisRequest
-from worker.diagnosis.evidence import EvidenceCollector, LogQuery, MAX_CALLS, MAX_OUTPUT_BYTES
+from worker.diagnosis.evidence import EvidenceCollector, LogQuery, MAX_CALLS, MAX_OUTPUT_BYTES, _compact_logs
 from worker.deployment import agent_tools
 
 
@@ -119,3 +119,12 @@ def test_oversized_failure_or_error_line_cannot_become_healthy_when_omitted(diag
         summary = item.output['report_summary']
         assert summary['omitted_failed'] + summary['omitted_error_lines'] > 0
         assert len(json.dumps(item.output, ensure_ascii=False).encode()) <= MAX_OUTPUT_BYTES
+
+
+def test_truncated_logs_keep_the_newest_lines_in_order():
+    lines = [dict(source='amf', time=f'{i:04d}', line=f'{i:04d} ' + 'é' * 150) for i in range(100)]
+    output = _compact_logs(lines)
+    kept = output['lines']
+    assert output['truncated'] and 0 < len(kept) < len(lines)
+    assert kept == lines[-len(kept):]
+    assert output['omitted_lines'] == len(lines) - len(kept)

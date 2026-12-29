@@ -43,8 +43,10 @@ def test_invalid_networkspec_is_corrected_with_field_locations():
 
 
 def test_tool_failure_cannot_produce_proposal():
-    agent, _, read, _ = build_planner([completion(calls=[call()]), final(proposal())], max_corrections=0)
-    read.side_effect = RuntimeError('private')
+    # The first measurement works, the second fails: the old one must not be used.
+    agent, _, read, _ = build_planner([completion(calls=[call()]), completion(calls=[call('call-2')]), final(proposal())],
+                                      max_corrections=0)
+    read.side_effect = [read.return_value, RuntimeError('private')]
     with pytest.raises(PlannerError, match='correction limit'):
         asyncio.run(agent.plan('Rede'))
 

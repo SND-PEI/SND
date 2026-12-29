@@ -6,9 +6,21 @@ import pytest
 import yaml
 
 from worker.deployment import deploy as deploy_module
-from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _Phases, _result
+from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _inventory, _Phases, _result
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
+
+
+def test_inventory():
+    inv = _inventory(ONE_VM, ssh_key="/secrets/snd_key")
+
+    # one VM = the same address in every role's group
+    assert all(f"[{role}]\n10.0.0.5\n" in inv for role in ("core", "gnb", "ue"))
+    assert "ansible_user=atnoguser" in inv
+    assert "ansible_ssh_private_key_file=/secrets/snd_key" in inv
+    assert "private_key" not in _inventory(ONE_VM)
+    with pytest.raises(ValueError):
+        _inventory({"core": "10.0.0.5"})
 
 
 def ok_event(task, res=None):
@@ -103,10 +115,12 @@ def test_broken_task_fails_its_phase_and_stops():
                                                  ("gnb", "running"), ("gnb", "failed")]
 
 
-def test_every_play_has_a_phase():
+def test_every_play_has_a_phase_and_its_vms():
     plays = yaml.safe_load((ANSIBLE_DIR / "site.yml").read_text())
 
     assert [p["name"] for p in plays] == list(PHASES)
+    # Ansible skips a play whose group is not in the inventory, without an error
+    assert [p["hosts"] for p in plays] == ["core", "gnb", "ue", "core:gnb:ue"]
 
 
 def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
@@ -126,4 +140,19 @@ def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
 
     assert (result.status, result.failed_step, result.error_lines) == (
         "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
+    assert steps == [("gnb", "running"), ("gnb", "failed")]
+
+
+def test_ansible_crash_fails_the_open_phase(monkeypatch):
+    def crash(**kw):
+        kw["event_handler"](play("gNB"))
+        raise RuntimeError("Ansible broke")
+
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", crash)
+    steps = []
+
+    with pytest.raises(RuntimeError, match="Ansible broke"):
+        deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
     assert steps == [("gnb", "running"), ("gnb", "failed")]
