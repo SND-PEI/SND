@@ -105,7 +105,7 @@ com knowledge_documents do backend. Nenhum esquema ou container foi alterado aqu
 ## Testes
 
 ```bash
-python -m pytest tests/test_rag.py tests/test_rag_plugin.py -q
+python -m pytest tests/rag -q
 ```
 
 São testes offline com embeddings/respostas simulados. Não validam a qualidade

@@ -9,11 +9,6 @@
   line-height: 1.6;
 }
 
-.chat-diagnosis-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
 .diagnosis-brief {
   margin-top: 16px;
   padding: 14px 16px;

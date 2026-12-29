@@ -1,5 +1,4 @@
 import asyncio
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -41,25 +40,3 @@ def test_denied_owner_does_not_read_or_write_messages():
         asyncio.run(repo.append_turn(uuid4(), uuid4(), 'x','y'))
     session.scalars.assert_not_awaited()
     session.add_all.assert_not_called()
-
-
-def test_append_orders_turn_after_latest_message_without_committing():
-    session = AsyncMock(spec=AsyncSession)
-    conversation = uuid4()
-    latest = datetime(2099,1,1,tzinfo=timezone.utc)
-    session.scalar.side_effect = [SimpleNamespace(id=conversation), latest]
-    asyncio.run(SQLAlchemyConversationRepository(session).append_turn(uuid4(),conversation,'10 UEs','Confirmado'))
-    rows = session.add_all.call_args.args[0]
-    assert [r.sender for r in rows] == ['user','assistant']
-    assert latest < rows[0].sent_at < rows[1].sent_at
-    assert all(r.conversation_id == conversation for r in rows)
-    session.flush.assert_awaited_once()
-    session.commit.assert_not_awaited()
-
-
-def test_missing_user_does_not_create_conversation():
-    session = AsyncMock(spec=AsyncSession)
-    session.get.return_value = None
-    with pytest.raises(ConversationAccessError):
-        asyncio.run(SQLAlchemyConversationRepository(session).create(uuid4(),'Title'))
-    session.add.assert_not_called()

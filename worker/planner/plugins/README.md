@@ -54,7 +54,7 @@ incluindo `get_plugin`, `list_enabled` e `set_enabled`. O Registry só usa leitu
 ## Testes e próximos passos
 
 ```bash
-PYTHONPATH=backend:. python -m pytest tests/test_plugin_registry.py backend/tests/test_plugin_registry_repository.py backend/tests/test_plugin_repository.py -q
+python -m pytest tests/plugins backend/tests/test_plugin_repository.py -q
 ```
 
 Os testes usam metadados em memória e sessões SQLAlchemy simuladas, sem Proxmox
@@ -95,7 +95,7 @@ O processo deve receber estas variáveis; o plugin não carrega `.env` automatic
 Para testar o percurso Registry → plugin → cliente HTTP sem acesso real:
 
 ```bash
-python -m pytest tests/test_proxmox_plugin.py tests/test_proxmox.py -q
+python -m pytest tests/plugins/test_proxmox_plugin.py -q
 ```
 
 

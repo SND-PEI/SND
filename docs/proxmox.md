@@ -78,7 +78,7 @@ with `get_secret_value()` only when needed for authentication.
 ## Tests
 
 ```bash
-python -m pytest tests/test_proxmox_config.py -q
+python -m pytest tests/plugins/test_proxmox_plugin.py -q
 ```
 
 Tests use synthetic values and do not contact Proxmox.
