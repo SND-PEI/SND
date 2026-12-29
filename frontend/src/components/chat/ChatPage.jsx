@@ -63,13 +63,20 @@ function networkSpecToProposal(response) {
         ],
       },
       {
+        title: 'gNBs',
+        rows: spec.gnbs.map((gnb) => [
+          gnb.id,
+          `Slices: ${gnb.slice_ids.map(getSliceLabel).join(', ')}`,
+        ]),
+      },
+      {
         title: 'UE groups',
         rows: spec.ue_groups.map((group) => {
           const firstDnn = dnnsByName.get(group.dnn_names[0])
 
           return [
             group.id,
-            `${group.count} UEs | Slice: ${getSliceLabel(firstDnn?.slice_id)} | DNNs: ${group.dnn_names.join(', ')}`,
+            `${group.count} UEs | gNB: ${group.gnb_id ?? spec.gnbs[0].id} | Slice: ${getSliceLabel(firstDnn?.slice_id)} | DNNs: ${group.dnn_names.join(', ')}`,
           ]
         }),
       },

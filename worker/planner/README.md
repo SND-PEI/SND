@@ -306,7 +306,7 @@ O diagnóstico não repara automaticamente JSON nem aceita planos inválidos.
 
 ## Alinhamento com deployment
 
-O contrato exige um gNB, IDs/nomes DNN seguros, no máximo 1024 UEs por grupo e
+O contrato aceita 1 a 12 gNBs (vários só numa VM), IDs/nomes DNN seguros, no máximo 1024 UEs por grupo e
 no total, e capacidade por DNN de `num_addresses - 3`. A proposta do Planner
 usa uma VM ou três VMs (core / gNB / UEs), as únicas distribuições aceites pelo deploy
 (`worker/config_generator/render.py`, `vm_count`). Os quatro cenários s1–s4 são carregados e validados para

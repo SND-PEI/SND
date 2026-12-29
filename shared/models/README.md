@@ -46,8 +46,8 @@ pela equipa de infraestrutura; não são inventadas pelo contrato.
 Cada DNN tem um nome único em todo o plano e pertence a um slice. Cada grupo
 de UEs referencia uma lista de nomes de DNNs. A associação ao slice é obtida
 pelo DNN, evitando repetir uma segunda associação que possa contradizê-lo.
-Todos os DNNs de um grupo devem pertencer ao mesmo slice, servido por pelo
-menos um gNB. Slices não usados por grupos não precisam de cobertura nesta regra.
+Todos os DNNs de um grupo devem pertencer ao mesmo slice, servido pelo gNB do
+grupo (`gnb_id`, obrigatório quando há vários gNBs). Slices não usados por grupos não precisam de cobertura nesta regra.
 `nat` é obrigatório e aceita apenas `true` ou `false`, não strings ou números.
 
 Uma subnet deve ser uma rede válida em notação CIDR, sem bits de host
@@ -87,7 +87,7 @@ Após os campos passarem a validação estrutural, o validador do plano verifica
 - Referências repetidas nas listas de slices de gNBs ou DNNs de grupos.
 - Sobreposição de subnets dos DNNs.
 - Unicidade da combinação SST + SD.
-- DNNs de cada grupo no mesmo slice e cobertura desse slice por algum gNB.
+- DNNs de cada grupo no mesmo slice e cobertura desse slice pelo gNB do grupo.
 
 Os problemas de consistência são acumulados e devolvidos num único
 `ValidationError`, com uma localização por campo. Por exemplo:

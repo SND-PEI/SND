@@ -33,7 +33,7 @@ At the root of `NetworkSpec`:
   - `slice_id`: must reference an existing `slices[i].id`.
 
 ## Radio Access and User Equipment (`gnbs`, `ue_groups`)
-- `gnbs` (list of exactly one `GnbSpec` object):
+- `gnbs` (list of `1` to `12` `GnbSpec` objects; more than one only when everything runs on one VM):
   - `id`: unique gNB identifier string (for example, `"gnb-1"`).
   - `implementation`: literal `"ueransim"`.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
@@ -43,11 +43,12 @@ At the root of `NetworkSpec`:
   - `implementation`: literal `"ueransim"`.
   - `count`: strict positive integer (`1..1024`) representing the number of UEs in the group.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
+  - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve the group's slice.
   - `dnn_names`: list of `1` to `4` unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
 
-MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and one gNB. All IDs and DNN names match
-`^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters and UE group ids
-at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
+MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 12 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
+`^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters, UE group ids
+and gNB ids at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
 (network, gateway and broadcast). A /30 fits one UE, a /29 fits five.
 Open5GS allows at most 4 DNNs per UE (with 5 the UDR crashes) and 15 DNNs in the

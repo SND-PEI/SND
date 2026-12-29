@@ -24,11 +24,11 @@ Inspect live gNB and UE state using `nr-cli`:
 ```
 
 ## gNodeB (`gnbs` / `gnb.yaml`) Official Configuration and Template
-To create a 5G SA network with 1 gNB (`gnbs`), each simulated base station (`GnbSpec` in `NetworkSpec` v2.0, rendered to `gnb.yaml`) connects to the Open5GS AMF over NGAP (`127.0.0.5:38412` on single-VM or the Core VM IP on multi-VM) and requires the following official UERANSIM parameters:
+To create a 5G SA network with 1 gNB (`gnbs`), each simulated base station (`GnbSpec` in `NetworkSpec` v2.0, rendered to `gnb-<id>.yaml`, one file and one `nr-gnb` process per gNB) connects to the Open5GS AMF over NGAP (`127.0.0.5:38412` on single-VM or the Core VM IP on multi-VM) and requires the following official UERANSIM parameters:
 - **`mcc` / `mnc`**: Mobile Country Code (`'001'` or `'001'`) and Mobile Network Code (`'01'` or `'01'`). Must match `/etc/open5gs/amf.yaml`.
-- **`nci`**: 36-bit NR Cell Identity in hexadecimal (e.g., `'0x000000010'` for `gnb-1`). **`idLength`** specifies the gNB ID bit length (`22` to `32`, default `32`).
+- **`nci`**: 36-bit NR Cell Identity in hexadecimal (e.g., `'0x000000010'` for the first gNB, `'0x000000020'` for the second; it must be unique). **`idLength`** specifies the gNB ID bit length (`22` to `32`, default `32`).
 - **`tac`**: Tracking Area Code integer (default `1`). Must match `amf.tai.tac` in `/etc/open5gs/amf.yaml`.
-- **`linkIp` / `ngapIp` / `gtpIp`**: Local IP addresses for Radio Link Simulation (`4997`), N2 NGAP (`38412`), and N3 GTP-U (`2152`). Use `127.0.0.1` on a single VM, or the RAN VM IP on multi-VM deployments.
+- **`linkIp` / `ngapIp` / `gtpIp`**: Local IP addresses for Radio Link Simulation (`4997`), N2 NGAP (`38412`), and N3 GTP-U (`2152`). Use `127.0.0.1` on a single VM (each extra gNB needs its own loopback address, e.g. `127.0.1.2`), or the RAN VM IP on multi-VM deployments.
 - **`amfConfigs`**: List of AMF `{ address, port }` endpoints (port `38412`).
 - **`slices`**: List of supported `S-NSSAI` entries (`sst: 1` for eMBB slice, optional `sd`). Must match `amf.plmn_support.s_nssai`.
 
