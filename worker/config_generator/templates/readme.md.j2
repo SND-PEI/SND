@@ -12,8 +12,8 @@ These files were made without VMs, so every address below is a placeholder (`127
 |------|-------|-------------|-----|
 | `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |
 | `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |
-| `etc/ueransim/gnb.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
-| `etc/ueransim/gnb.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |
+| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
+| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |
 {% for g in groups %}
 | `etc/ueransim/ue-{{ g.id }}.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |
 {% endfor %}
@@ -23,12 +23,12 @@ All other `127.0.0.x` addresses stay: they are between the core's own programs, 
 
 ## Assumptions
 {% if three_vms %}
-- 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
+- 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
 - The placeholders above are replaced; the 3 VMs reach each other (SCTP 38412, GTP-U UDP 2152, UERANSIM UDP 4997)
 - NFs not in this archive keep package-default configs
 - Core VM has internet (NAT DNNs ping 8.8.8.8)
 {% else %}
-- Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units); nothing from an earlier deploy
+- Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units); nothing from an earlier deploy
 - Single host; NFs not in this archive keep package-default configs
 - VM has internet (NAT DNNs ping 8.8.8.8)
 {% endif %}
@@ -56,8 +56,11 @@ On the gNB VM and the UE VM (the template's Open5GS is not used there):
 
 On the gNB VM:
 {% endif %}
-- [ ] 8. gNB (always after the AMF restart): `sudo systemctl restart snd-gnb`
-      wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb -f`
+- [ ] 8. gNBs, always after the AMF restart (the template's `snd-gnb` unit reads another file, so run them directly):
+{% for g in gnbs %}
+      `sudo systemd-run --collect --unit=snd-gnb@{{ g.id }} /usr/local/bin/nr-gnb -c /etc/ueransim/gnb-{{ g.id }}.yaml`
+      wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb@{{ g.id }} -f`{{ ", then start the next one" if not loop.last }}
+{% endfor %}
 {% if three_vms %}
 
 On the UE VM:
@@ -90,7 +93,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 
 ## Known failures
 {% if three_vms %}
-- gNB "NG Setup" never appears: a placeholder address left in amf.yaml or gnb.yaml, or AMF restarted after the gNB → check the table at the top, then redo step 8.
+- gNB "NG Setup" never appears: a placeholder address left in amf.yaml or the gNB file, or AMF restarted after the gNB → check the table at the top, then redo step 8.
 - UE "no cells in coverage" for more than ~10 s: `gnbSearchList` still a placeholder → check the table at the top.
 {% else %}
 - gNB "NG Setup" never appears: AMF restarted after the gNB → redo step 8.

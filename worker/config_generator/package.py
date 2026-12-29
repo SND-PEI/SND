@@ -38,6 +38,7 @@ def readme(spec) -> str:
     return _env.get_template("readme.md.j2").render(
         spec=spec,
         dnns=derived.dnns,
+        gnbs=derived.gnbs,
         groups=groups,
         ue_count=len(derived.ues),
         multi_slice=len(spec.slices) > 1,

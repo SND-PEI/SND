@@ -19,6 +19,9 @@ MAX_DNNS = 15
 # Os mesmos limites que o render(): DNN = rótulo DNS (3GPP); o id do grupo vai para nomes de ficheiros e units.
 MAX_DNN_NAME = 63
 MAX_UE_GROUP_ID = 32
+MAX_GNB_ID = 32
+# O AMF aceita no máximo 12 operadores (OGS_MAX_NUM_OF_PLMN): um por gNB cabe sempre.
+MAX_GNBS = 12
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -100,7 +103,7 @@ class DnnSpec(ContractModel):
 
 
 class GnbSpec(ContractModel):
-    id: Identifier
+    id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_GNB_ID)]
     implementation: Literal["ueransim"]
     vm_id: Identifier
     slice_ids: Annotated[list[Identifier], Field(min_length=1)]
@@ -112,6 +115,8 @@ class UeGroupSpec(ContractModel):
     count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
     vm_id: Identifier
     dnn_names: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_DNNS_PER_UE)]
+    gnb_id: Identifier | None = Field(
+        default=None, description="gNB the group connects to; required when the network has several gNBs.")
 
 
 class NetworkSpec(ContractModel):
@@ -126,8 +131,14 @@ class NetworkSpec(ContractModel):
     core: CoreSpec
     slices: Annotated[list[SliceSpec], Field(min_length=1)]
     dnns: Annotated[list[DnnSpec], Field(min_length=1, max_length=MAX_DNNS)]
-    gnbs: Annotated[list[GnbSpec], Field(min_length=1, max_length=1)]
+    gnbs: Annotated[list[GnbSpec], Field(min_length=1, max_length=MAX_GNBS)]
     ue_groups: Annotated[list[UeGroupSpec], Field(min_length=1)]
+
+    def gnb_of(self, group: UeGroupSpec) -> GnbSpec | None:
+        """O gNB do grupo: o indicado, ou o único da rede. None = não existe ou falta indicar."""
+        if group.gnb_id is None:
+            return self.gnbs[0] if len(self.gnbs) == 1 else None
+        return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
 
     @field_validator("tac")
     @classmethod
@@ -228,7 +239,6 @@ class NetworkSpec(ContractModel):
                     )
 
         dnns_by_name = {dnn.name: dnn for dnn in self.dnns}
-        served_slices = {slice_id for gnb in self.gnbs for slice_id in gnb.slice_ids}
         for index, group in enumerate(self.ue_groups):
             seen_dnns: set[str] = set()
             for reference_index, dnn_name in enumerate(group.dnn_names):
@@ -251,10 +261,19 @@ class NetworkSpec(ContractModel):
                     ("ue_groups", index, "dnn_names"), group.dnn_names,
                     f"All DNNs of UE group '{group.id}' must belong to the same slice.",
                 )
-            for slice_id in sorted(group_slices & slice_ids - served_slices):
+            gnb = self.gnb_of(group)
+            if gnb is None:
+                add_error(
+                    ("ue_groups", index, "gnb_id"), group.gnb_id,
+                    f"UE group '{group.id}' must name its gNB: the network has several."
+                    if group.gnb_id is None else
+                    f"UE group '{group.id}' references unknown gNB '{group.gnb_id}'.",
+                )
+                continue
+            for slice_id in sorted(group_slices & slice_ids - set(gnb.slice_ids)):
                 add_error(
                     ("ue_groups", index, "dnn_names"), group.dnn_names,
-                    f"Slice '{slice_id}' of UE group '{group.id}' is not served by any gNB.",
+                    f"Slice '{slice_id}' of UE group '{group.id}' is not served by its gNB '{gnb.id}'.",
                 )
 
         total_ues = sum(group.count for group in self.ue_groups)

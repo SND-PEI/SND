@@ -19,12 +19,13 @@ SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 # What snd-check compares the running network against.
 EXPECTED = "/var/lib/snd/expected.json"
 
-# UE group ids and DNN names end up in file names, unit names (snd-ue@<id>), namespaces and YAML:
+# UE group ids, gNB ids and DNN names end up in file names, unit names (snd-ue@<id>, snd-gnb@<id>), namespaces and YAML:
 # no spaces, slashes or dots, and no leading dash (`dnn: -` is a YAML list, not a name).
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-# DNN: 63 = longest DNS label (3GPP). Group id: goes into unit and file names; 32 is plenty.
+# DNN: 63 = longest DNS label (3GPP). Group and gNB ids: go into unit and file names; 32 is plenty.
 MAX_DNN_NAME = 63
 MAX_GROUP_ID = 32
+MAX_GNB_ID = 32
 
 # Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
 MAX_UES = 1024
@@ -42,9 +43,13 @@ CORE_FILES = {
     "/etc/open5gs/nssf.yaml": f"{OPEN5GS}/nssf.yaml.j2",
     "/etc/open5gs/smf.yaml": f"{OPEN5GS}/smf.yaml.j2",
     "/etc/open5gs/upf.yaml": f"{OPEN5GS}/upf.yaml.j2",
-    "/etc/ueransim/gnb.yaml": f"{UERANSIM}/gnb.yaml.j2",
     "/etc/nftables.d/snd-nat.nft": f"{OPEN5GS}/nat.nft.j2",
 }
+
+def gnb_ips(derived, first: str) -> dict[str, str]:
+    """gNB id -> its IP. Every nr-gnb uses the same ports, so on one VM each extra gNB gets its own loopback address."""
+    return {g.id: first if i == 0 else f"127.0.1.{i + 1}" for i, g in enumerate(derived.gnbs)}
+
 
 _env = Environment(
     loader=FileSystemLoader(PLUGINS),
@@ -64,6 +69,7 @@ def _ue_groups(derived):
         else:
             groups[ue.group_id] = {
                 "id": ue.group_id,
+                "gnb_id": ue.gnb_id,
                 "first_imsi": ue.imsi,
                 "count": 1,
                 "key": ue.key,
@@ -106,25 +112,27 @@ def _expected(spec, derived) -> str:
 
 def vm_count(spec) -> int:
     """1 or 3: everything on one VM, or core / gNB / UEs each on their own VM. Anything else is refused."""
-    core, gnb = spec.core.vm_id, spec.gnbs[0].vm_id
+    core = spec.core.vm_id
+    gnb_vms = {g.vm_id for g in spec.gnbs}
     ue_vms = {g.vm_id for g in spec.ue_groups}
-    unused = {vm.id for vm in spec.virtual_machines} - {core, gnb, *ue_vms}
+    used = {core, *gnb_vms, *ue_vms}
+    unused = {vm.id for vm in spec.virtual_machines} - used
     if unused:
         raise ValueError(f"Nothing runs on VM(s) {', '.join(sorted(unused))}: remove them from the spec")
-    if {core, gnb, *ue_vms} == {core}:
+    if used == {core}:
         return 1
-    if len(ue_vms) == 1 and len({core, gnb, *ue_vms}) == 3:
+    if len(spec.gnbs) > 1:  # they would need one IP each on the gNB VM
+        raise ValueError("Several gNBs only work with everything on one VM")
+    if len(ue_vms) == 1 and len(used) == 3:
         return 3
     raise ValueError("Put everything on one VM, or the core, the gNB and all UE groups on three different VMs")
 
 
 def _check(spec) -> None:
     """Raises ValueError for specs we can't deploy, before any file (or VM) exists."""
-    # MVP: one gNB.
-    if len(spec.gnbs) > 1:
-        raise ValueError("Only one gNB is supported for now")
     vm_count(spec)
     names = [("UE group id", g.id, MAX_GROUP_ID) for g in spec.ue_groups]
+    names += [("gNB id", g.id, MAX_GNB_ID) for g in spec.gnbs]
     names += [("DNN name", d.name, MAX_DNN_NAME) for d in spec.dnns]
     for kind, name, longest in names:
         if not NAME.fullmatch(name):
@@ -148,14 +156,14 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     ip = ONE_VM_IPS if addresses is None else \
         {"amf": addresses["core"], "upf": addresses["core"], "gnb": addresses["gnb"]}
     derived = derive(spec)
-    slices = {s.id: s for s in spec.slices}
+    gnb_ip = gnb_ips(derived, ip["gnb"])
     context = {
         "plmn": spec.plmn,
         "tac": spec.tac,
         "slices": spec.slices,
-        "gnb_slices": [slices[i] for i in spec.gnbs[0].slice_ids],
         "derived": derived,
         "ip": ip,
+        "gnb_ip": gnb_ip,
     }
 
     def r(template, **extra):
@@ -165,6 +173,8 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     for dnn in derived.dnns:
         files[_tun_path(dnn.tun, "netdev")] = r(f"{OPEN5GS}/tun.netdev.j2", dnn=dnn)
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
+    for gnb in derived.gnbs:
+        files[f"/etc/ueransim/gnb-{gnb.id}.yaml"] = r(f"{UERANSIM}/gnb.yaml.j2", gnb=gnb)
     for group in _ue_groups(derived):
         files[f"/etc/ueransim/ue-{group['id']}.yaml"] = r(f"{UERANSIM}/ue.yaml.j2", group=group)
         # Read by the snd-ue@<group> service: nr-ue -n $UE_COUNT

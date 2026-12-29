@@ -21,11 +21,19 @@ class Dnn:
 
 
 @dataclass(frozen=True)
+class Gnb:
+    id: str
+    nci: int  # cell id, unique per gNB
+    slices: tuple  # SliceSpec of each slice it announces
+
+
+@dataclass(frozen=True)
 class Ue:
     imsi: str
     key: str
     opc: str
     group_id: str
+    gnb_id: str
     sst: int
     sd: str | None
     dnns: tuple[str, ...]
@@ -34,6 +42,7 @@ class Ue:
 @dataclass(frozen=True)
 class Derived:
     dnns: tuple[Dnn, ...]
+    gnbs: tuple[Gnb, ...]
     ues: tuple[Ue, ...]
 
 
@@ -64,6 +73,9 @@ def derive(spec) -> Derived:
         )
 
     slices = {s.id: s for s in spec.slices}
+    # idLength 32: the last 4 bits of the NCI are the cell, the rest the gNB (1, 2, 3, ...).
+    gnbs = tuple(Gnb(id=g.id, nci=i << 4, slices=tuple(slices[s] for s in g.slice_ids))
+                 for i, g in enumerate(spec.gnbs, 1))
     dnn_slice = {d.name: d.slice_id for d in spec.dnns}
 
     ues = []
@@ -71,6 +83,7 @@ def derive(spec) -> Derived:
     for group in spec.ue_groups:
         # The validator makes all DNNs of a group share one slice.
         sl = slices[dnn_slice[group.dnn_names[0]]]
+        gnb = spec.gnb_of(group)
         for _ in range(group.count):
             ues.append(
                 Ue(
@@ -78,6 +91,7 @@ def derive(spec) -> Derived:
                     key=DEFAULT_KEY,
                     opc=DEFAULT_OPC,
                     group_id=group.id,
+                    gnb_id=gnb.id,
                     sst=sl.sst,
                     sd=sl.sd,
                     dnns=tuple(group.dnn_names),
@@ -85,4 +99,4 @@ def derive(spec) -> Derived:
             )
             number += 1
 
-    return Derived(dnns=tuple(dnns), ues=tuple(ues))
+    return Derived(dnns=tuple(dnns), gnbs=gnbs, ues=tuple(ues))

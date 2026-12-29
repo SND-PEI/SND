@@ -1,20 +1,20 @@
 mcc: '{{ plmn.mcc }}'
 mnc: '{{ plmn.mnc }}'
 
-nci: '0x000000010'
+nci: '0x{{ '%09x' % gnb.nci }}'
 idLength: 32
 tac: {{ tac }}
 
-linkIp: {{ ip.gnb }}
-ngapIp: {{ ip.gnb }}
-gtpIp: {{ ip.gnb }}
+linkIp: {{ gnb_ip[gnb.id] }}
+ngapIp: {{ gnb_ip[gnb.id] }}
+gtpIp: {{ gnb_ip[gnb.id] }}
 
 amfConfigs:
   - address: {{ ip.amf }}
     port: 38412
 
 slices:
-{% for s in gnb_slices %}
+{% for s in gnb.slices %}
   - sst: {{ s.sst }}
 {% if s.sd %}
     sd: 0x{{ s.sd }}

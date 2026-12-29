@@ -29,8 +29,8 @@ def test_three_vm_readme_lists_the_placeholders(scenario):
     assert "PLACEHOLDERS" in readme
     for row in ("| `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |",
                 "| `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |",
-                "| `etc/ueransim/gnb.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |",
-                "| `etc/ueransim/gnb.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |",
+                "| `etc/ueransim/gnb-gnb-1.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |",
+                "| `etc/ueransim/gnb-gnb-1.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |",
                 "| `etc/ueransim/ue-ues-embb.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |",
                 "| `etc/ueransim/ue-ues-urllc.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |"):
         assert row in readme

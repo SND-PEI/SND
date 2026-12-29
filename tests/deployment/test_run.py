@@ -89,7 +89,7 @@ def test_run_deployment_on_step_crashes(monkeypatch):
 def test_run_deployment_bad_spec_creates_no_vm(monkeypatch):
     monkeypatch.setattr(run, "create_vm", lambda *a, **kw: pytest.fail("must not create a VM"))
     spec = S1.model_copy(deep=True)
-    spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))  # we deploy one gNB only
+    spec.gnbs[0].vm_id = "vm-2"  # 2 VMs: not a layout we deploy
 
     steps = []
     with pytest.raises(ValueError):

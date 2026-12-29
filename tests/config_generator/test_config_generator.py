@@ -94,6 +94,35 @@ def test_render_layouts(scenario):
     with pytest.raises(ValueError, match="three different VMs"):
         render(spec)
 
+    # several gNBs have no address of their own on a separate gNB VM
+    spec = two_gnbs(scenario)
+    spec.gnbs[0].vm_id = spec.gnbs[1].vm_id = "vm-2"
+    spec.ue_groups[0].vm_id = spec.ue_groups[1].vm_id = "vm-3"
+    with pytest.raises(ValueError, match="Several gNBs"):
+        render(spec)
+
+
+def two_gnbs(scenario):
+    """s4 with one gNB per slice: embb UEs on gnb-1, urllc UEs on gnb-2."""
+    data = scenario("s4").model_dump()
+    gnb = data["gnbs"][0]
+    data["gnbs"] = [{**gnb, "slice_ids": ["embb"]}, {**gnb, "id": "gnb-2", "slice_ids": ["urllc"]}]
+    data["ue_groups"][0]["gnb_id"], data["ue_groups"][1]["gnb_id"] = "gnb-1", "gnb-2"
+    return NetworkSpec.model_validate(data)
+
+
+def test_each_ue_group_reaches_its_own_gnb(scenario):
+    files = render(two_gnbs(scenario))
+    load = lambda name: yaml.safe_load(files[f"/etc/ueransim/{name}.yaml"])
+    first, second = load("gnb-gnb-1"), load("gnb-gnb-2")
+
+    assert load("ue-ues-embb")["gnbSearchList"] == [first["linkIp"]]
+    assert load("ue-ues-urllc")["gnbSearchList"] == [second["linkIp"]]
+    # every nr-gnb uses the same ports and the AMF knows a gNB by its id
+    assert first["linkIp"] != second["linkIp"] and first["ngapIp"] != second["ngapIp"] and first["gtpIp"] != second["gtpIp"]
+    assert int(first["nci"], 16) >> 4 != int(second["nci"], 16) >> 4  # idLength 32: the last 4 bits are the cell
+    assert (first["slices"], second["slices"]) == ([{"sst": 1}], [{"sst": 2, "sd": 1}])
+
 
 def test_render_three_vm_addresses(scenario):
     spec = scenario("s1")
@@ -102,7 +131,7 @@ def test_render_three_vm_addresses(scenario):
 
     files = render(spec, {"core": core, "gnb": gnb, "ue": "10.255.32.141"})
     load = lambda path: yaml.safe_load(files[path])
-    gnb_yaml = load("/etc/ueransim/gnb.yaml")
+    gnb_yaml = load("/etc/ueransim/gnb-gnb-1.yaml")
 
     assert load("/etc/open5gs/amf.yaml")["amf"]["ngap"]["server"][0]["address"] == core
     assert load("/etc/open5gs/upf.yaml")["upf"]["gtpu"]["server"][0]["address"] == core
@@ -155,7 +184,7 @@ def test_values_agree_across_files(scenario, name):
     spec = NetworkSpec.model_validate({**scenario(name).model_dump(), "plmn": {"mcc": "999", "mnc": "700"}, "tac": 7})
     files = render(spec)
     load = lambda path: yaml.load(files[path], Loader=yaml.BaseLoader)
-    amf, nrf, gnb = load("/etc/open5gs/amf.yaml")["amf"], load("/etc/open5gs/nrf.yaml")["nrf"], load("/etc/ueransim/gnb.yaml")
+    amf, nrf, gnb = load("/etc/open5gs/amf.yaml")["amf"], load("/etc/open5gs/nrf.yaml")["nrf"], load("/etc/ueransim/gnb-gnb-1.yaml")
     ues = [load(path) for path in files if path.startswith("/etc/ueransim/ue-") and path.endswith(".yaml")]
     subs = {s["imsi"]: s for s in json.loads(files[SUBSCRIBERS])}
     plmn = {"mcc": spec.plmn.mcc, "mnc": spec.plmn.mnc}

@@ -152,3 +152,16 @@ def test_committed_schema_matches_current_model():
     assert json.loads(SCHEMA_PATH.read_text(encoding="utf-8")) == expected, (
         "Schema desatualizado. Executa: python -m shared.generate_schemas"
     )
+
+
+def test_ue_group_needs_a_gnb_that_serves_its_slice(plan):
+    plan["slices"].append({"id": "other", "name": "other", "sst": 9})
+    plan["gnbs"].append({**plan["gnbs"][0], "id": "gnb-2", "slice_ids": ["other"]})
+    group = plan["ue_groups"][0]
+
+    group["gnb_id"] = plan["gnbs"][0]["id"]
+    NetworkSpec.model_validate(plan)
+    for gnb_id, message in ((None, "must name its gNB"), ("gnb-9", "unknown gNB"), ("gnb-2", "not served by its gNB")):
+        group["gnb_id"] = gnb_id
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate(plan)

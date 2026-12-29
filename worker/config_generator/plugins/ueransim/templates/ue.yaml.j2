@@ -26,7 +26,7 @@ useNamespace: true
 nsNamePrefix: 'ueransim'
 
 gnbSearchList:
-  - {{ ip.gnb }}
+  - {{ gnb_ip[group.gnb_id] }}
 
 uacAic:
   mps: false

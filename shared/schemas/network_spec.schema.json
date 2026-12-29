@@ -58,6 +58,7 @@
       "additionalProperties": false,
       "properties": {
         "id": {
+          "maxLength": 32,
           "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Id",
           "type": "string"
@@ -187,6 +188,20 @@
           "minItems": 1,
           "title": "Dnn Names",
           "type": "array"
+        },
+        "gnb_id": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gNB the group connects to; required when the network has several gNBs.",
+          "title": "Gnb Id"
         }
       },
       "required": [
@@ -302,7 +317,7 @@
       "items": {
         "$ref": "#/$defs/GnbSpec"
       },
-      "maxItems": 1,
+      "maxItems": 12,
       "minItems": 1,
       "title": "Gnbs",
       "type": "array"
