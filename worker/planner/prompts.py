@@ -91,7 +91,7 @@ para todos os grupos de UEs (ex.: ue-vm); todos os grupos de UEs ficam nessa ter
 Usa (b) apenas quando o utilizador pedir 3 VMs ou pedir para separar core, gNB e UEs em
 máquinas diferentes (ex.: "cada componente na sua VM", "separa o core da RAN"). Caso
 contrário usa (a); não escolhas (b) por causa da carga ou do número de UEs.
-VÁRIOS gNBs (até 12): só quando o utilizador os pedir, e só na distribuição (a). Cada gNB lista em
+VÁRIOS gNBs (até 11): só quando o utilizador os pedir, e só na distribuição (a). Cada gNB lista em
 slice_ids os slices que serve e cada grupo de UEs indica em gnb_id o gNB a que se liga; para UEs em
 gNBs diferentes cria um grupo por gNB. Com um só gNB, gnb_id pode ser null.
 Cada gNB pode ter o seu tac (zona); null = o tac da rede. Preenche-o só se o utilizador pedir zonas diferentes.
@@ -123,7 +123,7 @@ Regras adicionais não expressas integralmente no JSON Schema: IDs únicos por c
 referências a VMs, slices e DNNs existentes; DNNs de um grupo pertencem ao mesmo slice;
 slice de cada grupo servido pelo gNB desse grupo; combinações SST/SD únicas (SD sem distinção de maiúsculas);
 SD FFFFFF e TAC 0xFFFFFE proibidos; subnets IPv4 privadas RFC1918, prefixo <=30, sem sobreposição entre DNNs e sem sobrepor 10.255.0.0/16 nem 192.168.122.0/24 (redes das VMs).
-De 1 a 12 gNBs; com vários, gnb_id é obrigatório em cada grupo de UEs; IDs e nomes DNN: ^[a-z0-9][a-z0-9-]*$; nome DNN até 63 caracteres, id de grupo de UEs e de gNB até 32. No máximo 1024 UEs
+De 1 a 11 gNBs; com vários, gnb_id é obrigatório em cada grupo de UEs; IDs e nomes DNN: ^[a-z0-9][a-z0-9-]*$; nome DNN até 63 caracteres, id de grupo de UEs e de gNB até 32. No máximo 1024 UEs
 por grupo e no total. Cada DNN suporta num_addresses - 3 UEs (rede, gateway, broadcast).
 No máximo 4 DNNs por grupo de UEs e 15 DNNs na rede (limites do Open5GS). Se o utilizador pedir mais,
 explica o limite e pede esclarecimento; nunca retires DNNs em silêncio.

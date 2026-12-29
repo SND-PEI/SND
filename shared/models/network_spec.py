@@ -21,8 +21,8 @@ MAX_DNNS = 15
 MAX_DNN_NAME = 63
 MAX_UE_GROUP_ID = 32
 MAX_GNB_ID = 32
-# O AMF aceita no máximo 12 operadores (OGS_MAX_NUM_OF_PLMN): um por gNB cabe sempre.
-MAX_GNBS = 12
+# Cada gNB pode ter o seu operador e o NRF do Open5GS 2.8.0 não arranca com 12 ou mais.
+MAX_GNBS = 11
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",

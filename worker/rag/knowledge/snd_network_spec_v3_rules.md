@@ -33,7 +33,7 @@ At the root of `NetworkSpec`:
   - `slice_id`: must reference an existing `slices[i].id`.
 
 ## Radio Access and User Equipment (`gnbs`, `ue_groups`)
-- `gnbs` (list of `1` to `12` `GnbSpec` objects; more than one only when everything runs on one VM):
+- `gnbs` (list of `1` to `11` `GnbSpec` objects; more than one only when everything runs on one VM):
   - `id`: unique gNB identifier string (for example, `"gnb-1"`).
   - `implementation`: literal `"ueransim"`.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
@@ -48,7 +48,7 @@ At the root of `NetworkSpec`:
   - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve the group's slice.
   - `dnn_names`: list of `1` to `4` unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
 
-MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 12 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
+MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 11 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters, UE group ids
 and gNB ids at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three

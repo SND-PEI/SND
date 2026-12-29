@@ -165,3 +165,13 @@ def test_ue_group_needs_a_gnb_that_serves_its_slice(plan):
         group["gnb_id"] = gnb_id
         with pytest.raises(ValidationError, match=message):
             NetworkSpec.model_validate(plan)
+
+
+def test_more_gnbs_than_open5gs_has_operators_for(plan):
+    gnb = plan["gnbs"][0]
+    plan["ue_groups"][0]["gnb_id"] = "gnb-1"
+    plan["gnbs"] = [{**gnb, "id": f"gnb-{i}", "plmn": {"mcc": "001", "mnc": f"{i:02d}"}} for i in range(1, 12)]
+    NetworkSpec.model_validate(plan)
+    plan["gnbs"].append({**gnb, "id": "gnb-12"})  # the NRF crashes with 12 operators
+    with pytest.raises(ValidationError, match="at most 11 items"):
+        NetworkSpec.model_validate(plan)

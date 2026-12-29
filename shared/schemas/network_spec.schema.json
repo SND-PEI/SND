@@ -344,7 +344,7 @@
       "items": {
         "$ref": "#/$defs/GnbSpec"
       },
-      "maxItems": 12,
+      "maxItems": 11,
       "minItems": 1,
       "title": "Gnbs",
       "type": "array"
