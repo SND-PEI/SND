@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from shared.diagnosis_safety import bounded, scrub
+from shared.diagnosis_safety import MAX_OUTPUT_BYTES, bounded, scrub
 from shared.models.diagnosis import DiagnosisRequest
 from worker.deployment import agent_tools
 from worker.diagnosis import __main__ as cli
@@ -75,5 +75,7 @@ def test_quoted_credentials_and_private_key_blocks_are_scrubbed():
 
 
 def test_redaction_expansion_cannot_bypass_output_limit():
-    value={'api_key':'x','lines':['token=x']*1500}
+    # Fits before the secrets are hidden (~15 KB), is over the limit after it (~28 KB).
+    value={'api_key':'x','lines':['token=x']*1400}
+    assert len(json.dumps(value)) < MAX_OUTPUT_BYTES
     assert bounded(value)=={'error':'output_limit_exceeded'}
