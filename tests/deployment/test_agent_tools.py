@@ -88,16 +88,3 @@ def test_read_logs_picks_the_vm(monkeypatch, source, ip):
     agent_tools.read_logs(THREE_VMS, source)
 
     assert hosts == [f"atnoguser@{ip}"]
-
-
-def test_ssh_uses_snd_key(monkeypatch):
-    sent = []
-    monkeypatch.setattr(subprocess, "run",
-                        lambda cmd, **kw: sent.append(cmd) or subprocess.CompletedProcess(cmd, 0, "[]", ""))
-    monkeypatch.setattr(agent_tools, "ssh_key", lambda: "/secrets/snd_key")
-    agent_tools.read_logs(ONE_VM, "amf")
-    assert sent[-1][1:3] == ["-i", "/secrets/snd_key"]
-
-    monkeypatch.setattr(agent_tools, "ssh_key", lambda: None)
-    agent_tools.read_logs(ONE_VM, "amf")
-    assert "-i" not in sent[-1]

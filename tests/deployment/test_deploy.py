@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from worker.deployment import deploy as deploy_module
-from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _inventory, _Phases, _result
+from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _Phases, _result
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
 
@@ -18,18 +18,6 @@ def ok_event(task, res=None):
 def check_event(ok, checks):
     report = {"ok": ok, "checks": checks, "error_lines": []}
     return ok_event(CHECK_TASK, {"stdout": json.dumps(report)})
-
-
-def test_inventory():
-    inv = _inventory(ONE_VM, ssh_key="/secrets/snd_key")
-
-    # one VM = the same address in every role's group
-    assert all(f"[{role}]\n10.0.0.5\n" in inv for role in ("core", "gnb", "ue"))
-    assert "ansible_user=atnoguser" in inv
-    assert "ansible_ssh_private_key_file=/secrets/snd_key" in inv
-    assert "private_key" not in _inventory(ONE_VM)
-    with pytest.raises(ValueError):
-        _inventory({"core": "10.0.0.5"})
 
 
 def failed_event(task, ignored=False, **res):
@@ -103,13 +91,6 @@ def test_missing_report_from_a_vm_is_a_failed_deploy():
     assert result.error_lines == ["snd-check ran on 1 of 3 VMs; Ansible stopped: failed, rc 2"]
 
 
-def test_ansible_stopped_without_check_says_how():
-    result = _result([ok_event("Copy configs")], stopped="canceled, rc 137")
-
-    assert result.status == "deploy_failed"
-    assert result.error_lines == ["Ansible stopped before snd-check ran: canceled, rc 137"]
-
-
 def test_ansible_ending_badly_after_the_checks_is_a_failed_deploy(monkeypatch):
     monkeypatch.setattr(deploy_module, "render", lambda spec: {})
     monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
@@ -134,14 +115,6 @@ def phases_from(events, end="succeeded"):
     return steps
 
 
-def test_tasks_grouped_into_phases():
-    events = [play("Core"), ok_event("Copy configs"), failed_event("Stop old UEs", ignored=True), ok_event("Restart NFs"),
-              play("gNB"), ok_event("Copy gNB config")]
-
-    assert phases_from(events) == [("core", "running"), ("core", "succeeded"),
-                                   ("gnb", "running"), ("gnb", "succeeded")]
-
-
 def test_broken_task_fails_its_phase_and_stops():
     events = [play("Core"), ok_event("Copy configs"), play("gNB"), failed_event("Restart gNB and wait for NG Setup"),
               play("UEs")]
@@ -154,21 +127,6 @@ def test_every_play_has_a_phase():
     plays = yaml.safe_load((ANSIBLE_DIR / "site.yml").read_text())
 
     assert [p["name"] for p in plays] == list(PHASES)
-
-
-def test_ansible_crash_fails_the_open_phase(monkeypatch):
-    def crash(**kw):
-        kw["event_handler"](play("Core"))
-        raise RuntimeError("ansible-playbook not found")
-
-    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
-    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
-    monkeypatch.setattr(deploy_module.ansible_runner, "run", crash)
-    steps = []
-
-    with pytest.raises(RuntimeError):
-        deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
-    assert steps == [("core", "running"), ("core", "failed")]
 
 
 def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):

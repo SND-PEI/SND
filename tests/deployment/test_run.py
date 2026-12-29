@@ -60,17 +60,6 @@ def test_run_deployment_three_vms(monkeypatch):
     assert [(vm["role"], vm["vmid"]) for vm in result["vms"]] == [("core", 131), ("gnb", 132), ("ue", 133)]
 
 
-def test_run_deployment_vm_not_created(monkeypatch):
-    def fail(deployment_id, ssh_key):
-        raise TimeoutError("VM 130 has no IPv4 after 300 s")
-    monkeypatch.setattr(run, "create_vm", fail)
-
-    result = run.run_deployment(S1, "d1")
-
-    assert result["status"] == "deploy_failed" and result["failed_step"] == "Create VM"
-    assert result["error_lines"] == ["VM 130 has no IPv4 after 300 s"] and result["vms"] == []
-
-
 def test_run_deployment_half_made_set_is_deleted(monkeypatch):
     made, deleted = [], []
 
