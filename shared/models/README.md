@@ -8,7 +8,7 @@ Backend, Config Generator e Deployment. Não são entidades ORM.
 | Modelo | Responsabilidade |
 | --- | --- |
 | `ContractModel` | Rejeita campos desconhecidos com `extra="forbid"`. |
-| `PlmnSpec` | PLMN único: MCC com três algarismos e MNC com dois ou três, como strings para preservar zeros. |
+| `PlmnSpec` | Operador: MCC com três algarismos e MNC com dois ou três, como strings para preservar zeros. |
 | `VirtualMachineSpec` | ID, nome, vCPUs, memória em MB e disco em GB da VM planeada. Os tamanhos continuam explícitos no plano. |
 | `CoreSpec` | Perfil de core completo `open5gs-5g-sa` e referência à VM que o aloja. |
 | `SliceSpec` | ID, nome, SST entre 1 e 255 e SD opcional com seis caracteres hexadecimais, exceto `FFFFFF`. |
@@ -22,7 +22,7 @@ Backend, Config Generator e Deployment. Não são entidades ORM.
 
 ## Configuração global e perfil do core
 
-Um único `plmn` e um único `tac` aplicam-se a todos os componentes, mesmo
+O `plmn` e o `tac` globais aplicam-se a todos os gNBs que não indiquem os seus, mesmo
 quando distribuídos por três VMs. O Config Generator deve reutilizar esses
 valores nas configurações relevantes e usar o PLMN na geração dos IMSIs.
 

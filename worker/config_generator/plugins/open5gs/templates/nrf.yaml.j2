@@ -8,9 +8,11 @@ global:
 
 nrf:
   serving:
+{% for o in operators %}
     - plmn_id:
-        mcc: {{ plmn.mcc }}
-        mnc: {{ plmn.mnc }}
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
+{% endfor %}
   sbi:
     server:
       - address: 127.0.0.10

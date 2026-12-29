@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from shared.models.network_spec import NetworkSpec
+from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
 from worker.config_generator.render import SUBSCRIBERS, render
@@ -133,6 +133,28 @@ def test_gnb_with_its_own_tac(scenario):
     assert (load("/etc/ueransim/gnb-gnb-1.yaml")["tac"], load("/etc/ueransim/gnb-gnb-2.yaml")["tac"]) == (1, 7)
     # the AMF refuses a gNB whose TAC it doesn't serve
     assert load("/etc/open5gs/amf.yaml")["amf"]["tai"][0]["tac"] == [1, 7]
+
+
+def test_gnb_with_its_own_operator(scenario):
+    spec = two_gnbs(scenario)
+    spec.gnbs[1].tac, spec.gnbs[1].plmn = 7, PlmnSpec(mcc="268", mnc="006")
+    files = render(spec)
+    load = lambda path: yaml.load(files[path], yaml.BaseLoader)  # text, as Open5GS reads it: mnc 006 isn't 6
+    first, second = {"mcc": "001", "mnc": "01"}, {"mcc": "268", "mnc": "006"}
+    plmn = lambda config: {"mcc": config["mcc"], "mnc": config["mnc"]}
+
+    # the gNB and its UEs are of the same operator, down to the SIMs
+    for name, expected in (("gnb-gnb-1", first), ("ue-ues-embb", first), ("gnb-gnb-2", second), ("ue-ues-urllc", second)):
+        assert plmn(load(f"/etc/ueransim/{name}.yaml")) == expected
+    assert load("/etc/ueransim/ue-ues-urllc.yaml")["supi"] == "imsi-268006000000003"
+    subscribers = [s["imsi"] for s in json.loads(files["/var/lib/snd/subscribers.json"])]
+    assert subscribers == ["001010000000001", "001010000000002", "268006000000003", "268006000000004"]
+
+    # the core serves both
+    amf = load("/etc/open5gs/amf.yaml")["amf"]
+    for served in (amf["guami"], amf["plmn_support"], load("/etc/open5gs/nrf.yaml")["nrf"]["serving"]):
+        assert [s["plmn_id"] for s in served] == [first, second]
+    assert amf["tai"] == [{"plmn_id": first, "tac": "1"}, {"plmn_id": second, "tac": "7"}]
 
 
 def test_render_three_vm_addresses(scenario):

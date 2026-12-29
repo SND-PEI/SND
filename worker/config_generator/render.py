@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from worker.config_generator.derive import derive
+from worker.config_generator.derive import derive, operators
 from worker.config_generator.plugins.open5gs.subscribers import subscribers_json
 
 PLUGINS = Path(__file__).parent / "plugins"
@@ -158,8 +158,8 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     derived = derive(spec)
     gnb_ip = gnb_ips(derived, ip["gnb"])
     context = {
-        "plmn": spec.plmn,
-        "tacs": list(dict.fromkeys(g.tac for g in derived.gnbs)),  # each once
+        "operators": operators(derived.gnbs),
+        "gnbs": {g.id: g for g in derived.gnbs},
         "slices": spec.slices,
         "derived": derived,
         "ip": ip,

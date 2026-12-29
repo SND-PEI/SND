@@ -6,7 +6,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from worker.config_generator.derive import derive
+from worker.config_generator.derive import derive, operators
 from worker.config_generator.render import EXPECTED, _ue_groups, render, vm_count
 
 _env = Environment(
@@ -39,7 +39,7 @@ def readme(spec) -> str:
         spec=spec,
         dnns=derived.dnns,
         gnbs=derived.gnbs,
-        tacs=list(dict.fromkeys(g.tac for g in derived.gnbs)),
+        operators=operators(derived.gnbs),
         groups=groups,
         ue_count=len(derived.ues),
         multi_slice=len(spec.slices) > 1,

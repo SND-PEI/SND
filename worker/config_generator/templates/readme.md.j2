@@ -1,6 +1,6 @@
 # {{ spec.name }} — generated configs
 
-Open5GS 2.8.0 · UERANSIM 3.3.0 · Ubuntu 24.04 · PLMN {{ spec.plmn.mcc }}/{{ spec.plmn.mnc }} · TAC {{ tacs | join(", ") }} · {{ ue_count }} UE(s)
+Open5GS 2.8.0 · UERANSIM 3.3.0 · Ubuntu 24.04 · {% for o in operators %}PLMN {{ o.mcc }}/{{ o.mnc }} · TAC {{ o.tacs | join(", ") }}{{ ", " if not loop.last }}{% endfor %} · {{ ue_count }} UE(s)
 Paths in this archive = paths on the VM.
 {% if three_vms %}
 

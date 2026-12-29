@@ -5,8 +5,8 @@
 {% endif %}
 {% endmacro %}
 supi: 'imsi-{{ group.first_imsi }}'
-mcc: '{{ plmn.mcc }}'
-mnc: '{{ plmn.mnc }}'
+mcc: '{{ gnbs[group.gnb_id].plmn.mcc }}'
+mnc: '{{ gnbs[group.gnb_id].plmn.mnc }}'
 protectionScheme: 0
 homeNetworkPublicKey: '5a8d38864820197c3394b92613b20b91633cbd897119273bf8e4a6f4eec0a650'
 homeNetworkPublicKeyId: 1

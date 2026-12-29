@@ -39,6 +39,7 @@ At the root of `NetworkSpec`:
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
   - `slice_ids`: non-empty list of unique slice IDs referencing existing `slices[i].id`.
   - `tac`: optional TAC of this gNB, same rules as the global `tac`; `null` uses the global one.
+  - `plmn`: optional operator of this gNB (`mcc`, `mnc`), same rules as the global `plmn`; `null` uses the global one. The UEs of the groups connected to this gNB get IMSIs of that operator.
 - `ue_groups` (non-empty list of `UeGroupSpec` objects):
   - `id`: unique UE group identifier string (for example, `"ue-group-1"` or `"ues"`).
   - `implementation`: literal `"ueransim"`.

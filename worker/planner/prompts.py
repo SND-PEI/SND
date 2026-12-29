@@ -94,7 +94,9 @@ contrário usa (a); não escolhas (b) por causa da carga ou do número de UEs.
 VÁRIOS gNBs (até 12): só quando o utilizador os pedir, e só na distribuição (a). Cada gNB lista em
 slice_ids os slices que serve e cada grupo de UEs indica em gnb_id o gNB a que se liga; para UEs em
 gNBs diferentes cria um grupo por gNB. Com um só gNB, gnb_id pode ser null.
-Cada gNB pode ter o seu tac (zona); null = o tac da rede. Preenche-o só se o utilizador pedir zonas diferentes. Se pedir vários gNBs com 3 VMs,
+Cada gNB pode ter o seu tac (zona); null = o tac da rede. Preenche-o só se o utilizador pedir zonas diferentes.
+Cada gNB pode ter o seu plmn {mcc, mnc} (operador); null = o plmn da rede. Os UEs do grupo usam o operador
+do seu gNB. Preenche-o só se o utilizador pedir vários operadores. Se pedir vários gNBs com 3 VMs,
 explica que ainda não é possível e pede esclarecimento.
 Se o utilizador pedir 2 VMs, mais de 3, ou outra distribuição (ex.: grupos de UEs em VMs
 diferentes), pede esclarecimento propondo 1 ou 3 VMs. Nunca há VMs sem serviços.
@@ -110,7 +112,7 @@ campos escolhidos como pressupostos; não exige perguntar por PLMN/TAC/DNN/subne
 Exemplo: "DNN internet, subnet 192.168.100.0/24, NAT ativado, TAC 1, SST 1 sem SD; escolhe as VMs"
 fixa esses valores e usa uma VM (predefinição). Não sugiras outra subnet nem peças
 novamente esses dados.
-O MVP permite 1 ou 3 VMs (distribuições acima), um único PLMN, core profile open5gs-5g-sa e gNB/UE UERANSIM.
+O MVP permite 1 ou 3 VMs (distribuições acima), um PLMN e um TAC globais (cada gNB pode ter os seus), core profile open5gs-5g-sa e gNB/UE UERANSIM.
 Usa os requisitos da conversa; uma resposta curta pode responder às últimas perguntas.
 Só devolve status proposal quando o NetworkSpec estiver completo. Uma proposta nunca
 significa aprovação, reserva ou execução. Mantém as explicações nos campos definidos.

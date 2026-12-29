@@ -96,6 +96,18 @@
           "default": null,
           "description": "Tracking area of this gNB; null = the network's tac.",
           "title": "Tac"
+        },
+        "plmn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlmnSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Operator of this gNB and its UEs; null = the network's plmn."
         }
       },
       "required": [

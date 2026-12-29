@@ -118,6 +118,7 @@ class GnbSpec(ContractModel):
     vm_id: Identifier
     slice_ids: Annotated[list[Identifier], Field(min_length=1)]
     tac: Tac | None = Field(default=None, description="Tracking area of this gNB; null = the network's tac.")
+    plmn: PlmnSpec | None = Field(default=None, description="Operator of this gNB and its UEs; null = the network's plmn.")
 
 
 class UeGroupSpec(ContractModel):

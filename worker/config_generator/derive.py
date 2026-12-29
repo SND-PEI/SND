@@ -26,6 +26,7 @@ class Gnb:
     nci: int  # cell id, unique per gNB
     slices: tuple  # SliceSpec of each slice it announces
     tac: int
+    plmn: object  # PlmnSpec: its operator, also of the UEs that connect to it
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,16 @@ def imsi(mcc: str, mnc: str, number: int) -> str:
     return f"{mcc}{mnc}{number:0{msin_digits}d}"
 
 
+def operators(gnbs) -> list[dict]:
+    """Each operator once, with the TACs of its gNBs: [{mcc, mnc, tacs}]. What the AMF and NRF serve."""
+    tacs = {}
+    for g in gnbs:
+        served = tacs.setdefault((g.plmn.mcc, g.plmn.mnc), [])
+        if g.tac not in served:
+            served.append(g.tac)
+    return [{"mcc": mcc, "mnc": mnc, "tacs": t} for (mcc, mnc), t in tacs.items()]
+
+
 def derive(spec) -> Derived:
     dnns = []
     for i, d in enumerate(spec.dnns):
@@ -76,8 +87,9 @@ def derive(spec) -> Derived:
     slices = {s.id: s for s in spec.slices}
     # idLength 32: the last 4 bits of the NCI are the cell, the rest the gNB (1, 2, 3, ...).
     gnbs = tuple(Gnb(id=g.id, nci=i << 4, slices=tuple(slices[s] for s in g.slice_ids),
-                     tac=g.tac or spec.tac)
+                     tac=g.tac or spec.tac, plmn=g.plmn or spec.plmn)
                  for i, g in enumerate(spec.gnbs, 1))
+    gnb_by_id = {g.id: g for g in gnbs}
     dnn_slice = {d.name: d.slice_id for d in spec.dnns}
 
     ues = []
@@ -85,11 +97,11 @@ def derive(spec) -> Derived:
     for group in spec.ue_groups:
         # The validator makes all DNNs of a group share one slice.
         sl = slices[dnn_slice[group.dnn_names[0]]]
-        gnb = spec.gnb_of(group)
+        gnb = gnb_by_id[spec.gnb_of(group).id]
         for _ in range(group.count):
             ues.append(
                 Ue(
-                    imsi=imsi(spec.plmn.mcc, spec.plmn.mnc, number),
+                    imsi=imsi(gnb.plmn.mcc, gnb.plmn.mnc, number),
                     key=DEFAULT_KEY,
                     opc=DEFAULT_OPC,
                     group_id=group.id,
