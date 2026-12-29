@@ -207,9 +207,9 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             add("vm_internet", None, ok, "VM reaches 8.8.8.8" if ok else "the VM itself has no internet")
 
     if "gnb" in roles:
-        # gNB connected to the AMF (one gNB for now: service snd-gnb)
+        # Each gNB connected to the AMF
         for gnb in expected["gnbs"]:
-            ok = wait.until(lambda: "NG Setup procedure is successful" in journal("snd-gnb"))
+            ok = wait.until(lambda: "NG Setup procedure is successful" in journal(f"snd-gnb@{gnb}"))
             add("gnb_connected", gnb, ok, "NG Setup successful" if ok else "no NG Setup in gNB log")
 
     if "ue" in roles:

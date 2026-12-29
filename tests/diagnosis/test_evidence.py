@@ -48,12 +48,8 @@ def test_checks_keep_roles_and_continue_after_failure(diagnosis_request, monkeyp
     assert collector.remaining_calls == MAX_CALLS - 3
 
 
-def test_log_routing(diagnosis_request, monkeypatch):
-    source = 'ue:ues-embb'
-    role = 'ue'
-    # Use the scenario's actual group ID rather than a caller-invented source.
-    if source.startswith('ue:'):
-        source = f'ue:{diagnosis_request.spec.ue_groups[0].id}'
+@pytest.mark.parametrize('source, role', [('ue:ues', 'ue'), ('gnb:gnb-1', 'gnb')])
+def test_log_routing(diagnosis_request, monkeypatch, source, role):
     diagnosis_request.failure.vms = [dict(role=r, vmid=130+i, ip=f'10.0.0.{5+i}') for i, r in enumerate(('core', 'gnb', 'ue'))]
     diagnosis_request = DiagnosisRequest.model_validate_json(diagnosis_request.model_dump_json(warnings=False))
     sent = []
@@ -65,6 +61,8 @@ def test_log_routing(diagnosis_request, monkeypatch):
     assert item.vm_role == role and item.source == source
     assert sent[0][0][0]['role'] == role
     assert sent[0][2] == dict(contains=None, since='deploy', limit=1)
+    with pytest.raises(ValueError, match='not part of this deployment'):
+        EvidenceCollector(diagnosis_request).logs(LogQuery(source=f'{role}:other'))
 
 
 def test_redaction_and_snapshot_isolation(diagnosis_request, monkeypatch):

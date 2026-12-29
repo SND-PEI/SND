@@ -46,7 +46,7 @@ def test_normal_cli_runs_without_optional_iperf(monkeypatch, tmp_path, capsys):
     slices = '\n'.join(f'SUPI[imsi-{i}] DNN[ims] S_NSSAI[SST:1 SD:0xffffff]' for i in (A, B))
     registration = '\n'.join(f'[{i}|nas] Initial Registration is successful' for i in (A, B))
     monkeypatch.setattr(checker, 'journal', lambda unit: slices if unit == 'open5gs-amfd' else
-                        'NG Setup procedure is successful' if unit == 'snd-gnb' else registration)
+                        'NG Setup procedure is successful' if unit == 'snd-gnb@gnb1' else registration)
     monkeypatch.setattr(checker, 'namespace_for', lambda imsi, dnn, **kw: 'ns-' + imsi)
     monkeypatch.setattr(checker, 'tun_ip', lambda ns, **kw: '192.168.100.' + ('21' if ns.endswith('1') else '42'))
     probes = []

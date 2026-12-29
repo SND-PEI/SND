@@ -3,7 +3,7 @@
 
   snd-logs <source> [--contains TEXT] [--since deploy|MINUTES] [--limit N]
 
-source: a core NF (amf, smf, upf, ...), gnb, or ue:<group>.
+source: a core NF (amf, smf, upf, ...), gnb:<id>, or ue:<group>.
 Prints JSON: [{source, time, line}], oldest first, at most --limit lines.
 Run as root (reads the journal). Standard library only.
 """
@@ -18,18 +18,17 @@ from datetime import datetime, timezone
 NFS = ("nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf")
 MAX_LIMIT = 200
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-GROUP = re.compile(r"^[a-z0-9-]+$")
+ID = re.compile(r"^[a-z0-9-]+$")
 
 
 def unit_for(source: str) -> str:
     """Log source -> systemd unit. Only known sources: the caller can't name any unit."""
     if source in NFS:
         return f"open5gs-{source}d"
-    if source == "gnb":
-        return "snd-gnb"
-    if source.startswith("ue:") and GROUP.match(source[3:]):
-        return f"snd-ue@{source[3:]}"
-    raise ValueError(f"unknown source {source!r}; use one of {', '.join(NFS)}, gnb, ue:<group>")
+    kind, _, name = source.partition(":")
+    if kind in ("gnb", "ue") and ID.match(name):
+        return f"snd-{kind}@{name}"
+    raise ValueError(f"unknown source {source!r}; use one of {', '.join(NFS)}, gnb:<id>, ue:<group>")
 
 
 def validate_since(since: str) -> str:

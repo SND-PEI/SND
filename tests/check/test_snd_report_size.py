@@ -41,7 +41,7 @@ def simulated_report(monkeypatch, scenario='s2', count=None, module=checker):
                                 for ue in expected['ues'] for d in ue['dnns'] if d['nat'])
         return 0, ''
     def journal(unit):
-        if unit == 'snd-gnb':
+        if unit.startswith('snd-gnb@'):
             return 'NG Setup procedure is successful'
         if unit == 'open5gs-amfd':
             return '\n'.join(f"UE SUPI[imsi-{ue['imsi']}] DNN[{d['name']}] S_NSSAI[SST:{ue['sst']} SD:0x{ue['sd'] or 'ffffff'}]"

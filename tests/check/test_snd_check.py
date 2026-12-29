@@ -11,7 +11,7 @@ spec.loader.exec_module(snd_check)
 def test_check(monkeypatch):
     # phones: 2 UEs (log lines tagged with the IMSI), the second was rejected and has an IP outside its pool.
     # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
-    # MongoDB has one subscriber too many.
+    # MongoDB has one subscriber too many. gnb2 did not connect.
     internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
     ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}
     ues = [{"imsi": imsi, "group": group, "sst": 1, "sd": None, "dnns": [dnn]} for imsi, group, dnn in [
@@ -19,7 +19,8 @@ def test_check(monkeypatch):
         ("001010000000003", "voice", ims)]]
     ips = {"001010000000001": "192.168.100.2", "001010000000002": "10.45.0.2", "001010000000003": "192.168.101.2"}
     logs = {
-        "snd-gnb": "NG Setup procedure is successful",
+        "snd-gnb@gnb1": "NG Setup procedure is successful",
+        "snd-gnb@gnb2": "NG Setup procedure has failed",
         "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
                          "[001010000000002|nas] Initial Registration failed",
         "snd-ue@voice": "[nas] Initial Registration is successful",
@@ -54,10 +55,11 @@ def test_check(monkeypatch):
     peer_calls = []
     monkeypatch.setattr(snd_check, "check_peers", lambda expected: peer_calls.append(expected) or [])
 
-    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, timeout=1)}
+    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1", "gnb2"], "ues": ues}, timeout=1)}
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
     assert results[("gnb_connected", "gnb1")] is True
+    assert results[("gnb_connected", "gnb2")] is False
     assert results[("ue_registered", "001010000000001")] is True  # tagged line
     assert results[("ue_registered", "001010000000002")] is False  # the other UE's success is not its own
     assert results[("ue_registered", "001010000000003")] is True  # untagged line
@@ -99,4 +101,4 @@ def test_journal_reads_only_the_current_run(monkeypatch):
         return 0, "\n".join(line for inv, line in runs.items() if f"_SYSTEMD_INVOCATION_ID={inv}" in cmd or "-u" in cmd)
     monkeypatch.setattr(snd_check, "run", run)
 
-    assert snd_check.journal("snd-gnb") == runs["now"]
+    assert snd_check.journal("snd-gnb@gnb1") == runs["now"]
