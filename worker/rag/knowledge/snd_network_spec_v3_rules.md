@@ -26,7 +26,7 @@ At the root of `NetworkSpec`:
   - `name`: human-readable name (for example, `"eMBB"`).
   - `sst`: integer between `1` and `255` (`1` for eMBB, `2` for URLLC, `3` for mMTC).
   - `sd`: optional 6-character hexadecimal string (`^[0-9A-Fa-f]{6}$`) or omitted (`null`).
-- `dnns` (non-empty list of `DnnSpec` objects):
+- `dnns` (list of `1` to `15` `DnnSpec` objects):
   - `name`: unique DNN name across the entire plan (for example, `"internet"`, `"ims"`, `"private"`).
   - `subnet`: private RFC1918 IPv4 CIDR network address (prefix <=30) with no host bits set (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). Subnets must never overlap across DNNs, even across different slices. They must also not overlap the VM networks `10.255.0.0/16` (ATNoG) and `192.168.122.0/24` (libvirt default), including larger ranges that contain them, because that silently breaks routing on the VM.
   - `nat`: strict boolean (`true` if external internet access via NAT is required; `false` for isolated internal networks).
@@ -43,10 +43,12 @@ At the root of `NetworkSpec`:
   - `implementation`: literal `"ueransim"`.
   - `count`: strict positive integer (`1..1024`) representing the number of UEs in the group.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
-  - `dnn_names`: non-empty list of unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
+  - `dnn_names`: list of `1` to `4` unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
 
 MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and one gNB. All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters and UE group ids
 at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
 (network, gateway and broadcast). A /30 fits one UE, a /29 fits five.
+Open5GS allows at most 4 DNNs per UE (with 5 the UDR crashes) and 15 DNNs in the
+whole network (with 16 the SMF does not start).

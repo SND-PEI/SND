@@ -21,7 +21,7 @@ def test_complete_tool_loop_and_followup_protocol():
     read.assert_awaited_once()
     write.assert_not_awaited()
     assert requests[0]['stream'] is False
-    assert requests[0]['model'] == 'qwen3.8-27b'
+    assert requests[0]['model'] == 'qwen4-35b-a3b'
     assert [t['function']['name'] for t in requests[0]['tools']] == ['proxmox__get_resources']
     followup = requests[1]['messages']
     assert followup[-2]['tool_calls'][0]['id'] == 'call-1'

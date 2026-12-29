@@ -1,6 +1,6 @@
 # Planner — ciclo inicial de ferramentas
 
-O Planner usa `qwen3.8-27b` no Skynet da universidade. O cliente usa `httpx`,
+O Planner usa `qwen4-35b-a3b` no Skynet da universidade. O cliente usa `httpx`,
 com HTTPS e validação de certificados, sem SDK OpenAI. Implementa consulta de recursos, pesquisa RAG opcional e, com `--plan`, geração
 de NetworkSpec validado. Não executa deployments. O histórico pode ser mantido na sessão
 ou persistido nas tabelas de conversas existentes.
@@ -32,7 +32,7 @@ Na raiz do projeto, acrescentar ao `.env` local (não versionado):
 ```dotenv
 SKYNET_API_URL=https://skynet.av.it.pt/api/chat/completions
 SKYNET_API_KEY="a-tua-chave"
-PLANNER_MODEL=qwen3.8-27b
+PLANNER_MODEL=qwen4-35b-a3b
 SKYNET_TIMEOUT_SECONDS=180
 ```
 

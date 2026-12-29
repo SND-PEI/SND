@@ -118,5 +118,7 @@ slice de cada grupo servido por gNB; combinações SST/SD únicas (SD sem distin
 SD FFFFFF e TAC 0xFFFFFE proibidos; subnets IPv4 privadas RFC1918, prefixo <=30, sem sobreposição entre DNNs e sem sobrepor 10.255.0.0/16 nem 192.168.122.0/24 (redes das VMs).
 Exatamente um gNB; IDs e nomes DNN: ^[a-z0-9][a-z0-9-]*$; nome DNN até 63 caracteres, id de grupo de UEs até 32. No máximo 1024 UEs
 por grupo e no total. Cada DNN suporta num_addresses - 3 UEs (rede, gateway, broadcast).
+No máximo 4 DNNs por grupo de UEs e 15 DNNs na rede (limites do Open5GS). Se o utilizador pedir mais,
+explica o limite e pede esclarecimento; nunca retires DNNs em silêncio.
 Contrato JSON obrigatório:
 """ + json.dumps(RESULT_ADAPTER.json_schema(), ensure_ascii=False) + "\nExemplos de forma e cenários; adapta os requisitos explícitos, não copies cegamente:\n" + json.dumps(examples, ensure_ascii=False)
