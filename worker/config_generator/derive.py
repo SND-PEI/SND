@@ -25,6 +25,7 @@ class Gnb:
     id: str
     nci: int  # cell id, unique per gNB
     slices: tuple  # SliceSpec of each slice it announces
+    tac: int
 
 
 @dataclass(frozen=True)
@@ -74,7 +75,8 @@ def derive(spec) -> Derived:
 
     slices = {s.id: s for s in spec.slices}
     # idLength 32: the last 4 bits of the NCI are the cell, the rest the gNB (1, 2, 3, ...).
-    gnbs = tuple(Gnb(id=g.id, nci=i << 4, slices=tuple(slices[s] for s in g.slice_ids))
+    gnbs = tuple(Gnb(id=g.id, nci=i << 4, slices=tuple(slices[s] for s in g.slice_ids),
+                     tac=g.tac or spec.tac)
                  for i, g in enumerate(spec.gnbs, 1))
     dnn_slice = {d.name: d.slice_id for d in spec.dnns}
 

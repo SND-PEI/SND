@@ -3,7 +3,7 @@ mnc: '{{ plmn.mnc }}'
 
 nci: '0x{{ '%09x' % gnb.nci }}'
 idLength: 32
-tac: {{ tac }}
+tac: {{ gnb.tac }}
 
 linkIp: {{ gnb_ip[gnb.id] }}
 ngapIp: {{ gnb_ip[gnb.id] }}

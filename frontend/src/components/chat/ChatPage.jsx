@@ -66,7 +66,7 @@ function networkSpecToProposal(response) {
         title: 'gNBs',
         rows: spec.gnbs.map((gnb) => [
           gnb.id,
-          `Slices: ${gnb.slice_ids.map(getSliceLabel).join(', ')}`,
+          `TAC ${gnb.tac ?? spec.tac} | Slices: ${gnb.slice_ids.map(getSliceLabel).join(', ')}`,
         ]),
       },
       {

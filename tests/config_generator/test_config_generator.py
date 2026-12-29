@@ -124,6 +124,17 @@ def test_each_ue_group_reaches_its_own_gnb(scenario):
     assert (first["slices"], second["slices"]) == ([{"sst": 1}], [{"sst": 2, "sd": 1}])
 
 
+def test_gnb_with_its_own_tac(scenario):
+    spec = two_gnbs(scenario)
+    spec.gnbs[1].tac = 7
+    files = render(spec)
+    load = lambda path: yaml.safe_load(files[path])
+
+    assert (load("/etc/ueransim/gnb-gnb-1.yaml")["tac"], load("/etc/ueransim/gnb-gnb-2.yaml")["tac"]) == (1, 7)
+    # the AMF refuses a gNB whose TAC it doesn't serve
+    assert load("/etc/open5gs/amf.yaml")["amf"]["tai"][0]["tac"] == [1, 7]
+
+
 def test_render_three_vm_addresses(scenario):
     spec = scenario("s1")
     spec.core.vm_id, spec.gnbs[0].vm_id, spec.ue_groups[0].vm_id = "vm-1", "vm-2", "vm-3"

@@ -81,6 +81,21 @@
           "minItems": 1,
           "title": "Slice Ids",
           "type": "array"
+        },
+        "tac": {
+          "anyOf": [
+            {
+              "maximum": 16777215,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tracking area of this gNB; null = the network's tac.",
+          "title": "Tac"
         }
       },
       "required": [

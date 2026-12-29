@@ -2,6 +2,7 @@ from ipaddress import IPv4Network
 from typing import Annotated, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -31,6 +32,15 @@ PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
 RESERVED_VM_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.255.0.0/16", "192.168.122.0/24",
 ))
+
+
+def reject_reserved_tac(value: int) -> int:
+    if value == 0xFFFFFE:
+        raise ValueError("TAC 0xFFFFFE is reserved.")
+    return value
+
+
+Tac = Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF), AfterValidator(reject_reserved_tac)]
 
 
 class ContractModel(BaseModel):
@@ -107,6 +117,7 @@ class GnbSpec(ContractModel):
     implementation: Literal["ueransim"]
     vm_id: Identifier
     slice_ids: Annotated[list[Identifier], Field(min_length=1)]
+    tac: Tac | None = Field(default=None, description="Tracking area of this gNB; null = the network's tac.")
 
 
 class UeGroupSpec(ContractModel):
@@ -124,7 +135,7 @@ class NetworkSpec(ContractModel):
     revision: PositiveInteger = 1
     name: Annotated[str, Field(min_length=1)]
     plmn: PlmnSpec
-    tac: Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF)]
+    tac: Tac
     virtual_machines: Annotated[
         list[VirtualMachineSpec], Field(min_length=1, max_length=3)
     ]
@@ -139,13 +150,6 @@ class NetworkSpec(ContractModel):
         if group.gnb_id is None:
             return self.gnbs[0] if len(self.gnbs) == 1 else None
         return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
-
-    @field_validator("tac")
-    @classmethod
-    def reject_reserved_tac(cls, value: int) -> int:
-        if value == 0xFFFFFE:
-            raise ValueError("TAC 0xFFFFFE is reserved.")
-        return value
 
     @model_validator(mode="after")
     def validate_identifiers_and_references(self) -> Self:

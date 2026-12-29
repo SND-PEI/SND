@@ -159,7 +159,7 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     gnb_ip = gnb_ips(derived, ip["gnb"])
     context = {
         "plmn": spec.plmn,
-        "tac": spec.tac,
+        "tacs": list(dict.fromkeys(g.tac for g in derived.gnbs)),  # each once
         "slices": spec.slices,
         "derived": derived,
         "ip": ip,

@@ -39,6 +39,7 @@ def readme(spec) -> str:
         spec=spec,
         dnns=derived.dnns,
         gnbs=derived.gnbs,
+        tacs=list(dict.fromkeys(g.tac for g in derived.gnbs)),
         groups=groups,
         ue_count=len(derived.ues),
         multi_slice=len(spec.slices) > 1,
