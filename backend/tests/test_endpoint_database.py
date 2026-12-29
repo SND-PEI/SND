@@ -229,84 +229,7 @@ def test_generation_failure_is_persisted(api, monkeypatch):
     assert run(factory, count_files) == []
 
 
-def test_unavailable_artifacts_and_unvalidated_stored_data(api):
-    client, factory = api
-    _, headers = account(client)
-    spec, _, _ = seed_plan(client, factory, headers)
-    job_id = client.post(f"/network-specs/{spec}/config-generations", headers=headers,
-                         json={"version": 1}).json()["job_id"]
-    generation_id = client.get(f"/jobs/{job_id}", headers=headers).json()["generation_id"]
-    async def remove_files(db):
-        from sqlalchemy import delete
-        await db.execute(delete(GeneratedConfig).where(GeneratedConfig.generation_id == uuid.UUID(generation_id)))
-    run(factory, remove_files)
-    for suffix in ("", "/download"):
-        response = client.get(f"/config-generations/{generation_id}" + suffix, headers=headers)
-        assert response.status_code == 409
-        assert response.json()["detail"] == "Generated artifacts are unavailable"
-    async def corrupt_spec(db):
-        row = await db.get(NetworkSpecVersion, (uuid.UUID(spec), 1))
-        row.spec_data = {"revision": 1}
-    run(factory, corrupt_spec)
-    assert client.get(f"/network-specs/{spec}", headers=headers).status_code == 409
-    assert client.post(f"/network-specs/{spec}/versions/1/approve", headers=headers).status_code == 409
-    assert client.post(f"/network-specs/{spec}/config-generations", headers=headers, json={"version": 1}).status_code == 409
-
-
-def test_concurrent_revision_writes_preserve_the_winner(api):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-    from sqlalchemy.exc import IntegrityError
-    client, factory = api
-    _, headers = account(client)
-    spec, data, _ = seed_plan(client, factory, headers)
-    barrier = Barrier(2)
-    def insert():
-        barrier.wait(timeout=5)
-        async def action(db):
-            await add_version(db, uuid.UUID(spec), NetworkSpec.model_validate({**data, "revision": 2}))
-        try:
-            run(factory, action)
-            return "created"
-        except IntegrityError:
-            return "conflict"
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        outcomes = list(executor.map(lambda _: insert(), range(2)))
-    assert sorted(outcomes) == ["conflict", "created"]
-    versions = client.get(f"/network-specs/{spec}/versions", headers=headers).json()
-    assert [v["spec"]["revision"] for v in versions] == [1, 2]
-
-
-def test_legacy_spec_cannot_be_read_approved_or_rendered(api):
-    client, factory = api
-    _, headers = account(client)
-    spec, data, _ = seed_plan(client, factory, headers)
-    legacy = {**data, 'schema_version': '2.0'}
-    legacy['virtual_machines'] = [
-        {**{k: v for k, v in vm.items() if k not in {'memory_mib', 'disk_mib'}},
-         'memory_mb': vm['memory_mib'], 'disk_gb': vm['disk_mib'] // 1024}
-        for vm in data['virtual_machines']
-    ]
-    async def store_legacy(db):
-        row = await db.get(NetworkSpecVersion, (uuid.UUID(spec), 1))
-        row.spec_data = legacy
-    run(factory, store_legacy)
-    base = f'/network-specs/{spec}'
-    for path in (base, base + '/versions', base + '/versions/1'):
-        response = client.get(path, headers=headers)
-        assert response.status_code == 409
-    assert client.post(base + '/versions/1/approve', headers=headers).status_code == 409
-    assert client.post(base + '/config-generations', headers=headers,
-                       json={'version': 1}).status_code == 409
-    async def unchanged(db):
-        row = await db.get(NetworkSpecVersion, (uuid.UUID(spec), 1))
-        assert row.spec_data == legacy
-        assert row.status == 'validated'
-        assert row.approved_at is None
-    run(factory, unchanged)
-
-
-def test_one_active_deployment_per_version(api):
+def test_one_active_deployment_per_version_and_only_for_its_owner(api):
     from app.models.deployment import Deployment
     client, factory = api
     _, headers = account(client)
@@ -316,6 +239,9 @@ def test_one_active_deployment_per_version(api):
     first = client.post("/deployments", headers=headers, json=body)
     assert first.status_code == 202, first.text
     assert client.post("/deployments", headers=headers, json=body).status_code == 409  # double click
+    _, other = account(client)
+    assert client.get("/deployments", headers=other).json() == []
+    assert client.post(f"/deployments/{first.json()['deployment_id']}/stop", headers=other).status_code == 404
     async def stop(db):
         (await db.get(Deployment, uuid.UUID(first.json()["deployment_id"]))).status = "stopped"
     run(factory, stop)

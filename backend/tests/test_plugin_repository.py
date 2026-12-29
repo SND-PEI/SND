@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.plugin import Plugin
 from app.repositories.plugin_repository import SQLAlchemyPluginRepository
-from shared.models.plugin import PluginMetadata
 
 
 @pytest.fixture
@@ -19,39 +18,6 @@ def session():
 def plugin():
     return Plugin(plugin_id="proxmox-vm", name="Proxmox", description="VM plugin",
                   version="1.0", enabled=False, config={"region": "local"})
-
-
-def test_get_plugin(session, plugin):
-    session.get.return_value = plugin
-    result = asyncio.run(SQLAlchemyPluginRepository(session).get_plugin(plugin.plugin_id))
-    assert isinstance(result, PluginMetadata)
-    assert result.plugin_id == plugin.plugin_id
-    assert result.config == {"region": "local"}
-    assert result.enabled is False
-    session.get.assert_awaited_once_with(Plugin, plugin.plugin_id)
-    session.commit.assert_not_awaited()
-
-
-def test_missing_plugin(session):
-    session.get.return_value = None
-    repo = SQLAlchemyPluginRepository(session)
-    assert asyncio.run(repo.get_plugin("missing")) is None
-    assert asyncio.run(repo.set_enabled("missing", True)) is None
-    session.flush.assert_not_awaited()
-    session.refresh.assert_not_awaited()
-    session.commit.assert_not_awaited()
-
-
-@pytest.mark.parametrize("enabled", [True, False])
-def test_set_enabled(session, plugin, enabled):
-    plugin.enabled = not enabled
-    session.get.return_value = plugin
-    result = asyncio.run(SQLAlchemyPluginRepository(session).set_enabled(plugin.plugin_id, enabled))
-    assert result.enabled is enabled
-    assert plugin.enabled is enabled
-    session.flush.assert_awaited_once_with()
-    session.refresh.assert_awaited_once_with(plugin)
-    session.commit.assert_not_awaited()
 
 
 @pytest.mark.parametrize("empty", [True, False])

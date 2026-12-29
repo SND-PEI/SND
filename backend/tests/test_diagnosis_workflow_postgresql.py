@@ -1,5 +1,4 @@
 """Shared-job lifecycle on disposable PostgreSQL; agent and SSH are simulated."""
-import asyncio
 import os
 import pytest
 from fastapi import HTTPException

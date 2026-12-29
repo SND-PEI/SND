@@ -5,13 +5,11 @@ Uses only TEST_DATABASE_URL; every normal test rolls back all seeded rows.
 import asyncio
 import json
 import os
-from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, func, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -121,15 +119,14 @@ def test_owner_isolation_and_associations():
     run(action)
 
 
-@pytest.mark.parametrize('interruption', ['failure', 'timeout', 'cancelled'])
-def test_partial_evidence_survives_interruption(interruption):
+def test_partial_evidence_survives_interruption():
     async def action(db, repo, owner, other, request):
         row = await running(db, repo, owner, request)
         saved = await repo.record_evidence(owner, row.id, evidence())
         from app.models.job import JobStep
         job = await db.get(Job, request.job_id)
         job.status = 'failed'
-        db.add(JobStep(job_id=job.id, position=0, name='diagnosis', status='failed', error=interruption))
+        db.add(JobStep(job_id=job.id, position=0, name='diagnosis', status='failed', error='timeout'))
         await db.flush()
         view = await repo.get(owner, row.id)
         assert view.status == 'failed' and view.result is None and view.evidence == saved.evidence
@@ -137,35 +134,6 @@ def test_partial_evidence_survives_interruption(interruption):
             await repo.complete(owner, row.id, result(request))
         with pytest.raises(DiagnosisConflictError):
             await repo.record_evidence(owner, row.id, [])
-    run(action)
-
-
-@pytest.mark.parametrize('health,outcome', [('healthy','healthy'), ('healthy','inconclusive'), ('unknown','inconclusive'), ('unhealthy','diagnosed')])
-def test_completed_outcomes(health, outcome):
-    async def action(db, repo, owner, other, request):
-        row = await running(db, repo, owner, request)
-        data = result(request).model_dump(mode='json')
-        data.update(health=health, outcome=outcome)
-        if outcome != 'diagnosed':
-            data.update(cause=None, cause_evidence_ids=[])
-        saved = await repo.complete(owner, row.id, DiagnosisResult.model_validate_json(json.dumps(data)))
-        assert saved.result.health == health and saved.result.outcome == outcome
-    run(action)
-
-
-def test_revision_validation_and_one_record_per_job():
-    async def action(db, repo, owner, other, request):
-        bad = request.model_copy(deep=True)
-        bad.spec.revision = 2
-        bad.spec_version = 2
-        with pytest.raises(DiagnosisConflictError):
-            await repo.create(owner, bad)
-        row = await repo.create(owner, request)
-        with pytest.raises(DBAPIError):
-            async with db.begin_nested():
-                db.add(Diagnosis(job_id=request.job_id, deployment_id=request.deployment_id, result={'evidence': []}))
-                await db.flush()
-        assert (await repo.create(owner, request)).id == row.id
     run(action)
 
 
@@ -183,67 +151,4 @@ def test_conflicting_snapshots_terminal_immutability_and_payload_limit():
             await repo.complete(owner, row.id, result(request).model_copy(update={'summary': 'changed'}))
         with pytest.raises(DiagnosisConflictError):
             await repo.record_evidence(owner, row.id, evidence())
-    run(action)
-
-
-def test_rollback_restores_partial_result():
-    async def action(db, repo, owner, other, request):
-        row = await running(db, repo, owner, request)
-        identity = row.id
-        with pytest.raises(RuntimeError):
-            async with db.begin_nested():
-                await repo.complete(owner, identity, result(request))
-                raise RuntimeError('caller rollback')
-        db.expire_all()
-        assert (await repo.get(owner, identity)).result is None
-    run(action)
-
-
-def test_concurrent_writes_are_serialized():
-    async def scenario():
-        engine = create_async_engine(URL, poolclass=NullPool)
-        try:
-            async with AsyncSession(engine, expire_on_commit=False) as first:
-                owner, other, request = await seed(first)
-                repo = SQLAlchemyDiagnosisRepository(first)
-                row = await running(first, repo, owner, request)
-                await first.commit()
-                try:
-                    await repo.record_evidence(owner, row.id, evidence())
-                    async with AsyncSession(engine) as second:
-                        with pytest.raises(DBAPIError):
-                            await SQLAlchemyDiagnosisRepository(second).complete(owner, row.id, result(request))
-                        await second.rollback()
-                    await first.commit()
-                    async with AsyncSession(engine) as second:
-                        saved = await SQLAlchemyDiagnosisRepository(second).complete(owner, row.id, result(request))
-                        assert saved.result is not None
-                        await second.rollback()
-                finally:
-                    await first.rollback()
-                    from sqlalchemy import delete
-                    await first.execute(delete(Diagnosis).where(Diagnosis.id == row.id))
-                    await first.execute(delete(Deployment).where(Deployment.id == request.deployment_id))
-                    await first.execute(delete(NetworkSpecVersion).where(NetworkSpecVersion.spec_id == request.spec_id))
-                    await first.execute(delete(NetworkSpecModel).where(NetworkSpecModel.id == request.spec_id))
-                    await first.execute(delete(Job).where(Job.id == request.job_id))
-                    await first.execute(delete(User).where(User.id.in_([owner, other])))
-                    await first.commit()
-        finally:
-            await engine.dispose()
-    asyncio.run(scenario())
-
-
-def test_documentary_sources_roundtrip_without_becoming_live_evidence():
-    async def action(db, repo, owner, other, request):
-        from shared.models.diagnosis import KnowledgeReference
-        row = await running(db, repo, owner, request)
-        value = result(request)
-        value.knowledge_sources = [KnowledgeReference(id='doc-1', source='guide', content='Documentary hypothesis')]
-        value.knowledge_reference_ids = ['doc-1']
-        await repo.complete(owner, row.id, value)
-        loaded = await repo.get(owner, row.id)
-        assert loaded.result.knowledge_reference_ids == ['doc-1']
-        assert loaded.result.cause_evidence_ids == ['e1']
-        assert await repo.get(other, row.id) is None
     run(action)

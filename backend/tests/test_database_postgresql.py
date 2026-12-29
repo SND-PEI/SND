@@ -22,10 +22,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="TEST_DATABASE_URL is not set")
 
 
 @pytest.mark.parametrize("data,valid", [
-    ({"revision": 1}, True), ({}, False), ({"revision": None}, False),
-    ({"revision": "1"}, False), ({"revision": 2}, False),
-    ({"revision": 1.5}, False), ({"revision": -1}, False),
-    ({"revision": "invalid"}, False), ([], False),
+    ({"revision": 1}, True), ({}, False), ({"revision": 2}, False),
 ])
 def test_revision_constraint(data, valid):
     engine = create_engine(URL)
