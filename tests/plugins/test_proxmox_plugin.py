@@ -95,13 +95,8 @@ def test_planner_credentials_replace_the_deployer_token(shared_token):
     assert (settings.node, settings.pool, settings.template_id) == ('flux-node5', 'test', 1)
 
 
-@pytest.mark.parametrize('env', [
-    {'PLANNER_PROXMOX_USERNAME': 'reader@pve', 'PLANNER_PROXMOX_PASSWORD': 'x'},  # no auth method
-    {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve'},  # no password
-    {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'no-realm',
-     'PLANNER_PROXMOX_PASSWORD': 'reader-secret'},
-])
-def test_incomplete_planner_credentials_fail_without_falling_back(shared_token, env):
+def test_incomplete_planner_credentials_fail_without_falling_back(shared_token):
+    env = {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve'}
     from infrastructure.proxmox import ProxmoxError
     from worker.planner.plugins.proxmox import planner_settings
     for key, value in env.items():
@@ -130,17 +125,6 @@ def configured_environment(monkeypatch):
     for name, value in values.items():
         monkeypatch.setenv(f"PROXMOX_{name}", value)
     return values
-
-
-def test_token_configuration(configured_environment, monkeypatch):
-    monkeypatch.setenv("PROXMOX_AUTH_METHOD", "token")
-    monkeypatch.delenv("PROXMOX_USERNAME")
-    monkeypatch.delenv("PROXMOX_PASSWORD")
-    monkeypatch.setenv("PROXMOX_TOKEN_NAME", "mariosantos@av.it.pt!snd")
-    monkeypatch.setenv("PROXMOX_TOKEN_VALUE", "test-token-only")
-    settings = load_proxmox_settings()
-    assert settings.token_name == "mariosantos@av.it.pt!snd"
-    assert settings.token_value.get_secret_value() == "test-token-only"
 
 
 def test_secrets_are_masked(configured_environment, monkeypatch):

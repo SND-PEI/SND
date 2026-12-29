@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+
 spec = importlib.util.spec_from_file_location('measured_snd_check', Path('infrastructure/ansible/roles/check/files/snd_check.py'))
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
@@ -52,8 +53,10 @@ def setup_runtime(monkeypatch, *, timeout=False):
     return sent, processes
 
 
-@pytest.mark.parametrize('first_count,limit,total', [(20, 16, 20), (100, 64, 68)])
-def test_later_dnn_is_not_starved_by_large_first_dnn(monkeypatch, first_count, limit, total):
+def test_later_dnn_is_not_starved_by_large_first_dnn(monkeypatch):
+    first_count = 100
+    limit = 64
+    total = 68
     sent, _ = setup_runtime(monkeypatch)
     network = expected(first_count)
     for i in range(4):

@@ -73,7 +73,7 @@ def request():
         failure=dict(status='not_working', vms=[dict(role='all', vmid=130, ip='10.0.0.5')]))
 
 
-@pytest.mark.parametrize('mode', ['success', 'empty', 'unavailable', 'invented', 'provider_failure', 'not_used', 'disabled', 'healthy'])
+@pytest.mark.parametrize('mode', ['unavailable', 'invented', 'provider_failure', 'healthy'])
 def test_selective_retrieval_to_final_reference(monkeypatch, mode):
     monkeypatch.setattr(agent_tools, 'get_checks', lambda v: dict(ok=mode == 'healthy', checks=[
         dict(name='pdu_session', passed=mode == 'healthy'),

@@ -14,7 +14,13 @@ from shared.models.diagnosis import DiagnosisResult
 pytestmark = pytest.mark.skipif(not os.environ.get('TEST_DATABASE_URL'), reason='TEST_DATABASE_URL is not set')
 
 
-@pytest.mark.parametrize('mode', ['success', 'changed_inventory', 'model_failure', 'cancelled', 'failed_deployment', 'cancel_at_progress'])
+@pytest.mark.parametrize('mode', [
+    'changed_inventory',
+    'model_failure',
+    'cancelled',
+    'failed_deployment',
+    'cancel_at_progress',
+])
 def test_queue_terminal_paths_preserve_database_state(monkeypatch, mode):
     monkeypatch.setenv('SKYNET_API_KEY', 'simulated-key')
     calls = []

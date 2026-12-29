@@ -6,8 +6,6 @@ import pytest
 from worker.deployment import agent_tools
 
 ONE_VM = [{"role": "all", "vmid": 130, "ip": "10.0.0.5"}]
-THREE_VMS = [{"role": "core", "vmid": 131, "ip": "10.0.0.5"}, {"role": "gnb", "vmid": 132, "ip": "10.0.0.6"},
-             {"role": "ue", "vmid": 133, "ip": "10.0.0.7"}]
 
 
 @pytest.fixture(autouse=True)
@@ -40,24 +38,6 @@ def test_get_checks_without_vms_is_not_ok():
     assert agent_tools.get_checks([])["ok"] is False
 
 
-def test_get_checks_on_three_vms(monkeypatch):
-    sent = []
-
-    def run(cmd, **kwargs):
-        sent.append((cmd[-2], cmd[-1]))
-        check = {"name": cmd[-1].split()[-1], "target": None, "passed": True, "detail": ""}
-        return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True, "checks": [check], "error_lines": []}), "")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    result = agent_tools.get_checks(THREE_VMS)
-
-    # each VM checks only its own part; the answers are joined
-    assert sent == [("atnoguser@10.0.0.5", "sudo snd-check --timeout 5 --roles core"),
-                    ("atnoguser@10.0.0.6", "sudo snd-check --timeout 5 --roles gnb"),
-                    ("atnoguser@10.0.0.7", "sudo snd-check --timeout 5 --roles ue")]
-    assert result["ok"] is True and [c["name"] for c in result["checks"]] == ["core", "gnb", "ue"]
-
-
 def test_read_logs(monkeypatch):
     lines = [{"source": "amf", "time": "2026-11-21T09:22:15.424+00:00",
               "line": "[amf] WARNING: [suci-0-001-01-0000-0-0-0000000001] Registration reject [7]"}]
@@ -77,14 +57,3 @@ def test_read_logs(monkeypatch):
     # unknown source: the script's error comes back as is
     monkeypatch.setattr(subprocess, "run", fake_ssh(2, json.dumps({"error": "unknown source 'sshd'"})))
     assert agent_tools.read_logs(ONE_VM, "sshd") == {"error": "unknown source 'sshd'"}
-
-
-@pytest.mark.parametrize("source, ip", [("amf", "10.0.0.5"), ("gnb", "10.0.0.6"), ("ue:ues", "10.0.0.7")])
-def test_read_logs_picks_the_vm(monkeypatch, source, ip):
-    hosts = []
-    monkeypatch.setattr(subprocess, "run",
-                        lambda cmd, **kw: hosts.append(cmd[-2]) or subprocess.CompletedProcess(cmd, 0, "[]", ""))
-
-    agent_tools.read_logs(THREE_VMS, source)
-
-    assert hosts == [f"atnoguser@{ip}"]

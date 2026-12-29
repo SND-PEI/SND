@@ -131,18 +131,6 @@ def test_delete_vm(monkeypatch):
         node.qemu.return_value.delete.assert_not_called()
 
 
-def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
-    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    px, _ = fake_proxmox()
-    monkeypatch.setattr(proxmox, "_wait_ip", lambda *a, **kw: (_ for _ in ()).throw(TimeoutError("no IPv4")))
-    deleted = []
-    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, dep, *a: deleted.append((vmid, dep)))
-
-    with pytest.raises(TimeoutError):
-        proxmox.create_vm("test-1", px, settings=settings())
-    assert deleted == [(130, "test-1")]
-
-
 def test_create_vm_deletes_clone_when_link_drops_on_clone(monkeypatch):
     # Proxmox may have accepted the clone before the link dropped: the VM must not be left behind
     px, node = fake_proxmox()

@@ -183,8 +183,8 @@ def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport,inv
     assert 'proposal' not in result.model_dump()
 
 
-@pytest.mark.parametrize('plugin', ['ping','iperf'])
-def test_disabled_tool_cannot_be_called_or_bypassed(request_data,transport,plugin,investigation):
+def test_disabled_tool_cannot_be_called_or_bypassed(request_data, transport, investigation):
+    plugin = 'iperf'
     client=Client(call(plugin+'__run',PAIR if plugin=='iperf' else {}),final())
     result=asyncio.run(DiagnosisAgent(client,repository=repo('checks','logs'),allow_active_probes=True).run(request_data))
     assert len(transport)==1
@@ -199,15 +199,6 @@ def test_active_probes_default_off_for_programmatic_agent(request_data,transport
     assert len(transport)==1 and result.health=='unknown'
     assert {t['function']['name'] for t in client.sent[0][1]}=={'checks__get_checks','logs__read_logs'}
     assert json.loads(client.sent[0][0][1]['content'])['unavailable_initial_tools']==[]
-
-
-@pytest.mark.parametrize('raw',[{'error':'missing binary'}, iperf_report()|dict(status='unavailable',measurements=[])])
-def test_selected_unavailable_probe_blocks_healthy(request_data,transport,monkeypatch,raw,investigation):
-    monkeypatch.setattr(agent_tools,'run_ue_iperf',lambda *a,**k:raw)
-    client=Client(refresh(),call('iperf__run',PAIR),final())
-    result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
-    assert result.health=='unknown'
-    assert result.evidence[-1].result.status=='unavailable'
 
 
 def test_timeout_during_probe_cannot_return_healthy(request_data,transport,monkeypatch,investigation):

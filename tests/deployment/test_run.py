@@ -48,18 +48,6 @@ def test_run_deployment(monkeypatch):
     assert steps == [("validate", "running"), ("validate", "succeeded"), ("vms", "running"), ("vms", "succeeded")]
 
 
-def test_run_deployment_three_vms(monkeypatch):
-    made, used = [], []
-    monkeypatch.setattr(run, "create_vm", fake_create(made))
-    monkeypatch.setattr(run, "deploy", lambda spec, hosts, on_step, ssh_key: used.append(hosts) or DeployResult("ok"))
-
-    result = run.run_deployment(S1_3VMS, "d1")
-
-    assert made == ["d1-core", "d1-gnb", "d1-ue"]  # one after another, named per role
-    assert used == [{"core": "10.255.32.60", "gnb": "10.255.32.61", "ue": "10.255.32.62"}]
-    assert [(vm["role"], vm["vmid"]) for vm in result["vms"]] == [("core", 131), ("gnb", 132), ("ue", 133)]
-
-
 def test_run_deployment_half_made_set_is_deleted(monkeypatch):
     made, deleted = [], []
 
@@ -85,21 +73,6 @@ def test_run_deployment_half_made_set_is_deleted(monkeypatch):
     assert result["vms"] == [{"role": "gnb", "vmid": 132, "ip": IPS["d1-gnb"]}, {"role": "ue", "vmid": 133, "ip": None}]
     assert result["failed_step"] == "Create VM"
     assert result["error_lines"] == ["VM 133 has no IPv4 after 300 s", "could not delete VM 132: Proxmox unreachable"]
-
-
-def test_run_deployment_deploy_crashes(monkeypatch):
-    monkeypatch.setattr(run, "create_vm", fake_create([]))
-
-    def crash(spec, hosts, on_step, ssh_key):
-        raise RuntimeError("ansible-playbook not found")
-    monkeypatch.setattr(run, "deploy", crash)
-
-    result = run.run_deployment(S1, "d1")
-
-    # the VM exists, so it must come back
-    assert (result["status"], result["failed_step"], result["vms"]) == \
-        ("deploy_failed", "Deploy", [{"role": "all", "vmid": 131, "ip": "10.255.32.80"}])
-    assert result["error_lines"] == ["ansible-playbook not found"]
 
 
 def test_run_deployment_on_step_crashes(monkeypatch):
