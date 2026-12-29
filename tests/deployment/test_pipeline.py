@@ -9,7 +9,8 @@ import pytest
 from worker import pipeline
 from worker.planner.results import PlanProposal
 
-S1 = Path(__file__).resolve().parents[1] / "shared/examples/scenarios/s1.json"
+
+S1 = Path(__file__).resolve().parents[2] / "shared/examples/scenarios/s1.json"
 
 
 def proposal():

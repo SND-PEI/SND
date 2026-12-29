@@ -1,3 +1,4 @@
+"""Loading plugins and running their tools."""
 import asyncio
 from unittest.mock import Mock
 

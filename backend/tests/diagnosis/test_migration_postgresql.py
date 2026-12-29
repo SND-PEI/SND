@@ -18,7 +18,7 @@ def migrate(direction, target, *, error=None):
     env = os.environ.copy()
     env['DATABASE_URL'] = URL
     result = subprocess.run([sys.executable, '-m', 'alembic', direction, target], env=env,
-        cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30)
+        cwd=Path(__file__).resolve().parents[3], capture_output=True, text=True, timeout=30)
     if error:
         assert result.returncode != 0 and error in result.stderr, result.stdout + result.stderr
     else:
@@ -60,7 +60,7 @@ def test_minimal_schema_roundtrip_and_data_guards():
         # Alembic compares the actual PostgreSQL schema to all ORM metadata.
         env = os.environ.copy(); env['DATABASE_URL'] = URL
         result = subprocess.run([sys.executable, '-m', 'alembic', 'check'], env=env,
-            cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30)
+            cwd=Path(__file__).resolve().parents[3], capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
         engine.dispose()

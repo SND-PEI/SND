@@ -94,7 +94,7 @@ para novos deployments. Essa avaliação pertence ao Resource Manager.
 ## Testes sem infraestrutura
 
 ```bash
-python -m pytest tests/test_proxmox_resources.py -q
+python -m pytest tests/plugins/test_proxmox_plugin.py -q
 ```
 
 Usam httpx.MockTransport e credenciais fictícias; não leem o .env nem fazem rede.

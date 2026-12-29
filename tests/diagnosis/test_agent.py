@@ -30,7 +30,6 @@ def no_ssh(monkeypatch):
         ok=False, checks=[dict(name='pdu_session', passed=False)], error_lines=[]))
 
 
-
 class FakeClient:
     def __init__(self, *answers):
         self.answers = list(answers)
@@ -76,7 +75,6 @@ def test_repair_fields_are_rejected(diagnosis_request):
         result = run(FakeClient(final(**{key: 'restart the service'})), diagnosis_request, max_corrections=0)
         assert result.outcome == 'inconclusive'
         assert key not in result.model_dump()
-
 
 
 @pytest.mark.parametrize('bad', [dict(cause_evidence_ids=['invented']), dict(cause_evidence_ids=['e1', 'e1']),

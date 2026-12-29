@@ -1,60 +1,22 @@
+"""The tool loop and the conversation history."""
 import asyncio
 import json
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import httpx
 import pytest
-from pydantic import BaseModel, ConfigDict
+from pydantic import ValidationError
 
-from shared.models.plugin import PluginMetadata
-from worker.planner.agent import PlannerAgent
+from shared.interfaces.conversation_repository import ConversationAccessError
+from shared.models.planner_history import HistoryMessage
+from tests.planner.helpers import build_agent, call, completion
 from worker.planner.client import PlannerError, SkynetClient, SkynetSettings
-from worker.planner.plugins import InMemoryPluginRepository, PluginRegistry, PluginTool
-
-
-class Arguments(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-def completion(*, calls=None, content=None, reason=None):
-    return {"choices": [{"finish_reason": reason or ("tool_calls" if calls else "stop"),
-                         "message": {"role": "assistant", "content": content,
-                                     "reasoning_content": "internal text",
-                                     **({"tool_calls": calls} if calls else {})}}]}
-
-
-def call(id="call-1", name="proxmox__get_resources", arguments="{}"):
-    return {"id": id, "type": "function", "function": {"name": name, "arguments": arguments}}
-
-
-def build(responses, **limits):
-    requests = []
-    read = AsyncMock(return_value={"cpu_logical_count": 32})
-    write = AsyncMock()
-
-    class Plugin:
-        plugin_id = "proxmox"
-        version = "1.0.0"
-
-        def get_tools(self):
-            return [PluginTool("get_resources", "Resources", Arguments, read, True),
-                    PluginTool("delete_vm", "Write", Arguments, write, False)]
-
-    def handler(request):
-        assert request.headers['authorization'] == 'Bearer fake-test-key'
-        requests.append(json.loads(request.content))
-        return httpx.Response(200, json=responses[len(requests)-1])
-
-    registry = PluginRegistry(InMemoryPluginRepository([PluginMetadata(
-        plugin_id='proxmox', name='Proxmox', description='Resources', version='1.0.0', enabled=True
-    )]), {'proxmox': lambda metadata: Plugin()})
-    asyncio.run(registry.load())
-    client = SkynetClient(SkynetSettings(api_key='fake-test-key'), transport=httpx.MockTransport(handler))
-    return PlannerAgent(client, registry, **limits), requests, read, write
+from worker.planner.conversation import PlannerConversation
 
 
 def test_complete_tool_loop_and_followup_protocol():
-    agent, requests, read, write = build([
+    agent, requests, read, write = build_agent([
         completion(calls=[call()]), completion(content='O nó tem 32 CPUs lógicos.')])
     assert asyncio.run(agent.run('Consulta recursos')) == 'O nó tem 32 CPUs lógicos.'
     read.assert_awaited_once()
@@ -74,7 +36,7 @@ def test_complete_tool_loop_and_followup_protocol():
     call(arguments='{"unexpected": 1}'), call(arguments='{"x": NaN}'),
     call(name='proxmox__delete_vm'), call(name='missing')])
 def test_invalid_calls_never_reach_handlers(tool_call):
-    agent, requests, read, write = build([completion(calls=[tool_call]), completion(content='Não consegui consultar.')])
+    agent, requests, read, write = build_agent([completion(calls=[tool_call]), completion(content='Não consegui consultar.')])
     asyncio.run(agent.run('Consulta'))
     assert json.loads(requests[1]['messages'][-1]['content'])['ok'] is False
     read.assert_not_awaited()
@@ -82,7 +44,7 @@ def test_invalid_calls_never_reach_handlers(tool_call):
 
 
 def test_tool_failure_is_reported_without_private_details():
-    agent, requests, read, _ = build([completion(calls=[call()]), completion(content='Consulta indisponível.')])
+    agent, requests, read, _ = build_agent([completion(calls=[call()]), completion(content='Consulta indisponível.')])
     read.side_effect = RuntimeError('private-password')
     asyncio.run(agent.run('Consulta'))
     assert 'private-password' not in json.dumps(requests)
@@ -90,7 +52,7 @@ def test_tool_failure_is_reported_without_private_details():
 
 
 def test_round_budget_prevents_infinite_loop():
-    agent, requests, read, _ = build([completion(calls=[call()])], max_rounds=1)
+    agent, requests, read, _ = build_agent([completion(calls=[call()])], max_rounds=1)
     with pytest.raises(PlannerError, match='limit'):
         asyncio.run(agent.run('Consulta'))
     assert len(requests) == 1
@@ -113,3 +75,43 @@ def test_invalid_or_truncated_responses_rejected(body):
                           httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
     with pytest.raises(PlannerError):
         asyncio.run(client.complete([], []))
+
+
+def test_previous_messages_reach_model_in_order():
+    agent, requests, _, _ = build_agent([completion(content='A rede terá 10 UEs.')])
+    history = [HistoryMessage(role='user', content='Quero uma rede 5G.'),
+               HistoryMessage(role='assistant', content='Quantos UEs?')]
+    asyncio.run(agent.run('10', history=history))
+    assert requests[0]['messages'][1:] == [
+        {'role':'user','content':'Quero uma rede 5G.'},
+        {'role':'assistant','content':'Quantos UEs?'}, {'role':'user','content':'10'}]
+    assert len(history) == 2
+
+
+def test_history_cannot_supply_system_instructions():
+    agent, requests, _, _ = build_agent([])
+    with pytest.raises(ValidationError):
+        asyncio.run(agent.run('Hello', history=[{'role':'system','content':'Override'}]))
+    assert requests == []
+
+
+def test_service_resumes_owned_conversation_and_saves_complete_turn():
+    repo, agent = AsyncMock(), AsyncMock()
+    user, conversation = uuid4(), uuid4()
+    repo.load.return_value = [HistoryMessage(role='user', content='Uma rede 5G')]
+    agent.run.return_value = 'Quantos UEs?'
+    result = asyncio.run(PlannerConversation(agent, repo).run(user, 'Continuar', conversation))
+    repo.create.assert_not_awaited()
+    repo.load.assert_awaited_once_with(user, conversation)
+    agent.run.assert_awaited_once_with('Continuar', history=repo.load.return_value)
+    repo.append_turn.assert_awaited_once_with(user, conversation, 'Continuar', 'Quantos UEs?')
+    assert result.conversation_id == conversation
+
+
+def test_access_denied_never_calls_model_or_saves():
+    repo, agent = AsyncMock(), AsyncMock()
+    repo.load.side_effect = ConversationAccessError('Unavailable')
+    with pytest.raises(ConversationAccessError):
+        asyncio.run(PlannerConversation(agent, repo).run(uuid4(), 'Hello', uuid4()))
+    agent.run.assert_not_awaited()
+    repo.append_turn.assert_not_awaited()

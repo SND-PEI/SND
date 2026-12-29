@@ -77,7 +77,7 @@ A sessão usada para carregar os metadados é encerrada antes das chamadas ao mo
 ## Testes
 
 ```bash
-python -m pytest tests/test_planner_agent.py tests/test_proxmox_plugin.py -q
+python -m pytest tests/planner tests/plugins -q
 ```
 
 Os testes usam respostas HTTP simuladas e não precisam de chaves, VPN ou BD.
@@ -158,7 +158,7 @@ Não são precisas migrações novas.
 Testes adicionais:
 
 ```bash
-python -m pytest tests/test_planner_history.py backend/tests/test_conversation_repository.py -q
+python -m pytest tests/planner/test_agent.py backend/tests/test_conversation_repository.py -q
 ```
 
 
@@ -223,7 +223,7 @@ recursos antes do deploy. A aprovação é feita pelo utilizador na aplicação,
 deploy pelo worker; não há aprovação automática.
 
 ```bash
-python -m pytest tests/test_planner_plans.py -q
+python -m pytest tests/planner/test_plans.py -q
 ```
 
 Cobertura com respostas simuladas: quatro cenários reais do repositório, correção

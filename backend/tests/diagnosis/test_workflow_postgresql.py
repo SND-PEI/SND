@@ -3,7 +3,7 @@ import os
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import async_sessionmaker
-from backend.tests.test_diagnosis_persistence_postgresql import run
+from backend.tests.diagnosis.test_repository_postgresql import run
 from app.diagnosis_worker import run_next
 from app.models.deployment import Deployment, Node
 from app.models.job import Job

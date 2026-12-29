@@ -5,8 +5,6 @@ import subprocess
 import sys
 
 
-
-
 def test_alembic_loads_from_project_root():
     root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()

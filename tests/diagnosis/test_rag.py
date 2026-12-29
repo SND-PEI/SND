@@ -1,13 +1,70 @@
-"""Actual agent/registry with controlled retrieval/model; no external calls."""
+"""Documentation search inside a diagnosis."""
 import asyncio
 import json
 from pathlib import Path
 from uuid import uuid4
+
 import pytest
-from worker.diagnosis.agent import DiagnosisAgent
-from worker.deployment import agent_tools
+
 from shared.models.diagnosis import DiagnosisRequest
+from shared.models.plugin import PluginMetadata
+from worker.deployment import agent_tools
+from worker.diagnosis.agent import DiagnosisAgent
+from worker.diagnosis.plugins.rag import DiagnosisRagPlugin, DiagnosisSearchArguments as SearchArguments
 from worker.planner.client import AssistantMessage, PlannerError
+from worker.planner.plugins.rag import RagPlugin
+from worker.rag.chunker import load_knowledge_chunks
+from worker.rag.embedder import TfidfEmbedder
+from worker.rag.retriever import KnowledgeIndex
+
+
+def plugin():
+    return DiagnosisRagPlugin(PluginMetadata(plugin_id='rag',name='RAG',description='Knowledge',version='1.0.0',enabled=True), authorized=True)
+
+
+def test_rag_metadata_cannot_bypass_authorization():
+    instance = plugin()
+    instance.authorized = False
+    assert instance.get_tools() == []
+    assert instance.search(SearchArguments(query='PDU failure')) == {'error': 'knowledge_search_not_authorized'}
+
+
+def test_queries_are_bounded_and_scrubbed():
+    import pytest
+    from worker.diagnosis.plugins.rag import DiagnosisSearchArguments
+    query = DiagnosisSearchArguments(query='PDU failure for 001010000000001 password=secret-value')
+    assert 'secret-value' not in query.query
+    assert '001010000000001' not in query.query
+    for data in [dict(query='x' * 513), dict(query='copied\nlog'), dict(query='TCP', top_k=4)]:
+        with pytest.raises(ValueError):
+            DiagnosisSearchArguments(**data)
+
+
+def test_final_reference_cannot_invent_a_source():
+    from uuid import uuid4
+    import pytest
+    from shared.models.diagnosis import DiagnosisResult
+    args=dict(deployment_id=uuid4(),job_id=uuid4(),spec_id=uuid4(),spec_version=1,
+              health='unknown',outcome='inconclusive',summary='Insufficient evidence')
+    with pytest.raises(ValueError):
+        DiagnosisResult(**args,knowledge_reference_ids=['invented'])
+    result=DiagnosisResult(**args,knowledge_sources=[dict(id='doc1',source='guide',content='Documentary hypothesis')],knowledge_reference_ids=['doc1'])
+    assert result.health=='unknown' and result.evidence==[]
+
+
+def index():
+    chunks = load_knowledge_chunks()
+    return KnowledgeIndex(chunks, TfidfEmbedder([c.content for c in chunks]))
+
+
+def test_planner_excludes_diagnostic_documents_without_embedding_calls():
+    current = index()
+    metadata = PluginMetadata(plugin_id='rag', name='RAG', description='Knowledge', version='1.0.0', enabled=True)
+    planner = RagPlugin(metadata, index=current)
+    assert not any(c.source.startswith('snd_diagnosis_') for c in planner._index.chunks)
+    diagnosis = RagPlugin(metadata, index=current, include_diagnosis=True)
+    assert any(c.source.startswith('snd_diagnosis_') for c in diagnosis._index.chunks)
+    assert planner._index.embedder is current.embedder
 
 
 def request():

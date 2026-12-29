@@ -1,4 +1,4 @@
-"""Informational diagnosis boundary; production plugin implementations follow separately."""
+"""The request and result shared by the backend and the agent."""
 import json
 from pathlib import Path
 from uuid import uuid4
