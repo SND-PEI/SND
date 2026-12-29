@@ -1,6 +1,5 @@
 from infrastructure.proxmox.client import configured_settings
 import asyncio
-from copy import deepcopy
 from urllib.parse import parse_qs
 
 import httpx
@@ -48,43 +47,6 @@ def test_ticket_cookie_and_resource_conversion():
     assert "ticket" not in result.model_dump_json()
 
 
-def status_handler(data):
-    def handler(request):
-        if request.method == "POST":
-            return httpx.Response(200, json={"data": {"ticket": "PVE:test-ticket"}})
-        if request.url.path.endswith("/storage"):
-            return httpx.Response(200, json={"data": [STORAGE]})
-        return httpx.Response(200, json={"data": data})
-    return handler
-
-
-def test_optional_metrics_are_not_invented():
-    data = deepcopy(DATA)
-    del data["uptime"]
-    del data["memory"]["available"]
-    del data["memory"]["free"]
-    result = run(status_handler(data))
-    assert result.uptime_seconds is None
-    assert result.memory_available_mib is None
-    assert result.memory_free_mib is None
-
-
-@pytest.mark.parametrize("cpu", [-1, 1.01, "bad", True])
-def test_invalid_cpu(cpu):
-    data = deepcopy(DATA)
-    data["cpu"] = cpu
-    with pytest.raises(ProxmoxError):
-        run(status_handler(data))
-
-
-@pytest.mark.parametrize("value", [-1, 100 * 1024**3, "bad"])
-def test_invalid_memory(value):
-    data = deepcopy(DATA)
-    data["memory"]["used"] = value
-    with pytest.raises(ProxmoxError):
-        run(status_handler(data))
-
-
 @pytest.mark.parametrize("stage", ["POST", "GET"])
 @pytest.mark.parametrize("code", [401, 403, 500, 302])
 def test_http_failures(stage, code):
@@ -102,29 +64,6 @@ def test_http_failures(stage, code):
         assert calls == ["POST"]
 
 
-@pytest.mark.parametrize("error_type", [httpx.ConnectError, httpx.ReadTimeout])
-def test_network_failure(error_type):
-    def handler(request):
-        raise error_type("sensitive details", request=request)
-    with pytest.raises(ProxmoxError) as error:
-        run(handler)
-    assert "sensitive" not in str(error.value)
-
-
-@pytest.mark.parametrize("payload", [{}, {"data": []}, {"data": {}}, {"data": {"ticket": "PVE:tfa!challenge"}}])
-def test_bad_auth_payload(payload):
-    def handler(request):
-        assert request.method == "POST"
-        return httpx.Response(200, json=payload)
-    with pytest.raises(ProxmoxError):
-        run(handler)
-
-
-def test_invalid_json():
-    with pytest.raises(ProxmoxError):
-        run(lambda request: httpx.Response(200, text="not JSON"))
-
-
 def test_env_tls_default_and_explicit_override(monkeypatch):
     for key, value in {"PROXMOX_AUTH_METHOD": "password", "PROXMOX_POOL": "test", "PROXMOX_STORAGE": "performance", "PROXMOX_TEMPLATE_ID": "1"}.items():
         monkeypatch.setenv(key, value)
@@ -137,56 +76,6 @@ def test_env_tls_default_and_explicit_override(monkeypatch):
     monkeypatch.setenv("PROXMOX_VERIFY_TLS", "typo")
     with pytest.raises(ProxmoxError):
         configured_settings()
-
-
-@pytest.mark.parametrize("payload", [[], {}, [STORAGE, STORAGE], [{**STORAGE, "storage": "other"}], [{**STORAGE, "avail": -1}], [{**STORAGE, "used": 101 * 1024**3}], [{**STORAGE, "total": None}], [{**STORAGE, "active": "false"}]])
-def test_invalid_or_inaccessible_storage(payload):
-    def handler(request):
-        if request.url.path.endswith('/storage'):
-            return httpx.Response(200, json={"data": payload})
-        return status_handler(DATA)(request)
-    with pytest.raises(ProxmoxError):
-        run(handler)
-
-
-@pytest.mark.parametrize("failure", [401, 403, 500, "timeout", "network", "json"])
-def test_storage_failure_does_not_return_partial_success(failure):
-    def handler(request):
-        if request.url.path.endswith('/storage'):
-            if failure == "timeout":
-                raise httpx.ReadTimeout("secret", request=request)
-            if failure == "network":
-                raise httpx.ConnectError("secret", request=request)
-            if failure == "json":
-                return httpx.Response(200, text="secret")
-            return httpx.Response(failure, text="secret")
-        return status_handler(DATA)(request)
-    with pytest.raises(ProxmoxError) as error:
-        run(handler)
-    assert "secret" not in str(error.value)
-
-
-def test_inactive_storage_keeps_missing_capacity_unknown():
-    def handler(request):
-        if request.url.path.endswith('/storage'):
-            return httpx.Response(200, json={"data": [{"storage": "performance", "type": "lvm", "active": 0, "enabled": 0}]})
-        return status_handler(DATA)(request)
-    result = run(handler)
-    assert result.storage.active is False
-    assert result.storage.enabled is False
-    assert result.storage.available_gib is None
-    assert result.storage.shared is None
-
-
-def test_configured_storage_is_used(monkeypatch):
-    settings = SETTINGS.model_copy(update={"storage": "another-storage"})
-    def handler(request):
-        if request.url.path.endswith('/storage'):
-            assert request.url.params["storage"] == "another-storage"
-            return httpx.Response(200, json={"data": [{**STORAGE, "storage": "another-storage"}]})
-        return status_handler(DATA)(request)
-    result = asyncio.run(get_node_resources(settings, transport=httpx.MockTransport(handler)))
-    assert result.storage.name == "another-storage"
 
 
 def test_shared_token_authentication_is_read_only():

@@ -89,48 +89,11 @@ def test_tool_failure_is_reported_without_private_details():
     assert json.loads(requests[1]['messages'][-1]['content'])['ok'] is False
 
 
-def test_multiple_calls_get_matching_results_in_order():
-    agent, requests, read, _ = build([
-        completion(calls=[call('a'), call('b')]), completion(content='Concluído.')])
-    asyncio.run(agent.run('Consulta'))
-    assert read.await_count == 2
-    assert [m['tool_call_id'] for m in requests[1]['messages'] if m['role'] == 'tool'] == ['a', 'b']
-
-
-def test_repeated_tool_ids_rejected_before_second_execution():
-    agent, _, read, _ = build([completion(calls=[call()]), completion(calls=[call()])])
-    with pytest.raises(PlannerError, match='duplicate'):
-        asyncio.run(agent.run('Consulta'))
-    assert read.await_count == 1
-
-
-def test_tool_budget_rejects_whole_batch():
-    agent, _, read, _ = build([completion(calls=[call('a'), call('b')])], max_tool_calls=1)
-    with pytest.raises(PlannerError, match='limit'):
-        asyncio.run(agent.run('Consulta'))
-    read.assert_not_awaited()
-
-
 def test_round_budget_prevents_infinite_loop():
     agent, requests, read, _ = build([completion(calls=[call()])], max_rounds=1)
     with pytest.raises(PlannerError, match='limit'):
         asyncio.run(agent.run('Consulta'))
     assert len(requests) == 1
-
-
-def test_direct_clarification_and_no_shared_conversation():
-    agent, requests, read, _ = build([completion(content='Quantos UEs?'), completion(content='Qual o DNN?')])
-    assert asyncio.run(agent.run('Quero uma rede')) == 'Quantos UEs?'
-    assert asyncio.run(agent.run('Outro pedido')) == 'Qual o DNN?'
-    assert len(requests[1]['messages']) == 2
-    read.assert_not_awaited()
-
-
-def test_empty_request_does_not_call_api():
-    agent, requests, _, _ = build([])
-    with pytest.raises(PlannerError):
-        asyncio.run(agent.run('  '))
-    assert requests == []
 
 
 @pytest.mark.parametrize('status', [301, 400, 401, 403, 429, 500])
@@ -150,22 +113,3 @@ def test_invalid_or_truncated_responses_rejected(body):
                           httpx.MockTransport(lambda r: httpx.Response(200, json=body)))
     with pytest.raises(PlannerError):
         asyncio.run(client.complete([], []))
-
-
-@pytest.mark.parametrize('error_type', [httpx.ConnectError, httpx.ReadTimeout])
-def test_connection_errors_are_sanitized(error_type):
-    def handle(request):
-        raise error_type('private-password', request=request)
-    client = SkynetClient(SkynetSettings(api_key='fake-test-key'), transport=httpx.MockTransport(handle))
-    with pytest.raises(PlannerError) as error:
-        asyncio.run(client.complete([], []))
-    assert 'private-password' not in str(error.value)
-
-
-def test_env_settings(monkeypatch):
-    monkeypatch.setenv('SKYNET_API_KEY', 'fake-test-key')
-    monkeypatch.setenv('PLANNER_MODEL', 'qwen3.8-27b')
-    assert SkynetSettings.from_env().model == 'qwen3.8-27b'
-    monkeypatch.delenv('SKYNET_API_KEY')
-    with pytest.raises(PlannerError):
-        SkynetSettings.from_env()

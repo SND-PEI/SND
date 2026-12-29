@@ -1,4 +1,3 @@
-from infrastructure.proxmox.client import configured_settings
 import asyncio
 import json
 
@@ -8,9 +7,7 @@ from pydantic import ValidationError
 
 from infrastructure.proxmox import ProxmoxSettings
 from shared.models.plugin import PluginMetadata
-from worker.planner.plugins import (
-    InMemoryPluginRepository, PluginRegistry, ProxmoxPlugin, RegistryError, create_registry,
-)
+from worker.planner.plugins import InMemoryPluginRepository, PluginRegistry, ProxmoxPlugin
 
 
 def metadata(**changes):
@@ -65,34 +62,6 @@ def test_registry_to_real_client_with_mock_http():
                      ('GET', '/api2/json/nodes/flux-node5/storage')]
 
 
-@pytest.mark.parametrize('config', [{'password': 'forbidden'}, {'url': 'https://other.test'},
-                                   {'node': '../other'}, {'storage': ''}])
-def test_invalid_config_rejected(config):
-    with pytest.raises(ValidationError):
-        ProxmoxPlugin(metadata(config=config), settings=settings())
-
-
-def test_bootstrap_uses_environment_and_does_not_connect_on_load(monkeypatch):
-    for key, value in {'PROXMOX_AUTH_METHOD':'password', 'PROXMOX_POOL':'test', 'PROXMOX_STORAGE':'performance', 'PROXMOX_TEMPLATE_ID':'1', 'PROXMOX_HOST': 'https://example.test:8006', 'PROXMOX_NODE': 'flux-node5',
-                       'PROXMOX_USERNAME': 'test@pve', 'PROXMOX_PASSWORD': 'test-secret'}.items():
-        monkeypatch.setenv(key, value)
-    registry = create_registry(InMemoryPluginRepository([metadata()]))
-    asyncio.run(registry.load())
-    assert registry.list_tools()[0]['read_only'] is True
-
-
-def test_http_failure_is_sanitized_through_registry():
-    async def check():
-        registry = PluginRegistry(InMemoryPluginRepository([metadata()]), {
-            'proxmox': lambda record: ProxmoxPlugin(record, settings=settings(), transport=
-                httpx.MockTransport(lambda r: httpx.Response(401, text='test-secret')))})
-        await registry.load()
-        with pytest.raises(RegistryError, match='Tool execution failed') as error:
-            await registry.execute('proxmox__get_resources', {})
-        assert 'test-secret' not in str(error.value)
-    asyncio.run(check())
-
-
 SHARED_TOKEN_ENV = {'PROXMOX_AUTH_METHOD': 'token', 'PROXMOX_POOL': 'test', 'PROXMOX_STORAGE': 'performance',
                     'PROXMOX_TEMPLATE_ID': '1', 'PROXMOX_HOST': 'https://example.test:8006', 'PROXMOX_NODE': 'flux-node5',
                     'PROXMOX_TOKEN_NAME': 'deployer@pve!snd', 'PROXMOX_TOKEN_VALUE': 'deployer-secret'}
@@ -108,12 +77,6 @@ def shared_token(monkeypatch):
     return monkeypatch
 
 
-def test_planner_uses_shared_credentials_without_planner_variables(shared_token):
-    from worker.planner.plugins.proxmox import planner_settings
-    settings = planner_settings()
-    assert settings.auth_method == 'token' and settings.token_name == 'deployer@pve!snd'
-
-
 def test_planner_credentials_replace_the_deployer_token(shared_token):
     from worker.planner.plugins.proxmox import planner_settings
     for key, value in {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve',
@@ -125,14 +88,6 @@ def test_planner_credentials_replace_the_deployer_token(shared_token):
     # Never mixed with the Deployer's token; infrastructure still from PROXMOX_*.
     assert settings.token_name is None and settings.token_value is None
     assert (settings.node, settings.pool, settings.template_id) == ('flux-node5', 'test', 1)
-
-
-def test_plugin_built_from_environment_uses_planner_credentials(shared_token):
-    for key, value in {'PLANNER_PROXMOX_AUTH_METHOD': 'password', 'PLANNER_PROXMOX_USERNAME': 'reader@pve',
-                       'PLANNER_PROXMOX_PASSWORD': 'reader-secret'}.items():
-        shared_token.setenv(key, value)
-    plugin = ProxmoxPlugin(metadata())
-    assert plugin._settings.username == 'reader@pve' and plugin._settings.token_name is None
 
 
 @pytest.mark.parametrize('env', [

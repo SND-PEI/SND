@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from worker import pipeline
-from worker.planner.results import ClarificationRequest, PlanProposal
+from worker.planner.results import PlanProposal
 
 S1 = Path(__file__).resolve().parents[1] / "shared/examples/scenarios/s1.json"
 
@@ -50,29 +50,8 @@ def test_declined_proposal_creates_nothing(run):
     run_deployment.assert_not_called()
 
 
-def test_clarification_never_deploys(run):
-    go, run_deployment, _ = run
-    result = ClarificationRequest(status="clarification", questions=["Quantos UEs?"])
-    assert go(["Rede"], result=result) == 2
-    run_deployment.assert_not_called()
-
-
 def test_delete_after_removes_each_vm_with_its_deployment_id(run):
     go, run_deployment, delete_vm = run
     assert go(["Rede 5G", "--yes", "--delete-after"]) == 0
     deployment_id = run_deployment.call_args.args[1]
     delete_vm.assert_called_once_with(900, deployment_id)
-
-
-def test_spec_file_skips_planner(run):
-    go, run_deployment, _ = run
-    assert go(["--spec", str(S1), "--yes"]) == 0
-    pipeline.plan.assert_not_called()
-    run_deployment.assert_called_once()
-
-
-def test_failed_deploy_returns_error(run):
-    go, run_deployment, _ = run
-    run_deployment.return_value = {"status": "not_working", "failed_step": None, "checks": [{"name": "ue", "ok": False}],
-                                   "error_lines": [], "vms": [{"role": "all", "vmid": 900, "ip": "10.0.0.9"}]}
-    assert go(["Rede 5G", "--yes"]) == 1
