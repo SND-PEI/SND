@@ -1,7 +1,7 @@
 # One instance per UE group: snd-ue@ues-embb reads ue-ues-embb.yaml and .env
 [Unit]
 Description=SND UEs %i (UERANSIM)
-After=snd-gnb.service
+After=network-online.target
 
 [Service]
 EnvironmentFile=/etc/ueransim/ue-%i.env

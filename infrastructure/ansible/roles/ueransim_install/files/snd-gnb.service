@@ -1,6 +1,0 @@
-[Unit]
-Description=SND gNB (UERANSIM)
-After=network-online.target
-
-[Service]
-ExecStart=/usr/local/bin/nr-gnb -c /etc/ueransim/gnb.yaml
