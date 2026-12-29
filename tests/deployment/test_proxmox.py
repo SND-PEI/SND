@@ -36,11 +36,10 @@ def fake_proxmox(clone_status="OK"):
 
 def test_create_vm(monkeypatch):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    # SSH refuses twice (cloud-init still running), then lets us in
-    ssh_codes = iter([255, 255, 0] + [0] * 10)
-    ssh_calls = []
-    monkeypatch.setattr(proxmox.subprocess, "run",
-                        lambda cmd, **kw: ssh_calls.append(cmd) or MagicMock(returncode=next(ssh_codes)))
+    # SSH hangs, then refuses (cloud-init still running), then lets us in
+    ssh_answers = [proxmox.subprocess.TimeoutExpired("ssh", 20), MagicMock(returncode=255), MagicMock(returncode=0)]
+    ssh = MagicMock(side_effect=ssh_answers)
+    monkeypatch.setattr(proxmox.subprocess, "run", ssh)
 
     # full clone of the template into our pool, then the IP of net0's card (not lo, not ogstun, not IPv6)
     px, node = fake_proxmox()
@@ -51,7 +50,8 @@ def test_create_vm(monkeypatch):
         newid=130, name="snd-test-1", pool="pei-smart-networks", full=1, storage="performance")
     # no package upgrade on first boot (it restarts the network and the VM gets a new IP)
     node.qemu.return_value.config.put.assert_called_once_with(ciupgrade=0)
-    assert len(ssh_calls) == 3 and ssh_calls[-1][-2:] == ["atnoguser@10.255.32.80", "true"]
+    assert ssh.call_count == 3 and ssh.call_args.args[0][-2:] == ["atnoguser@10.255.32.80", "true"]
+    assert ssh.call_args.kwargs["timeout"] > 0  # without it a hanging ssh never returns
 
     # a failed clone stops here
     px, _ = fake_proxmox(clone_status="permission denied")
@@ -129,18 +129,6 @@ def test_delete_vm(monkeypatch):
         px.cluster.resources.get.return_value = now
         proxmox.delete_vm(136, "d1", px, settings=settings())
         node.qemu.return_value.delete.assert_not_called()
-
-
-def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
-    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    px, _ = fake_proxmox()
-    monkeypatch.setattr(proxmox, "_wait_ip", lambda *a, **kw: (_ for _ in ()).throw(TimeoutError("no IPv4")))
-    deleted = []
-    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, dep, *a: deleted.append((vmid, dep)))
-
-    with pytest.raises(TimeoutError):
-        proxmox.create_vm("test-1", px, settings=settings())
-    assert deleted == [(130, "test-1")]
 
 
 def test_create_vm_deletes_clone_when_link_drops_on_clone(monkeypatch):

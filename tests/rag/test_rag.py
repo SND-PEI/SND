@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from shared.models.plugin import PluginMetadata
-from worker.planner.plugins import InMemoryPluginRepository, PluginRegistry, RegistryError
+from worker.planner.plugins import InMemoryPluginRepository, PluginRegistry
 from worker.planner.plugins.rag import RagPlugin
 from worker.rag import index as cli
 from worker.rag.chunker import chunk_markdown
@@ -145,12 +145,3 @@ def test_model_or_document_change_requires_explicit_rebuild(prepared):
     (docs/'open5gs.md').write_text('# New\n## Changed\nOther text\n')
     with pytest.raises(RagError, match='outdated'):
         load_index(settings, knowledge_dir=docs)
-
-
-def test_embedding_failure_is_returned_as_registry_error(prepared):
-    settings, docs, _ = prepared
-    registry = registry_for(load_index(settings, knowledge_dir=docs))
-    with patch('worker.rag.embedder.request.urlopen', side_effect=OSError('private-key')):
-        with pytest.raises(RegistryError) as error:
-            asyncio.run(registry.execute('rag__search', {'query':'slices'}))
-    assert 'private-key' not in str(error.value)

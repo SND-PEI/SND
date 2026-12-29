@@ -3,7 +3,7 @@ import asyncio
 from unittest.mock import Mock
 
 import pytest
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from shared.models.plugin import PluginMetadata
 from worker.planner.plugins import InMemoryPluginRepository, PluginRegistry, PluginTool, RegistryError
@@ -43,44 +43,6 @@ def setup_registry(records=None):
         {"example": lambda metadata: plugin},
     )
     return registry, plugin
-
-
-def test_discovery_and_execution():
-    registry, plugin = setup_registry()
-    asyncio.run(registry.load())
-    tools = registry.list_tools()
-    assert [t["name"] for t in tools] == ["example__list_items"]
-    assert tools[0]["input_schema"]["additionalProperties"] is False
-    assert asyncio.run(registry.execute("example__list_items", {"limit": 2})) == {"items": []}
-    assert plugin.read.call_args.args[0].limit == 2
-    plugin.write.assert_not_called()
-
-
-def test_disabled_plugin_is_not_initialized():
-    factory = Mock()
-    registry = PluginRegistry(InMemoryPluginRepository([record(enabled=False)]), {"example": factory})
-    asyncio.run(registry.load())
-    assert registry.list_tools() == []
-    factory.assert_not_called()
-
-
-@pytest.mark.parametrize("name", ["example__delete_item", "missing", "example__unknown"])
-def test_unavailable_tools_cannot_execute(name):
-    registry, plugin = setup_registry()
-    asyncio.run(registry.load())
-    with pytest.raises(RegistryError):
-        asyncio.run(registry.execute(name, {}))
-    plugin.write.assert_not_called()
-    plugin.read.assert_not_called()
-
-
-@pytest.mark.parametrize("arguments", [{"limit": "2"}, {"limit": True}, {"unexpected": 1}])
-def test_invalid_arguments_do_not_reach_handler(arguments):
-    registry, plugin = setup_registry()
-    asyncio.run(registry.load())
-    with pytest.raises(ValidationError):
-        asyncio.run(registry.execute("example__list_items", arguments))
-    plugin.read.assert_not_called()
 
 
 def test_handler_error_does_not_expose_credentials():

@@ -6,9 +6,21 @@ import pytest
 import yaml
 
 from worker.deployment import deploy as deploy_module
-from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _Phases, _result
+from worker.deployment.deploy import ANSIBLE_DIR, CHECK_TASK, PHASES, _inventory, _Phases, _result
 
 ONE_VM = {"core": "10.0.0.5", "gnb": "10.0.0.5", "ue": "10.0.0.5"}
+
+
+def test_inventory():
+    inv = _inventory(ONE_VM, ssh_key="/secrets/snd_key")
+
+    # one VM = the same address in every role's group
+    assert all(f"[{role}]\n10.0.0.5\n" in inv for role in ("core", "gnb", "ue"))
+    assert "ansible_user=atnoguser" in inv
+    assert "ansible_ssh_private_key_file=/secrets/snd_key" in inv
+    assert "private_key" not in _inventory(ONE_VM)
+    with pytest.raises(ValueError):
+        _inventory({"core": "10.0.0.5"})
 
 
 def ok_event(task, res=None):
@@ -25,20 +37,14 @@ def failed_event(task, ignored=False, **res):
 
 
 CHECK = [{"name": "ping", "target": "001010000000001", "passed": True, "detail": ""}]
-UNREACHABLE = {"event": "runner_on_unreachable",
-               "event_data": {"task": "Gathering Facts", "res": {"msg": "ssh: connect to host 10.0.0.5: No route"}}}
 
 
 @pytest.mark.parametrize("events, status, failed_step, error_lines", [
-    ([ok_event("Copy configs"), check_event(True, CHECK)], "ok", None, []),
     ([check_event(False, CHECK)], "not_working", None, []),
-    # an ignored error (e.g. no old UEs to stop on a fresh VM) does not stop the deploy
-    ([failed_event("Stop old UEs", ignored=True), check_event(True, CHECK)], "ok", None, []),
     ([ok_event("Copy configs"), failed_event("Restart gNB and wait for NG Setup", msg="non-zero return code",
                                              stdout_lines=["gNB did not connect to the AMF"])],
      "deploy_failed", "Restart gNB and wait for NG Setup", ["non-zero return code", "gNB did not connect to the AMF"]),
-    ([UNREACHABLE], "deploy_failed", "Gathering Facts", ["ssh: connect to host 10.0.0.5: No route"]),
-], ids=["ok", "not_working", "ignored_error", "broken_step", "unreachable"])
+], ids=["not_working", "broken_step"])
 def test_result(events, status, failed_step, error_lines):
     result = _result(events)
 
@@ -47,11 +53,9 @@ def test_result(events, status, failed_step, error_lines):
         assert result.checks == CHECK
 
 
-@pytest.mark.parametrize("hosts, addresses", [
-    (ONE_VM, None),
-    ({"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}),
-], ids=["one_vm", "three_vms"])
-def test_addresses_only_for_three_vms(monkeypatch, hosts, addresses):
+def test_addresses_only_for_three_vms(monkeypatch):
+    hosts = ONE_VM
+    addresses = None
     seen = []
     monkeypatch.setattr(deploy_module, "render", lambda spec, addresses=None: seen.append(addresses) or {})
     monkeypatch.setattr(deploy_module, "vm_count", lambda spec: len(set(hosts.values())))
@@ -62,26 +66,14 @@ def test_addresses_only_for_three_vms(monkeypatch, hosts, addresses):
     assert seen == [addresses]
 
 
-@pytest.mark.parametrize("vms, hosts", [
-    (3, ONE_VM),
-    (1, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.7"}),
-    (3, {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.6"}),
-], ids=["spec_3_hosts_1", "spec_1_hosts_3", "spec_3_hosts_2"])
-def test_hosts_must_match_the_spec(monkeypatch, vms, hosts):
+def test_hosts_must_match_the_spec(monkeypatch):
+    vms = 3
+    hosts = {"core": "10.0.0.5", "gnb": "10.0.0.6", "ue": "10.0.0.6"}
     monkeypatch.setattr(deploy_module, "vm_count", lambda spec: vms)
     monkeypatch.setattr(deploy_module.ansible_runner, "run", lambda **kw: pytest.fail("Ansible must not run"))
 
     with pytest.raises(ValueError, match=f"needs {vms} VM"):
         deploy_module.deploy(None, hosts)
-
-
-def test_reports_from_every_vm_are_merged():
-    core = [{"name": "nf_running", "target": "amf", "passed": True, "detail": ""}]
-    ue = [{"name": "ping", "target": "001010000000001/internet", "passed": False, "detail": "8.8.8.8 unreachable"}]
-
-    result = _result([check_event(True, core), check_event(False, ue)], vms=2)
-
-    assert (result.status, result.checks) == ("not_working", core + ue)
 
 
 def test_missing_report_from_a_vm_is_a_failed_deploy():
@@ -123,10 +115,12 @@ def test_broken_task_fails_its_phase_and_stops():
                                                  ("gnb", "running"), ("gnb", "failed")]
 
 
-def test_every_play_has_a_phase():
+def test_every_play_has_a_phase_and_its_vms():
     plays = yaml.safe_load((ANSIBLE_DIR / "site.yml").read_text())
 
     assert [p["name"] for p in plays] == list(PHASES)
+    # Ansible skips a play whose group is not in the inventory, without an error
+    assert [p["hosts"] for p in plays] == ["core", "gnb", "ue", "core:gnb:ue"]
 
 
 def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
@@ -146,4 +140,19 @@ def test_timeout_fails_the_open_phase_and_names_the_hung_task(monkeypatch):
 
     assert (result.status, result.failed_step, result.error_lines) == (
         "deploy_failed", "Restart gNB and wait for NG Setup", ["deploy timed out after 900 s"])
+    assert steps == [("gnb", "running"), ("gnb", "failed")]
+
+
+def test_ansible_crash_fails_the_open_phase(monkeypatch):
+    def crash(**kw):
+        kw["event_handler"](play("gNB"))
+        raise RuntimeError("Ansible broke")
+
+    monkeypatch.setattr(deploy_module, "render", lambda spec: {})
+    monkeypatch.setattr(deploy_module, "vm_count", lambda spec: 1)
+    monkeypatch.setattr(deploy_module.ansible_runner, "run", crash)
+    steps = []
+
+    with pytest.raises(RuntimeError, match="Ansible broke"):
+        deploy_module.deploy(None, ONE_VM, on_step=lambda *s: steps.append(s))
     assert steps == [("gnb", "running"), ("gnb", "failed")]

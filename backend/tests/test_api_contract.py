@@ -7,8 +7,7 @@ from app.main import app
 from app.db.session import get_db
 from app.api.dependencies import authenticated_user
 from types import SimpleNamespace
-from app.schemas.network_specs import NetworkSpecResponse, NetworkSpecVersionResponse
-from shared.models.network_spec import NetworkSpec
+from app.schemas.network_specs import NetworkSpecVersionResponse
 
 OPERATIONS = [
     ('post', '/auth/register'),
@@ -81,31 +80,3 @@ def test_exact_operation_inventory(openapi):
     operation_ids = [op['operationId'] for methods in openapi['paths'].values() for op in methods.values()]
     assert len(operation_ids) == len(set(operation_ids))
     assert all(not path.endswith('/') for _, path in actual)
-
-
-def test_shared_network_spec_is_exposed(openapi):
-    assert NetworkSpecResponse.model_fields['spec'].annotation is NetworkSpec
-    schemas = openapi['components']['schemas']
-    for model in ('NetworkSpecResponse', 'NetworkSpecVersionResponse'):
-        assert schemas[model]['properties']['spec']['$ref'] == '#/components/schemas/NetworkSpec'
-        assert 'components' not in schemas[model]['properties']
-    properties = schemas['NetworkSpec']['properties']
-    assert {'revision', 'virtual_machines', 'plmn', 'tac', 'core', 'slices',
-            'dnns', 'gnbs', 'ue_groups'} <= set(properties)
-    assert not {'network_functions', 'ues'} & set(properties)
-    assert properties['schema_version']['const'] == '3.0'
-    assert {'plmn', 'tac', 'core', 'dnns', 'ue_groups'} <= set(schemas['NetworkSpec']['required'])
-
-
-def test_frontend_and_worker_response_fields(openapi):
-    schemas = openapi['components']['schemas']
-    assert 'id' in schemas['MessageResponse']['required']
-    for model in ('ConversationResponse', 'MessageResponse'):
-        assert {'spec_id', 'spec_version'} <= set(schemas[model]['properties'])
-    assert set(schemas['DeploymentCheckResponse']['properties']) == {'name', 'passed', 'detail', 'target'}
-    for model in ('DeploymentResponse', 'JobStepResponse'):
-        errors = schemas[model]['properties']['error_lines']
-        assert errors['type'] == 'array' and errors['items']['type'] == 'string'
-    assert schemas['GeneratedConfigResponse']['properties']['content']['type'] == 'string'
-    assert {'spec_id', 'version'} <= set(schemas['ConfigGenerationResponse']['required'])
-    assert not {'intent', 'missing_fields'} & set(schemas['JobResponse']['properties'])

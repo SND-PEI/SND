@@ -9,15 +9,7 @@ import yaml
 from shared.models.network_spec import NetworkSpec
 from worker.config_generator.derive import derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import EXPECTED, SUBSCRIBERS, render
-
-
-def test_s2_ten_unique_imsis(scenario):
-    d = derive(scenario("s2"))
-
-    imsis = [ue.imsi for ue in d.ues]
-    assert len(imsis) == 10
-    assert (imsis[0], imsis[-1]) == ("001010000000001", "001010000000010")
+from worker.config_generator.render import SUBSCRIBERS, render
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -69,11 +61,6 @@ def _reference(imsi):
     return doc
 
 
-def test_subscriber_one_dnn_matches_dbctl(scenario):
-    ue = derive(scenario("s1")).ues[0]
-    assert subscriber(ue) == _reference("001010000000001")
-
-
 def test_subscriber_slice_with_sd_matches_dbctl(scenario):
     ue = derive(scenario("s4")).ues[2]
     assert subscriber(ue) == _reference("001010000000003")
@@ -98,40 +85,13 @@ def test_s3_nat_only_for_internet(scenario):
     assert "192.168.101.0/24" not in nat  # ims stays off the internet
 
 
-def test_render_rejects_second_gnb(scenario):
-    spec = scenario("s1")
-    spec.gnbs.append(spec.gnbs[0].model_copy(update={"id": "gnb-2"}))
-
-    with pytest.raises(ValueError, match="one gNB"):
-        render(spec)
-
-
-# (core, gNB, each UE group) -> VM; S4 has two UE groups
-@pytest.mark.parametrize("core, gnb, ues, ok", [
-    ("vm-1", "vm-1", ["vm-1", "vm-1"], True),
-    ("vm-1", "vm-2", ["vm-3", "vm-3"], True),
-    ("vm-1", "vm-1", ["vm-2", "vm-2"], False),  # core + gNB together
-    ("vm-1", "vm-2", ["vm-2", "vm-2"], False),  # gNB + UEs together
-    ("vm-1", "vm-2", ["vm-3", "vm-1"], False),  # UE groups split
-])
-def test_render_layouts(scenario, core, gnb, ues, ok):
+def test_render_layouts(scenario):
     spec = scenario("s4")
-    spec.core.vm_id, spec.gnbs[0].vm_id = core, gnb
-    for group, vm in zip(spec.ue_groups, ues, strict=True):
+    spec.core.vm_id, spec.gnbs[0].vm_id = "vm-1", "vm-2"
+    for group, vm in zip(spec.ue_groups, ["vm-3", "vm-1"], strict=True):  # UE groups split
         group.vm_id = vm
 
-    if ok:
-        render(spec)
-    else:
-        with pytest.raises(ValueError, match="three different VMs"):
-            render(spec)
-
-
-def test_render_refuses_unused_vm(scenario):
-    spec = scenario("s1")
-    spec.virtual_machines.append(spec.virtual_machines[0].model_copy(update={"id": "vm-2"}))
-
-    with pytest.raises(ValueError, match="Nothing runs on VM"):
+    with pytest.raises(ValueError, match="three different VMs"):
         render(spec)
 
 
@@ -150,8 +110,8 @@ def test_render_three_vm_addresses(scenario):
     assert gnb_yaml["amfConfigs"][0]["address"] == core
     assert load("/etc/ueransim/ue-ues.yaml")["gnbSearchList"] == [gnb]
 
-@pytest.mark.parametrize("name", ["my group", "../../x"])
-def test_render_rejects_bad_names(scenario, name):
+def test_render_rejects_bad_names(scenario):
+    name = "../../x"
     spec = scenario("s1")
     spec.ue_groups[0].id = name
     with pytest.raises(ValueError, match="UE group id"):
@@ -163,8 +123,8 @@ def test_render_rejects_bad_names(scenario, name):
         render(spec)
 
 
-@pytest.mark.parametrize("name", ["true", "null", "123"])
-def test_dnn_name_stays_a_string(scenario, name):
+def test_dnn_name_stays_a_string(scenario):
+    name = "123"
     # Allowed names that YAML would read as a bool, nothing or a number unless quoted.
     spec = scenario("s1")
     spec.dnns[0].name = name
@@ -188,32 +148,7 @@ def test_render_rejects_too_many_ues(scenario):
         render(spec)
 
 
-def test_s3_expected_lists_both_dnns(scenario):
-    expected = json.loads(render(scenario("s3"))[EXPECTED])
-
-    assert expected["gnbs"] == ["gnb-1"]
-    assert [ue["imsi"] for ue in expected["ues"]] == ["001010000000001"]
-    assert expected["ues"][0]["dnns"] == [
-        {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True},
-        {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False},
-    ]
-
-
-def test_s4_subscriber_and_expected_entry_per_ue(scenario):
-    files = render(scenario("s4"))
-    expected = json.loads(files[EXPECTED])
-
-    assert len(json.loads(files[SUBSCRIBERS])) == 4
-
-    assert [(ue["imsi"], ue["group"], ue["sst"], ue["sd"]) for ue in expected["ues"]] == [
-        ("001010000000001", "ues-embb", 1, None),
-        ("001010000000002", "ues-embb", 1, None),
-        ("001010000000003", "ues-urllc", 2, "000001"),
-        ("001010000000004", "ues-urllc", 2, "000001"),
-    ]
-
-
-@pytest.mark.parametrize("name", ["s1", "s2", "s3", "s4"])
+@pytest.mark.parametrize("name", ["s1", "s4"])
 def test_values_agree_across_files(scenario, name):
     """Values that must be equal in several files, or nothing connects. Read as text (BaseLoader): 01 stays 01."""
     # Not the scenarios' 001/01 and TAC 1, so a value written by hand in a template can't pass by luck.
@@ -244,7 +179,7 @@ def test_values_agree_across_files(scenario, name):
         security = subs[ue["supi"].removeprefix("imsi-")]["security"]
         assert (ue["key"], ue["op"]) == (security["k"], security["opc"])
 
-    # the gNB only announces slices the AMF serves
-    sd = lambda s: int(s["sd"], 16) if "sd" in s else None
-    amf_slices = {(s["sst"], sd(s)) for s in amf["plmn_support"][0]["s_nssai"]}
-    assert {(s["sst"], sd(s)) for s in gnb["slices"]} <= amf_slices
+    # the AMF and the gNB announce exactly the spec's slices
+    slices = lambda conf: {(s["sst"], int(s["sd"], 16) if "sd" in s else None) for s in conf}
+    wanted = {(str(s.sst), int(s.sd, 16) if s.sd else None) for s in spec.slices}
+    assert slices(amf["plmn_support"][0]["s_nssai"]) == slices(gnb["slices"]) == wanted

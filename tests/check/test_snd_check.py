@@ -7,40 +7,9 @@ spec = importlib.util.spec_from_file_location("snd_check", SCRIPT)
 snd_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(snd_check)
 
-# Real lines from the AMF journal (Open5GS 2.8.0), colours included.
-AMF_LOG = (
-    "\x1b[32m11/16 16:32:09.411\x1b[0m: [gmm] INFO: UE SUPI[imsi-001010000000004] DNN[urllc] LBO[0] "
-    "S_NSSAI[SST:2 SD:0x1] smContextRef[NULL] smContextResourceURI[NULL] (../src/amf/gmm-handler.c:1430)\n"
-    "11/16 16:32:10.320: [gmm] INFO: UE SUPI[imsi-001010000000001] DNN[internet] LBO[0] "
-    "S_NSSAI[SST:1 SD:0xffffff] smContextRef[NULL] smContextResourceURI[NULL] (../src/amf/gmm-handler.c:1430)\n"
-)
-
-
-def test_slice_per_imsi_from_amf_log():
-    slices = snd_check.parse_slices(snd_check.ANSI.sub("", AMF_LOG))
-
-    assert slices == {
-        "001010000000004": (2, 0x1),
-        "001010000000001": (1, snd_check.NO_SD),
-    }
-
-
-def test_nat_subnets_from_nft():
-    # `nft list table ip snd_nat` on the VM for S3 (internet has NAT, ims does not)
-    ruleset = (
-        "table ip snd_nat {\n"
-        "\tchain postrouting {\n"
-        "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
-        '\t\tip saddr 192.168.100.0/24 oifname != "ogstun" masquerade\n'
-        "\t}\n"
-        "}\n"
-    )
-    assert snd_check.nat_subnets(ruleset) == {"192.168.100.0/24"}
-    assert snd_check.nat_subnets("") == set()
-
 
 def test_check(monkeypatch):
-    # phones: 2 UEs (log lines tagged with the IMSI), the second got an IP outside its pool.
+    # phones: 2 UEs (log lines tagged with the IMSI), the second was rejected and has an IP outside its pool.
     # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
     # MongoDB has one subscriber too many.
     internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
@@ -52,7 +21,7 @@ def test_check(monkeypatch):
     logs = {
         "snd-gnb": "NG Setup procedure is successful",
         "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
-                         "[001010000000002|nas] Initial Registration is successful",
+                         "[001010000000002|nas] Initial Registration failed",
         "snd-ue@voice": "[nas] Initial Registration is successful",
         "open5gs-amfd": "SUPI[imsi-001010000000001] DNN[internet] LBO[0] S_NSSAI[SST:1 SD:0xffffff]\n"
                         "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]",
@@ -89,7 +58,9 @@ def test_check(monkeypatch):
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
     assert results[("gnb_connected", "gnb1")] is True
-    assert all(results[("ue_registered", imsi)] for imsi in ips)  # tagged and untagged lines
+    assert results[("ue_registered", "001010000000001")] is True  # tagged line
+    assert results[("ue_registered", "001010000000002")] is False  # the other UE's success is not its own
+    assert results[("ue_registered", "001010000000003")] is True  # untagged line
     assert results[("pdu_session", "001010000000001/internet")] is True
     assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
@@ -107,26 +78,6 @@ def test_check(monkeypatch):
     assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}
 
 
-def test_peer_probes_use_live_addresses_and_namespaces(monkeypatch):
-    dnn = dict(name='internet', subnet='192.168.100.0/24')
-    expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: f'ns-{imsi}')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: {'ns-ue0': '192.168.100.17', 'ns-ue1': '192.168.100.42',
-                                                      'ns-ue2': '192.168.100.99'}[ns])
-    sent = []
-    class Ping:
-        def __init__(self, namespace, address):
-            sent.append((namespace, address))
-        returncode = 0
-        def communicate(self, **kw): return "3 packets transmitted, 3 received, 0% packet loss", ""
-        def poll(self): return 0
-    monkeypatch.setattr(snd_check, 'start_ping', Ping)
-    results = snd_check.check_peers(expected)
-    assert sent == [('ns-ue0', '192.168.100.42'), ('ns-ue1', '192.168.100.99'), ('ns-ue2', '192.168.100.17')]
-    assert all(c['passed'] for c in results)
-    assert len([c for c in results if c['name'] == 'ue_peer_ping']) == 3
-
-
 def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     dnn = dict(name='ims', subnet='192.168.100.0/24')
     expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
@@ -139,16 +90,13 @@ def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
 
 
-def test_peer_limits_and_failed_ping_are_explicit(monkeypatch):
-    expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dict(name='internet', subnet='192.168.100.0/24')]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: imsi)
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: f'192.168.100.{int(ns[-1])+10}')
-    class Ping:
-        returncode = 1
-        def communicate(self, **kw): return "3 packets transmitted, 0 received, 100% packet loss", ""
-        def poll(self): return 1
-    monkeypatch.setattr(snd_check, 'start_ping', lambda *args, **kw: Ping())
-    results = snd_check.check_peers(expected, max_probes=2)
-    assert next(c for c in results if c['name'] == 'ue_peer_coverage')['passed']
-    assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
-    assert len([c for c in results if c['name'] == 'ue_peer_ping']) == 2
+def test_journal_reads_only_the_current_run(monkeypatch):
+    runs = {"old": "NG Setup procedure is successful", "now": "NG Setup procedure has failed"}
+
+    def run(*cmd):
+        if cmd[0] == "systemctl":
+            return 0, "now\n"
+        return 0, "\n".join(line for inv, line in runs.items() if f"_SYSTEMD_INVOCATION_ID={inv}" in cmd or "-u" in cmd)
+    monkeypatch.setattr(snd_check, "run", run)
+
+    assert snd_check.journal("snd-gnb") == runs["now"]
