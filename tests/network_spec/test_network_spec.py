@@ -154,6 +154,39 @@ def test_ue_group_on_several_slices(plan):
         NetworkSpec.model_validate(plan)
 
 
+def test_fixed_ips_and_range(plan):
+    dnn, group = plan["dnns"][0], plan["ue_groups"][0]
+    dnn["subnet"], name = "192.168.100.0/28", dnn["name"]  # UEs: .2 to .14
+    plan["ue_groups"] = [{**group, "id": "fixed", "count": 3}, {**group, "id": "other", "count": 3}, {**group, "id": "auto", "count": 5}]
+
+    def use(first, other, ip_range=None):
+        ip = lambda last: f"192.168.100.{last}"
+        for index, address in enumerate((first, other)):
+            plan["ue_groups"][index]["fixed_ips"] = [{"dnn_name": name, "first_ip": ip(address)}]
+        dnn["ip_range"] = ip_range and {"first_ip": ip(ip_range[0]), "last_ip": ip(ip_range[1])}
+
+    for good in ((2, 12), (5, 8), (2, 5, (8, 13)), (6, 9, (3, 14))):
+        use(*good)
+        NetworkSpec.model_validate(plan)
+    for bad, message in (
+        ((1, 12), "must be within"),  # the gateway
+        ((2, 13), "must be within"),  # the last one is the broadcast
+        ((2, 4), "overlap those of"),
+        ((2, 5, (8, 12)), "room for 4 UEs"),  # 5, but with none free the SMF refuses the fixed ones too
+        ((6, 9, (4, 12)), "room for 2 UEs"),  # fixed ones inside the range don't count
+        ((2, 5, (12, 8)), "ascending range"),
+        ((2, 5, (8, 15)), "ascending range"),
+    ):
+        use(*bad)
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate(plan)
+
+    use(2, 5)
+    plan["ue_groups"][0]["fixed_ips"][0]["dnn_name"] = "ims"
+    with pytest.raises(ValidationError, match="doesn't use"):
+        NetworkSpec.model_validate(plan)
+
+
 def test_committed_schema_matches_current_model():
     expected = NetworkSpec.model_json_schema(mode="validation")
     expected["$schema"] = "https://json-schema.org/draft/2020-12/schema"

@@ -82,6 +82,15 @@ def test_check(monkeypatch):
     assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}
 
 
+def test_ue_address():
+    dnn = {"subnet": "192.168.100.0/24", "ranges": ["192.168.100.9-192.168.100.11", "192.168.100.20-192.168.100.20"]}
+    good = {last for last in range(1, 30) if not snd_check.wrong_address(f"192.168.100.{last}", {**dnn, "ip": None})}
+    assert good == {9, 10, 11, 20}
+    fixed = {**dnn, "ip": "192.168.100.5"}
+    assert not snd_check.wrong_address("192.168.100.5", fixed)
+    assert snd_check.wrong_address("192.168.100.9", fixed)
+
+
 def test_speed_limit(monkeypatch):
     # UE a stays under both limits (a bit over is normal), b's uplink is not limited, c can't be measured
     ue = {"downlink_mbps": 10, "uplink_mbps": 2}

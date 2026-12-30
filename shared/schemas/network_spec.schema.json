@@ -43,6 +43,18 @@
           "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Slice Id",
           "type": "string"
+        },
+        "ip_range": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IpRangeSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Part of the subnet the UEs get their addresses from; null = the whole subnet."
         }
       },
       "required": [
@@ -52,6 +64,28 @@
         "slice_id"
       ],
       "title": "DnnSpec",
+      "type": "object"
+    },
+    "FixedIpsSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "dnn_name": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Dnn Name",
+          "type": "string"
+        },
+        "first_ip": {
+          "description": "Address of the group's first UE; the others get the next ones, in order.",
+          "format": "ipv4",
+          "title": "First Ip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dnn_name",
+        "first_ip"
+      ],
+      "title": "FixedIpsSpec",
       "type": "object"
     },
     "GnbSpec": {
@@ -117,6 +151,27 @@
         "slice_ids"
       ],
       "title": "GnbSpec",
+      "type": "object"
+    },
+    "IpRangeSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "first_ip": {
+          "format": "ipv4",
+          "title": "First Ip",
+          "type": "string"
+        },
+        "last_ip": {
+          "format": "ipv4",
+          "title": "Last Ip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "first_ip",
+        "last_ip"
+      ],
+      "title": "IpRangeSpec",
       "type": "object"
     },
     "PlmnSpec": {
@@ -259,6 +314,14 @@
           "default": null,
           "description": "Speed limit from the UE, in Mbit/s, of each connection of each UE; null = no limit.",
           "title": "Uplink Mbps"
+        },
+        "fixed_ips": {
+          "description": "DNNs where the UEs of the group have fixed addresses; the others are automatic.",
+          "items": {
+            "$ref": "#/$defs/FixedIpsSpec"
+          },
+          "title": "Fixed Ips",
+          "type": "array"
         }
       },
       "required": [

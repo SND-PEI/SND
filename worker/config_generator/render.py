@@ -2,7 +2,6 @@
 
 import json
 import re
-from ipaddress import IPv4Network
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -102,6 +101,8 @@ def _expected(spec, derived) -> str:
                     "nat": d.nat,
                     "sst": d.sst,
                     "sd": d.sd,
+                    "ip": ue.fixed_ips.get(d.name),
+                    "ranges": d.ranges,
                 }
                 for d in ue.dnns
             ],
@@ -146,8 +147,8 @@ def _check(spec) -> None:
     if total > MAX_UES:
         raise ValueError(f"{total} UEs: at most {MAX_UES} are supported")
     for d in spec.dnns:
-        ues = sum(g.count for g in spec.ue_groups if d.name in g.dnn_names)
-        room = IPv4Network(d.subnet).num_addresses - 3  # minus network, gateway (.1) and broadcast
+        ues = sum(g.count for g in spec.ue_groups if d.name in g.dnn_names and d.name not in {f.dnn_name for f in g.fixed_ips})
+        room = spec.automatic_room(d)
         if ues > room:
             raise ValueError(f"DNN {d.name}: {ues} UEs but {d.subnet} has room for {room}")
 

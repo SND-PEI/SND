@@ -1,5 +1,5 @@
 from collections import Counter
-from ipaddress import IPv4Network
+from ipaddress import IPv4Address, IPv4Network
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -26,6 +26,8 @@ MAX_UE_GROUP_ID = 32
 MAX_GNB_ID = 32
 # Cada gNB pode ter o seu operador e o NRF do Open5GS 2.8.0 não arranca com 12 ou mais.
 MAX_GNBS = 11
+# O Open5GS aceita 16 intervalos de IPs por DNN; cada bloco de IPs fixos pode partir um em dois.
+MAX_FIXED_IP_GROUPS = 15
 # Sem limite pedido, cada ligação já leva 1 Gbit/s.
 MAX_SPEED_MBPS = 1000
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
@@ -97,11 +99,23 @@ class SliceSpec(ContractModel):
         return value
 
 
+class IpRangeSpec(ContractModel):
+    first_ip: IPv4Address
+    last_ip: IPv4Address
+
+
 class DnnSpec(ContractModel):
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_DNN_NAME)]
     subnet: IPv4Network
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
+    ip_range: IpRangeSpec | None = Field(
+        default=None, description="Part of the subnet the UEs get their addresses from; null = the whole subnet.")
+
+    @property
+    def ue_addresses(self) -> tuple[IPv4Address, IPv4Address]:
+        """Primeiro e último IP que um UE pode ter: sem rede, gateway (o primeiro) e broadcast."""
+        return self.subnet.network_address + 2, self.subnet.broadcast_address - 1
 
     @field_validator("subnet")
     @classmethod
@@ -129,6 +143,11 @@ class GnbSpec(ContractModel):
     plmn: PlmnSpec | None = Field(default=None, description="Operator of this gNB and its UEs; null = the network's plmn.")
 
 
+class FixedIpsSpec(ContractModel):
+    dnn_name: Identifier
+    first_ip: IPv4Address = Field(description="Address of the group's first UE; the others get the next ones, in order.")
+
+
 class UeGroupSpec(ContractModel):
     id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_UE_GROUP_ID)]
     implementation: Literal["ueransim"]
@@ -141,6 +160,8 @@ class UeGroupSpec(ContractModel):
         default=None, description="Speed limit towards the UE, in Mbit/s, of each connection of each UE; null = no limit.")
     uplink_mbps: SpeedLimit | None = Field(
         default=None, description="Speed limit from the UE, in Mbit/s, of each connection of each UE; null = no limit.")
+    fixed_ips: list[FixedIpsSpec] = Field(
+        default_factory=list, description="DNNs where the UEs of the group have fixed addresses; the others are automatic.")
 
 
 class NetworkSpec(ContractModel):
@@ -163,6 +184,32 @@ class NetworkSpec(ContractModel):
         if group.gnb_id is None:
             return self.gnbs[0] if len(self.gnbs) == 1 else None
         return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
+
+    def fixed_blocks(self, dnn: DnnSpec) -> list[tuple[int, IPv4Address, IPv4Address]]:
+        """(índice do grupo, primeiro IP, último IP) de cada grupo com IPs fixos neste DNN."""
+        return [(index, fixed.first_ip, fixed.first_ip + group.count - 1)
+                for index, group in enumerate(self.ue_groups) for fixed in group.fixed_ips
+                if fixed.dnn_name == dnn.name]
+
+    def automatic_ranges(self, dnn: DnnSpec) -> list[tuple[IPv4Address, IPv4Address]]:
+        """IPs dados automaticamente: o ip_range (ou a subnet toda) sem os fixos, que o SMF não reserva sozinho."""
+        start, end = (dnn.ip_range.first_ip, dnn.ip_range.last_ip) if dnn.ip_range else dnn.ue_addresses
+        ranges = []
+        for _, first, last in sorted(self.fixed_blocks(dnn), key=lambda block: block[1]):
+            if first > start:
+                ranges.append((start, min(first - 1, end)))
+            start = max(start, last + 1)
+            if start > end:
+                break
+        if start <= end:
+            ranges.append((start, end))
+        return ranges
+
+    def automatic_room(self, dnn: DnnSpec) -> int:
+        """Quantos UEs podem ter IP automático. Com IPs fixos sobra sempre um: sem IPs automáticos livres
+        o SMF recusa também os fixos."""
+        free = sum(int(last) - int(first) + 1 for first, last in self.automatic_ranges(dnn))
+        return max(0, free - 1) if self.fixed_blocks(dnn) else free
 
     @model_validator(mode="after")
     def validate_identifiers_and_references(self) -> Self:
@@ -305,12 +352,47 @@ class NetworkSpec(ContractModel):
         total_ues = sum(group.count for group in self.ue_groups)
         if total_ues > MAX_UES:
             add_error(("ue_groups",), total_ues, f"At most {MAX_UES} total UEs are supported.")
+        for index, group in enumerate(self.ue_groups):
+            names = [fixed.dnn_name for fixed in group.fixed_ips]
+            for fixed_index, name in enumerate(names):
+                location = ("ue_groups", index, "fixed_ips", fixed_index, "dnn_name")
+                if name not in group.dnn_names:
+                    add_error(location, name, f"UE group '{group.id}' has fixed IPs on DNN '{name}', which it doesn't use.")
+                if name in names[:fixed_index]:
+                    add_error(location, name, f"Duplicate fixed IPs on DNN '{name}'.")
+        if errors:  # as contas dos IPs só fazem sentido com referências certas
+            raise ValidationError.from_exception_data(type(self).__name__, errors)
+
         for index, dnn in enumerate(self.dnns):
-            count = sum(group.count for group in self.ue_groups if dnn.name in group.dnn_names)
-            room = dnn.subnet.num_addresses - 3  # network, gateway and broadcast
+            lowest, highest = dnn.ue_addresses
+            usable = f"{lowest} to {highest}"
+            if dnn.ip_range and not lowest <= dnn.ip_range.first_ip <= dnn.ip_range.last_ip <= highest:
+                add_error(("dnns", index, "ip_range"), f"{dnn.ip_range.first_ip}-{dnn.ip_range.last_ip}",
+                          f"The ip_range of DNN '{dnn.name}' must be an ascending range within {usable}.")
+                continue
+            blocks = self.fixed_blocks(dnn)
+            if len(blocks) > MAX_FIXED_IP_GROUPS:
+                add_error(("dnns", index, "name"), dnn.name,
+                          f"DNN '{dnn.name}': at most {MAX_FIXED_IP_GROUPS} UE groups can have fixed IPs.")
+            for position, (group_index, first, last) in enumerate(blocks):
+                group = self.ue_groups[group_index]
+                location = ("ue_groups", group_index, "fixed_ips")
+                if first < lowest or last > highest:
+                    add_error(location, f"{first}-{last}",
+                              f"The {group.count} fixed IPs of UE group '{group.id}' ({first} to {last}) "
+                              f"must be within {usable} (DNN '{dnn.name}').")
+                for other_index, other_first, other_last in blocks[:position]:
+                    if first <= other_last and other_first <= last:
+                        add_error(location, f"{first}-{last}",
+                                  f"Fixed IPs of UE group '{group.id}' ({first} to {last}) overlap those of "
+                                  f"'{self.ue_groups[other_index].id}' ({other_first} to {other_last}).")
+            fixed_groups = {block[0] for block in blocks}
+            count = sum(group.count for group_index, group in enumerate(self.ue_groups)
+                        if dnn.name in group.dnn_names and group_index not in fixed_groups)
+            room = self.automatic_room(dnn)
             if count > room:
                 add_error(("dnns", index, "subnet"), str(dnn.subnet),
-                          f"DNN '{dnn.name}' has room for {room} UEs, but {count} are assigned.")
+                          f"DNN '{dnn.name}' has room for {room} UEs with automatic IPs, but {count} are assigned.")
 
         if errors:
             raise ValidationError.from_exception_data(type(self).__name__, errors)

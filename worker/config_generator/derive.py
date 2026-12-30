@@ -18,6 +18,7 @@ class Dnn:
     prefix_len: int
     tun: str  # ogstun, ogstun2, ...
     nat: bool
+    ranges: tuple[str, ...]  # "first-last" of the automatic addresses; empty = the whole subnet
     sst: int  # the slice it belongs to
     sd: str | None
 
@@ -41,6 +42,7 @@ class Ue:
     dnns: tuple[Dnn, ...]  # one connection each, on the DNN's slice
     downlink_mbps: int | None  # speed limit of each connection; None = no limit
     uplink_mbps: int | None
+    fixed_ips: dict[str, str]  # DNN name -> IP; the other DNNs give an automatic one
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,8 @@ def derive(spec) -> Derived:
                 prefix_len=net.prefixlen,
                 tun=tun_name(i),
                 nat=d.nat,
+                ranges=tuple(f"{first}-{last}" for first, last in spec.automatic_ranges(d))
+                if d.ip_range or spec.fixed_blocks(d) else (),
                 sst=slices[d.slice_id].sst,
                 sd=slices[d.slice_id].sd,
             )
@@ -108,7 +112,7 @@ def derive(spec) -> Derived:
     number = 1
     for group in spec.ue_groups:
         gnb = gnb_by_id[spec.gnb_of(group).id]
-        for _ in range(group.count):
+        for i in range(group.count):
             ues.append(
                 Ue(
                     imsi=imsi(gnb.plmn.mcc, gnb.plmn.mnc, number),
@@ -119,6 +123,7 @@ def derive(spec) -> Derived:
                     dnns=tuple(dnn_by_name[n] for n in group.dnn_names),
                     downlink_mbps=group.downlink_mbps,
                     uplink_mbps=group.uplink_mbps,
+                    fixed_ips={f.dnn_name: str(f.first_ip + i) for f in group.fixed_ips},
                 )
             )
             number += 1

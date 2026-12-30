@@ -77,15 +77,18 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% for g in groups %}
 | Registration, {{ g.id }} | `Initial Registration is successful` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`) |
 | PDU sessions, {{ g.id }} | namespaces {% for ns in g.namespaces %}`{{ ns }}`{{ ", " if not loop.last }}{% endfor %} (+1 IMSI per UE; `ip netns`) |
+{% for dnn, ip in g.fixed_ips.items() %}
+| Fixed IPs, {{ g.id }} | {{ dnn }}: {{ ip }} for the first UE (+1 per UE) |
+{% endfor %}
 {% if g.limits %}
 | Speed limit, {{ g.id }} | {{ g.limits | join(", ") }} per connection (iperf3 shows up to ~20% more) |
 {% endif %}
 {% endfor %}
 {% for d in dnns %}
 {% if d.nat %}
-| {{ d.name }} | `sudo ip netns exec <ns> ping -c 3 8.8.8.8` succeeds; UE IP in {{ d.subnet }} |
+| {{ d.name }} | `sudo ip netns exec <ns> ping -c 3 8.8.8.8` succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
 {% else %}
-| {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.subnet }} |
+| {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
 {% endif %}
 {% endfor %}
 {% if multi_slice %}

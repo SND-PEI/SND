@@ -187,6 +187,19 @@ def check_speed(limited: list[tuple[str, str, dict]]) -> list[tuple[str, bool, s
     return [(target, all(ok for ok, _ in d), "; ".join(text for _, text in d)) for target, d in details.items()]
 
 
+def wrong_address(ip: str, dnn: dict) -> str:
+    """Why this isn't an address the UE should have on the DNN; "" = it is."""
+    address = ipaddress.ip_address(ip)
+    if dnn.get("ip"):
+        return "" if ip == dnn["ip"] else f"{ip} instead of the fixed IP {dnn['ip']}"
+    if address not in ipaddress.ip_network(dnn["subnet"]):
+        return f"{ip} is outside {dnn['subnet']}"
+    ranges = [[ipaddress.ip_address(end) for end in r.split("-")] for r in dnn.get("ranges", [])]
+    if ranges and not any(first <= address <= last for first, last in ranges):
+        return f"{ip} is outside {', '.join(dnn['ranges'])}"
+    return ""
+
+
 def nat_subnets(nft_ruleset: str) -> set[str]:
     """Subnets that have a masquerade rule in `nft list table ip snd_nat` output."""
     found = set()
@@ -278,7 +291,6 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         for ue in expected["ues"]:
             for dnn in ue["dnns"]:
                 target = f"{ue['imsi']}/{dnn['name']}"
-                subnet = ipaddress.ip_network(dnn["subnet"])
 
                 def session():
                     ns = namespace_for(ue["imsi"], dnn["name"])
@@ -291,9 +303,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                     add("ping" if dnn["nat"] else "isolated", target, False, "no PDU session")
                     continue
                 ns, ip = found
-                in_pool = ipaddress.ip_address(ip) in subnet
-                add("pdu_session", target, in_pool,
-                    ip if in_pool else f"{ip} is outside {dnn['subnet']}")
+                wrong = wrong_address(ip, dnn)
+                add("pdu_session", target, not wrong, wrong or ip)
                 sessions.append((target, dnn, ns))
 
         # Traffic: all pings at once. A failing ping takes ~4 s; one by one, a broken

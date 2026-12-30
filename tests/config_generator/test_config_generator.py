@@ -109,6 +109,26 @@ def test_speed_limit_on_every_connection_of_the_group(scenario):
     assert (ue["downlink_mbps"], ue["uplink_mbps"]) == (10, 2)
 
 
+def test_fixed_ips_and_range(scenario):
+    data = scenario("s4").model_dump()
+    dnn = data["dnns"][0]["name"]
+    data["dnns"][0]["ip_range"] = {"first_ip": "192.168.100.10", "last_ip": "192.168.100.20"}
+    data["ue_groups"][0]["fixed_ips"] = [{"dnn_name": dnn, "first_ip": "192.168.100.12"}]
+    files = render(NetworkSpec.model_validate(data))
+    smf = yaml.safe_load(files["/etc/open5gs/smf.yaml"])["smf"]["session"]
+
+    # consecutive addresses, in the order of the UEs
+    sessions = [s["slice"][0]["session"][0] for s in json.loads(files[SUBSCRIBERS])]
+    assert [s.get("ue") for s in sessions] == [{"ipv4": "192.168.100.12"}, {"ipv4": "192.168.100.13"}, None, None]
+    # the SMF doesn't reserve them: without this another UE gets the same address
+    automatic = ["192.168.100.10-192.168.100.11", "192.168.100.14-192.168.100.20"]
+    assert smf[0]["range"] == automatic
+    assert "range" not in smf[1]
+    expected = [ue["dnns"][0] for ue in json.loads(files["/var/lib/snd/expected.json"])["ues"]]
+    assert [d["ip"] for d in expected] == ["192.168.100.12", "192.168.100.13", None, None]
+    assert expected[0]["ranges"] == automatic
+
+
 def test_s3_nat_only_for_internet(scenario):
     nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
 

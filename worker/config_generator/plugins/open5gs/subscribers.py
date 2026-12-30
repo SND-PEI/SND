@@ -23,7 +23,7 @@ def _ambr(downlink_mbps: int | None = None, uplink_mbps: int | None = None) -> d
 
 
 def _session(dnn: str, ue) -> dict:
-    return {
+    session = {
         "name": dnn,
         "type": _int(3),  # IPv4v6
         "qos": {
@@ -37,6 +37,9 @@ def _session(dnn: str, ue) -> dict:
         "ambr": _ambr(ue.downlink_mbps, ue.uplink_mbps),
         "pcc_rule": [],
     }
+    if dnn in ue.fixed_ips:
+        session["ue"] = {"ipv4": ue.fixed_ips[dnn]}
+    return session
 
 
 def subscriber(ue) -> dict:
