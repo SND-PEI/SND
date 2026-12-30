@@ -146,8 +146,26 @@ def test_delay_and_loss_on_the_dnns_that_ask(scenario):
 def test_s3_nat_only_for_internet(scenario):
     nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
 
-    assert 'ip saddr 192.168.100.0/24 oifname != "ogstun" masquerade' in nat
+    assert 'ip saddr 192.168.100.0/24 oifname != { "ogstun", "ogstun2" } masquerade' in nat
     assert "192.168.101.0/24" not in nat  # ims stays off the internet
+
+
+def test_rules_between_dnns(scenario):
+    data = scenario("s3").model_dump()
+    data["dnns"].append({**data["dnns"][1], "name": "cameras", "subnet": "192.168.102.0/24"})
+
+    def rules(links):
+        files = render(NetworkSpec.model_validate({**data, "dnn_links": links}))
+        nat = files["/etc/nftables.d/snd-nat.nft"]
+        return {line.strip() for line in nat.splitlines() if line.endswith("drop")}, json.loads(files["/var/lib/snd/expected.json"])["dnn_rules"]
+
+    assert rules(None) == (set(), [])  # nothing said: all DNNs reach each other
+    dropped, expected = rules([{"dnn_a": "cameras", "dnn_b": "internet"}])
+    assert dropped == {f'iifname "{a}" oifname "{b}" drop' for a, b in (
+        ("ogstun", "ogstun2"), ("ogstun2", "ogstun"), ("ogstun2", "ogstun3"), ("ogstun3", "ogstun2"))}
+    assert expected == [{"dnns": ["internet", "ims"], "allowed": False}, {"dnns": ["internet", "cameras"], "allowed": True},
+                        {"dnns": ["ims", "cameras"], "allowed": False}]
+    assert len(rules([])[0]) == 6  # an empty list blocks every pair
 
 
 def test_render_layouts(scenario):
@@ -366,7 +384,7 @@ def test_network_behind_a_ue(scenario):
     assert "Destination=10.98.0.0/28" in files["/etc/systemd/network/99-open5gs-ogstun2.network"]
     # it has internet only if its DNN does
     nat = files["/etc/nftables.d/snd-nat.nft"]
-    assert 'ip saddr 10.99.0.0/24 oifname != "ogstun" masquerade' in nat and "10.98.0.0" not in nat
+    assert 'ip saddr 10.99.0.0/24 oifname != { "ogstun", "ogstun2" } masquerade' in nat and "10.98.0.0" not in nat
     # the UE has the first address of its own network
     assert [line for line in files[UE_NETWORKS].splitlines() if line.startswith("add ueransim")] == [
         "add ueransim-001010000000001-internet-psi lan1 10.99.0.1/24", "add ueransim-001010000000002-urllc-psi lan1 10.98.0.1/28"]

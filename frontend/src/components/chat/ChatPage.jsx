@@ -37,6 +37,13 @@ function getGroupOptions(group) {
   ].filter(Boolean).map((option) => ` | ${option}`).join('')
 }
 
+function getDnnRuleRows(links) {
+  if (!links) return []
+
+  const pairs = links.map((link) => `${link.dnn_a} and ${link.dnn_b}`)
+  return [['Between DNNs', pairs.length ? `Allowed: ${pairs.join(', ')}. All other pairs blocked.` : 'All pairs blocked']]
+}
+
 function getCoreRows(core) {
   return [
     core.ciphering && ['Encryption', core.ciphering === 'NEA0' ? 'NEA0 (none)' : core.ciphering],
@@ -93,6 +100,7 @@ function networkSpecToProposal(response) {
             `DNN: ${dnn.name}`,
             `Slice: ${getSliceLabel(dnn.slice_id)} | Subnet: ${dnn.subnet} | NAT: ${dnn.nat ? 'enabled' : 'disabled'}${getDnnOptions(dnn)}`,
           ]),
+          ...getDnnRuleRows(spec.dnn_links),
         ],
       },
       {

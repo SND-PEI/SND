@@ -1,5 +1,6 @@
 from collections import Counter
 from ipaddress import IPv4Address, IPv4Network
+from itertools import combinations
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -236,6 +237,11 @@ class UeGroupSpec(ContractModel):
         default_factory=list, description="Networks the UE is the router of (devices behind it); only in a group of 1 UE.")
 
 
+class DnnLinkSpec(ContractModel):
+    dnn_a: Identifier
+    dnn_b: Identifier
+
+
 class NetworkSpec(ContractModel):
     schema_version: Literal["3.0"] = "3.0"
     revision: PositiveInteger = 1
@@ -250,6 +256,9 @@ class NetworkSpec(ContractModel):
     dnns: Annotated[list[DnnSpec], Field(min_length=1, max_length=MAX_DNNS)]
     gnbs: Annotated[list[GnbSpec], Field(min_length=1, max_length=MAX_GNBS)]
     ue_groups: Annotated[list[UeGroupSpec], Field(min_length=1)]
+    dnn_links: list[DnnLinkSpec] | None = Field(
+        default=None, description="Pairs of DNNs whose UEs may talk to each other, in both directions; every other pair is blocked. "
+                                  "Empty list = all blocked; null = no rules, all DNNs reach each other.")
 
     def gnb_of(self, group: UeGroupSpec) -> GnbSpec | None:
         """The group's gNB: the one it names, or the only one. None = doesn't exist or isn't named."""
@@ -261,6 +270,13 @@ class NetworkSpec(ContractModel):
         """The core turns the group's UEs away, because of their operator."""
         gnb = self.gnb_of(group)
         return gnb is not None and (gnb.plmn or self.plmn) in self.core.refused_operators
+
+    def dnn_rules(self) -> list[tuple[str, str, bool]]:
+        """(DNN, DNN, allowed) of every pair, in the order of the plan; empty without rules."""
+        if self.dnn_links is None:
+            return []
+        allowed = {frozenset((link.dnn_a, link.dnn_b)) for link in self.dnn_links}
+        return [(a.name, b.name, frozenset((a.name, b.name)) in allowed) for a, b in combinations(self.dnns, 2)]
 
     def fixed_blocks(self, dnn: DnnSpec) -> list[tuple[int, IPv4Address, IPv4Address]]:
         """(group index, first IP, last IP) of each group with fixed IPs on this DNN."""
@@ -333,6 +349,17 @@ class NetworkSpec(ContractModel):
                     )
 
         operators = [gnb.plmn or self.plmn for gnb in self.gnbs]
+        dnn_names, linked = {dnn.name for dnn in self.dnns}, set()
+        for index, link in enumerate(self.dnn_links or []):
+            location, pair = ("dnn_links", index), frozenset((link.dnn_a, link.dnn_b))
+            for name in sorted(pair - dnn_names):
+                add_error(location, name, f"DNN '{name}' of dnn_links does not exist.")
+            if len(pair) == 1:  # the UPF switches that traffic itself: no rule can allow or block it
+                add_error(location, link.dnn_a, f"UEs of DNN '{link.dnn_a}' always reach each other; dnn_links is for two different DNNs.")
+            if pair in linked:
+                add_error(location, link.dnn_a, f"Duplicate pair of DNNs '{link.dnn_a}' and '{link.dnn_b}'.")
+            linked.add(pair)
+
         for index, plmn in enumerate(self.core.refused_operators):
             location, name = ("core", "refused_operators", index), f"{plmn.mcc}/{plmn.mnc}"
             if plmn not in operators:  # nobody would be refused

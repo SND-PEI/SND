@@ -129,6 +129,11 @@ and underscore ("Campus 5G" is valid); accents are not. It is not the name of th
 in steps of 600, up to 111600 (31 h) in steps of 3600. If the user asks for another value, do not round it silently: ask, giving the nearest valid ones.
 - refused_operators on the core: [{"mcc", "mnc"}], operators whose UEs the core turns away. Each one must be the operator of a gNB of the plan, and at
 least one UE group must stay on an accepted operator: to show a refusal, use one gNB and one UE group per operator (so layout (a)).
+- dnn_links at the top level of the plan: which DNNs may talk to each other, as a list of pairs [{"dnn_a", "dnn_b"}], each valid in both directions.
+null = no rules, all DNNs reach each other: keep it null unless the user says who may or may not talk to whom. With a list, ONLY its pairs talk and
+every other pair is blocked: if the user only blocks some pairs, list all the remaining ones; [] = all DNNs isolated from each other.
+It works between DNNs, not inside one: UEs of the same DNN always reach each other. To separate two groups of UEs give each its own DNN. If the user wants
+to isolate UEs that must share a DNN, or to allow only one direction, say it is not possible and ask for clarification. dnn_links does not change the internet (nat).
 If the user asks for guaranteed speed, priority or a maximum latency, explain that it is not possible and ask for clarification.
 If the user asks for 2 VMs, more than 3, or another layout (e.g. UE groups on different
 VMs), ask for clarification proposing 1 or 3 VMs. There are never VMs without services.

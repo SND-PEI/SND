@@ -87,6 +87,7 @@ Once the fields pass structural validation, the plan validator checks:
 - References from groups to existing DNNs.
 - Repeated references in the slice lists of gNBs or the DNNs of groups.
 - Overlapping DNN subnets.
+- Pairs in `dnn_links` made of two different existing DNNs, without repetitions.
 - Unique SST + SD combination.
 - Up to 8 slices per UE and 4 DNNs per slice, and those slices served by the group's gNB.
 - Address ranges and fixed IPs inside the subnet, without overlaps and with room for every UE.

@@ -185,3 +185,18 @@ def test_t3512_is_only_checked_while_it_runs(monkeypatch):
     assert passed("T3511: .\nT3512: rem[526] int[540]\n", 1) == [False]
     assert passed("T3511: .\nT3512: .\n", 1) == [False]
     assert passed("T3511: .\nT3512: .\n", 11) == []
+
+
+def test_rules_between_dnns(monkeypatch):
+    answers = {("ns-a", "ip-b"): (True, [1], "loss 0%"), ("ns-b", "ip-a"): (False, [1], "loss 100%")}
+    monkeypatch.setattr(snd_check, "tun_ip", lambda ns: ns.replace("ns", "ip"))
+    monkeypatch.setattr(snd_check, "start_ping", lambda ns, host, **_: (ns, host))
+    monkeypatch.setattr(snd_check, "finish_ping", lambda probe: answers[probe])
+    sessions = [("1/a", {"name": "a"}, "ns-a"), ("2/b", {"name": "b"}, "ns-b")]
+
+    def passed(allowed):
+        return {r["target"]: r["passed"] for r in snd_check.check_dnn_rules([{"dnns": ["a", "b"], "allowed": allowed}], sessions)}
+    assert passed(True) == {"a->b": True, "b->a": False}
+    assert passed(False) == {"a->b": False, "b->a": True}
+    answers["ns-b", "ip-a"] = (False, [], "unavailable")  # a ping that couldn't run proves nothing
+    assert passed(False)["b->a"] is False

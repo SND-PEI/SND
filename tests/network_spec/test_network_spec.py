@@ -278,3 +278,15 @@ def test_refused_operators(plan):
     data["ue_groups"] = [group | {"gnb_id": data["gnbs"][0]["id"]}, group | {"id": "refused", "gnb_id": "gnb-other"}]
     assert errors(other) == []
     assert errors(other, other) == [("core", "refused_operators", 1)]
+
+
+def test_links_between_dnns(plan):
+    plan["dnns"].append({**plan["dnns"][0], "name": "other", "subnet": "10.77.0.0/24"})
+    name = plan["dnns"][0]["name"]
+    link = {"dnn_a": name, "dnn_b": "other"}
+    for good in (None, [], [link]):
+        NetworkSpec.model_validate({**plan, "dnn_links": good})
+    for bad, message in (([{**link, "dnn_b": "missing"}], "does not exist"), ([{**link, "dnn_b": name}], "always reach each other"),
+                         ([link, {"dnn_a": "other", "dnn_b": name}], "Duplicate pair")):
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate({**plan, "dnn_links": bad})

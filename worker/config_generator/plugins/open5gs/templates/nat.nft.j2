@@ -1,18 +1,32 @@
 #!/usr/sbin/nft -f
-# NAT for the DNNs that reach the internet. A DNN without nat (e.g. ims) gets no rule.
+# NAT for the DNNs that reach the internet, and which DNNs may talk to each other.
+# A DNN without nat (e.g. ims) gets no masquerade rule.
 
 # Delete the old table first so loading again does not duplicate rules.
 table ip snd_nat
 delete table ip snd_nat
 
+{% set tuns = derived.dnns | map(attribute="tun") | map("tojson") | join(", ") %}
 table ip snd_nat {
+    # Not between DNNs: there the UEs see each other's real address.
     chain postrouting {
         type nat hook postrouting priority srcnat; policy accept;
 {% for dnn in derived.dnns if dnn.nat %}
-        ip saddr {{ dnn.subnet }} oifname != "{{ dnn.tun }}" masquerade
+        ip saddr {{ dnn.subnet }} oifname != { {{ tuns }} } masquerade
 {% for net in dnn.networks_behind %}
-        ip saddr {{ net.subnet }} oifname != "{{ dnn.tun }}" masquerade
+        ip saddr {{ net.subnet }} oifname != { {{ tuns }} } masquerade
 {% endfor %}
 {% endfor %}
     }
+{% if dnn_rules %}
+
+    # Pairs of DNNs that are not allowed, in both directions. Inside one DNN the UPF forwards the traffic itself.
+    chain forward {
+        type filter hook forward priority filter; policy accept;
+{% for a, b, allowed in dnn_rules if not allowed %}
+        iifname "{{ tun_of[a] }}" oifname "{{ tun_of[b] }}" drop
+        iifname "{{ tun_of[b] }}" oifname "{{ tun_of[a] }}" drop
+{% endfor %}
+    }
+{% endif %}
 }

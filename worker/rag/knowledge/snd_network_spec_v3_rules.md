@@ -40,6 +40,11 @@ At the root of `NetworkSpec`:
   - `ip_range`: optional `{first_ip, last_ip}`, the part of the subnet that automatic UE addresses come from; `null` uses the whole subnet. Both ends must lie between the second address of the subnet (the first is the gateway) and the one before the broadcast.
   - `delay_ms` (`1` to `1000`) and `loss_percent` (`0.1` to `20`, one decimal): optional simulated delay and packet loss on the traffic the DNN sends to its UEs, to test applications on a bad network. They apply to every UE of the DNN, not to traffic between two UEs of the same DNN. `null` = none.
 
+- `dnn_links`: optional list of `{dnn_a, dnn_b}` at the top level of the plan: the pairs of DNNs whose UEs may talk to each other, in both directions.
+  - `null` (default): no rules, the UEs of all DNNs reach each other. A list: only those pairs, every other pair is blocked. `[]`: all pairs blocked.
+  - Each pair names two different existing DNNs, without repetitions. UEs of the same DNN always reach each other: the UPF forwards that traffic itself, so it can't be blocked. To separate two groups of UEs, give each its own DNN.
+  - It does not change internet access, which depends on the `nat` of each DNN. The networks behind the UEs follow the rules of their DNN.
+
 ## Radio Access and User Equipment (`gnbs`, `ue_groups`)
 - `gnbs` (list of `1` to `11` `GnbSpec` objects; more than one only when everything runs on one VM):
   - `id`: unique gNB identifier string (for example, `"gnb-1"`).

@@ -230,6 +230,25 @@ def check_speed(limited: list[tuple[str, str, dict]]) -> list[tuple[str, bool, s
     return [(target, all(ok for ok, _ in d), "; ".join(text for _, text in d)) for target, d in details.items()]
 
 
+def check_dnn_rules(rules: list[dict], sessions: list[tuple[str, dict, str]]) -> list[dict]:
+    """Ping between the first connected UE of each DNN, both ways: must pass or fail as the plan says."""
+    first, probes, results = {}, [], []
+    for _, dnn, ns in sessions:
+        first.setdefault(dnn["name"], (dnn, ns, tun_ip(ns)))
+    for rule in rules:
+        for source, destination in (rule["dnns"], rule["dnns"][::-1]):
+            if source in first and destination in first:  # a DNN without connected UEs can't be tested
+                (dnn, ns, _), (other, _, ip) = first[source], first[destination]
+                more = {"count": 5} if dnn.get("loss_percent") or other.get("loss_percent") else {}
+                probes.append((f"{source}->{destination}", rule["allowed"], ip, start_ping(ns, ip, **more)))
+    for target, allowed, ip, probe in probes:
+        reached, metrics, detail = finish_ping(probe)
+        # blocked = the ping ran and nothing came back, not that it couldn't run
+        results.append({"name": "dnn_rule", "target": target, "passed": reached if allowed else bool(metrics) and not reached,
+                        "detail": f"must be {'allowed' if allowed else 'blocked'}; {ip}: {detail}"})
+    return results
+
+
 def simulated(qdiscs: str) -> tuple[int, float]:
     """(delay in ms, loss in %) from `tc -j qdisc show dev <tun>`; (0, 0) = none."""
     for q in json.loads(qdiscs or "[]"):
@@ -452,6 +471,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.communicate()
+
+        results.extend(check_dnn_rules(expected.get("dnn_rules", []), sessions))
 
         # Speed limit: the first connected UE of each limited group, on one connection.
         # Not where delay or loss is simulated: TCP gets too slow there to measure anything.

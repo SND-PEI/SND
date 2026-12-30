@@ -179,6 +179,8 @@ def _expected(spec, derived) -> str:
         # Name of each program that must only answer over TLS, and the CA to check it with; None = no TLS
         "tls": {"ca": TLS_PATHS["ca"], "names": _sbi_addresses(spec)} if spec.core.tls else None,
         "t3512_seconds": spec.core.t3512_seconds,
+        # Pairs of DNNs to test, when the plan has rules between them
+        "dnn_rules": [{"dnns": [a, b], "allowed": allowed} for a, b, allowed in spec.dnn_rules()],
         "ues": ues,
     }
     return json.dumps(data, indent=2) + "\n"
@@ -241,6 +243,8 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "core": spec.core,
         "refused": {(o.mcc, o.mnc) for o in spec.core.refused_operators},
         "derived": derived,
+        "dnn_rules": spec.dnn_rules(),
+        "tun_of": {d.name: d.tun for d in derived.dnns},
         "ip": ip,
         "gnb_ip": gnb_ip,
         "sbi": sbi,

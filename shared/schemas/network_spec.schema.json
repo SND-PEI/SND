@@ -102,6 +102,27 @@
       "title": "CoreSpec",
       "type": "object"
     },
+    "DnnLinkSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "dnn_a": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Dnn A",
+          "type": "string"
+        },
+        "dnn_b": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Dnn B",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dnn_a",
+        "dnn_b"
+      ],
+      "title": "DnnLinkSpec",
+      "type": "object"
+    },
     "DnnSpec": {
       "additionalProperties": false,
       "properties": {
@@ -616,6 +637,22 @@
       "minItems": 1,
       "title": "Ue Groups",
       "type": "array"
+    },
+    "dnn_links": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/DnnLinkSpec"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Pairs of DNNs whose UEs may talk to each other, in both directions; every other pair is blocked. Empty list = all blocked; null = no rules, all DNNs reach each other.",
+      "title": "Dnn Links"
     }
   },
   "required": [

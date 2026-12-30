@@ -39,6 +39,7 @@ Version scope: [UERANSIM feature set](https://github.com/aligungr/UERANSIM/wiki/
 | tls | The network function answers on its SBI address over TLS with a certificate of the network's own CA. |
 | t3512 | T3512 value the UE received (first UE of each group) equals the requested one. Absent once the timer has run out: UERANSIM UEs are never idle, so it does not restart. |
 | ue_refused | The UE of a refused operator tried to register and was rejected with PLMN_NOT_ALLOWED. This rejection is the requested behaviour, not a fault; these UEs have no other checks. |
+| dnn_rule | ICMP between one UE of each DNN, both ways, when the plan has `dnn_links`: allowed pairs must answer and the others must not. A blocked pair that does not answer is the requested behaviour, not a fault. DNNs without connected UEs are not tested. |
 | ue_peer_session, ue_address_unique | Selected peer session exists, address is in pool and unambiguous. |
 | ue_peer_coverage | Requested/executed sampled peer directions per DNN. |
 | ue_peer_ping | ICMP result for a selected directed same-DNN peer. |

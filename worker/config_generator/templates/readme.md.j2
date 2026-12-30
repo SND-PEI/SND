@@ -42,7 +42,7 @@ On the core VM (each VM gets only its own files: the core's private keys must no
 - [ ] 2. Subscribers: `mongoimport --db open5gs --collection subscribers --jsonArray --drop --file /var/lib/snd/subscribers.json`
 - [ ] 3. Tun interfaces: `sudo networkctl reload && sudo networkctl reconfigure {{ dnns | map(attribute="tun") | join(" ") }}`
 - [ ] 4. Forwarding: `sudo sysctl -w net.ipv4.ip_forward=1`
-- [ ] 5. NAT: `sudo nft -f /etc/nftables.d/snd-nat.nft`
+- [ ] 5. NAT{{ " and rules between DNNs" if dnn_rules }}: `sudo nft -f /etc/nftables.d/snd-nat.nft`
 {% if core.tls %}
 
       names of the NFs, for TLS: `cat /var/lib/snd/hosts | sudo tee -a /etc/hosts`
@@ -104,6 +104,9 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% else %}
 | {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
 {% endif %}
+{% endfor %}
+{% for a, b, allowed in dnn_rules if a in used_dnns and b in used_dnns %}
+| {{ a }} and {{ b }} | a UE of one {{ "can" if allowed else "can't" }} ping the IP of a UE of the other |
 {% endfor %}
 {% for d in dnns if d.delay_ms or d.loss_percent %}
 | Simulated delay / loss, {{ d.name }} | `tc qdisc show dev {{ d.tun }}` shows netem{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }} |

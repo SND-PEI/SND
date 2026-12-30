@@ -41,6 +41,7 @@ def readme(spec) -> str:
         spec=spec,
         core=spec.core,
         dnns=derived.dnns,
+        dnn_rules=spec.dnn_rules(),
         used_dnns={d.name for ue in derived.ues if not ue.refused for d in ue.dnns},
         gnbs=derived.gnbs,
         operators=operators(derived.gnbs),
