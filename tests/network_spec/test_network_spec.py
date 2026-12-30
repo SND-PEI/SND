@@ -290,3 +290,27 @@ def test_links_between_dnns(plan):
                          ([link, {"dnn_a": "other", "dnn_b": name}], "Duplicate pair")):
         with pytest.raises(ValidationError, match=message):
             NetworkSpec.model_validate({**plan, "dnn_links": bad})
+
+
+def test_extra_amfs_follow_the_slices(plan):
+    base = plan["slices"][0]
+    plan["slices"] = [{**base, "id": "one", "sst": 1, "sd": None}, {**base, "id": "same-sst", "sst": 1, "sd": "000001"}, {**base, "id": "two", "sst": 2, "sd": None, "amf": "b"}]
+    dnn = plan["dnns"][0]
+    plan["dnns"] = [{**dnn, "name": n, "subnet": f"10.77.{i}.0/24", "slice_id": s} for i, (n, s) in enumerate((("x", "one"), ("y", "same-sst"), ("z", "two")))]
+    plan["gnbs"] = [{**plan["gnbs"][0], "slice_ids": ["one", "same-sst", "two"]}]
+    group = {**plan["ue_groups"][0], "gnb_id": None}
+    plan["ue_groups"] = [{**group, "id": "a", "dnn_names": ["x", "y"]}, {**group, "id": "b", "dnn_names": ["z"]}]
+    assert NetworkSpec.model_validate(plan).programs() == ["amf", "amf:b", "smf", "upf"]
+
+    plan["dnns"] += [{**plan["dnns"][0], "name": f"d{i}", "subnet": f"10.78.{i}.0/24", "smf": f"s{i}"} for i in range(8)]
+    with pytest.raises(ValidationError, match="9 SMFs; at most 8"):
+        NetworkSpec.model_validate(plan)
+    del plan["dnns"][3:]
+
+    plan["ue_groups"][1]["dnn_names"] = ["y", "z"]
+    with pytest.raises(ValidationError, match="slices of different AMFs"):
+        NetworkSpec.model_validate(plan)
+    plan["ue_groups"][1]["dnn_names"] = ["z"]
+    plan["slices"][1]["amf"] = "b"
+    with pytest.raises(ValidationError, match="same SST, so they must have the same AMF"):
+        NetworkSpec.model_validate(plan)

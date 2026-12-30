@@ -56,7 +56,7 @@ def test_check(monkeypatch):
     peer_calls = []
     monkeypatch.setattr(snd_check, "check_peers", lambda expected: peer_calls.append(expected) or [])
 
-    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1", "gnb2"], "ues": ues}, timeout=1)}
+    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": ["amf"], "gnbs": ["gnb1", "gnb2"], "ues": ues}, timeout=1)}
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
     assert results[("gnb_connected", "gnb1")] is True
@@ -76,8 +76,8 @@ def test_check(monkeypatch):
     assert len(peer_calls) == 1
 
     # on 3 VMs each VM runs only its own part
-    names = lambda roles: {c["name"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
-    assert names(["core"]) == {"subscribers", "forwarding", "nat", "vm_internet", "slice"}
+    names = lambda roles: {c["name"] for c in snd_check.check({"nfs": ["amf"], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
+    assert names(["core"]) == {"nf_running", "subscribers", "forwarding", "nat", "vm_internet", "slice"}
     assert names(["gnb"]) == {"gnb_connected"}
     assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}
 
@@ -100,7 +100,7 @@ def test_delay_and_loss(monkeypatch):
             for n, (delay, loss) in wanted.items()]
     monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, qdiscs[cmd[-1]] if cmd[0] == "tc" else ""))
     monkeypatch.setattr(snd_check, "journal", lambda unit: "")
-    results = snd_check.check({"nfs": [], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    results = snd_check.check({"nfs": ["amf"], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
     assert {c["target"]: c["passed"] for c in results if c["name"] == "delay_loss"} == {"a": True, "b": False, "c": False}
 
 
@@ -139,14 +139,14 @@ def test_journal_reads_only_the_current_run(monkeypatch):
 
 
 def test_slice_is_checked_per_connection(monkeypatch):
-    # one UE on two slices; the core put its last connection on the wrong one
+    # one UE on two slices, with an AMF that isn't the main one; the core put its last connection on the wrong slice
     dnn = lambda name, sst, sd: {"name": name, "nat": False, "sst": sst, "sd": sd}
     dnns = [dnn("a", 1, None), dnn("b", 2, "00000A"), dnn("c", 2, "00000A")]
     log = "".join(f"SUPI[imsi-1] DNN[{name}] LBO[0] S_NSSAI[{s}]\n"
                   for name, s in (("a", "SST:1 SD:0xffffff"), ("b", "SST:2 SD:0xa"), ("c", "SST:1 SD:0xffffff")))
     monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, ""))
-    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
-    results = snd_check.check({"nfs": [], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log if unit == "snd-amf@b" else "")
+    results = snd_check.check({"nfs": ["amf:b"], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
     assert {c["target"]: c["passed"] for c in results if c["name"] == "slice"} == {"1/a": True, "1/b": True, "1/c": False}
 
 
@@ -200,3 +200,20 @@ def test_rules_between_dnns(monkeypatch):
     assert passed(False) == {"a->b": False, "b->a": True}
     answers["ns-b", "ip-a"] = (False, [], "unavailable")  # a ping that couldn't run proves nothing
     assert passed(False)["b->a"] is False
+
+
+def test_connections_on_the_right_program(monkeypatch):
+    # two UEs; ims should be on the UPF "a", but the second UE's connection landed on the main one
+    smf = "".join(f"UE SUPI[imsi-{i}] DNN[{d}] IPv4[10.{n}.0.{i}] IPv6[]\n" for i in (1, 2) for n, d in ((1, "internet"), (2, "ims")))
+    upf = lambda *sessions: "".join(f"UE F-SEID[UP:0x1 CP:0x1] APN[{d}] PDN-Type[1] IPv4[{ip}] IPv6[]\n" for d, ip in sessions)
+    logs = {"open5gs-smfd": smf, "open5gs-upfd": upf(("internet", "10.1.0.1"), ("internet", "10.1.0.2"), ("ims", "10.2.0.2")),
+            "snd-upf@a": upf(("ims", "10.2.0.1"))}
+    monkeypatch.setattr(snd_check, "journal", lambda unit: logs[unit])
+    dnns = [{"name": "internet", "programs": ["amf", "smf", "upf"]}, {"name": "ims", "programs": ["amf", "smf", "upf:a"]}]
+    expected = {"nfs": ["upf", "upf:a", "smf", "amf"], "ues": [{"imsi": i, "dnns": dnns} for i in ("1", "2")]}
+
+    results = snd_check.check_programs(expected, snd_check.Waiter(0))
+    # nothing about the AMF and the SMF: there is only one of each
+    assert [(r["name"], r["target"], r["passed"]) for r in results] == [
+        ("upf", "1/internet", True), ("upf", "1/ims", True), ("upf", "2/internet", True), ("upf", "2/ims", False)]
+    assert results[3]["detail"] == "upf instead of upf:a"

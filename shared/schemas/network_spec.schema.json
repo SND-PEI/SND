@@ -187,6 +187,36 @@
           "default": null,
           "description": "Simulated loss of the packets towards the UEs, at most one decimal; null = none.",
           "title": "Loss Percent"
+        },
+        "smf": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the extra SMF that manages this DNN's connections; null = the main SMF.",
+          "title": "Smf"
+        },
+        "upf": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the extra UPF that carries this DNN's traffic; null = the main UPF.",
+          "title": "Upf"
         }
       },
       "required": [
@@ -380,6 +410,21 @@
           ],
           "default": null,
           "title": "Sd"
+        },
+        "amf": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the extra AMF that serves this slice; null = the main AMF.",
+          "title": "Amf"
         }
       },
       "required": [

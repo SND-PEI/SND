@@ -3,7 +3,7 @@
 
   snd-logs <source> [--contains TEXT] [--since deploy|MINUTES] [--limit N]
 
-source: a core NF (amf, smf, upf, ...), gnb:<id>, or ue:<group>.
+source: a core NF (amf, smf, upf, ...), an extra AMF, SMF or UPF (upf:<name>, ...), gnb:<id>, or ue:<group>.
 Prints JSON: [{source, time, line}], oldest first, at most --limit lines.
 Run as root (reads the journal). Standard library only.
 """
@@ -26,9 +26,9 @@ def unit_for(source: str) -> str:
     if source in NFS:
         return f"open5gs-{source}d"
     kind, _, name = source.partition(":")
-    if kind in ("gnb", "ue") and ID.match(name):
+    if kind in ("amf", "smf", "upf", "gnb", "ue") and ID.match(name):
         return f"snd-{kind}@{name}"
-    raise ValueError(f"unknown source {source!r}; use one of {', '.join(NFS)}, gnb:<id>, ue:<group>")
+    raise ValueError(f"unknown source {source!r}; use one of {', '.join(NFS)}, <amf|smf|upf>:<name>, gnb:<id>, ue:<group>")
 
 
 def validate_since(since: str) -> str:

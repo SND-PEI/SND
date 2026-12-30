@@ -32,6 +32,7 @@ At the root of `NetworkSpec`:
   - `name`: human-readable name (for example, `"eMBB"`).
   - `sst`: integer between `1` and `255` (`1` for eMBB, `2` for URLLC, `3` for mMTC).
   - `sd`: optional 6-character hexadecimal string (`^[0-9A-Fa-f]{6}$`) or omitted (`null`).
+  - `amf`: optional name of the extra AMF that serves the slice; `null` = the main AMF. Slices with the same `sst` must have the same AMF, because the UERANSIM gNB picks the AMF by the SST only.
 - `dnns` (list of `1` to `15` `DnnSpec` objects):
   - `name`: unique DNN name across the entire plan (for example, `"internet"`, `"ims"`, `"private"`).
   - `subnet`: private RFC1918 IPv4 CIDR network address (prefix <=30) with no host bits set (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). Subnets must never overlap across DNNs, even across different slices. They must also not overlap the VM networks `10.255.0.0/16` (ATNoG) and `192.168.122.0/24` (libvirt default), including larger ranges that contain them, because that silently breaks routing on the VM.
@@ -39,6 +40,8 @@ At the root of `NetworkSpec`:
   - `slice_id`: must reference an existing `slices[i].id`.
   - `ip_range`: optional `{first_ip, last_ip}`, the part of the subnet that automatic UE addresses come from; `null` uses the whole subnet. Both ends must lie between the second address of the subnet (the first is the gateway) and the one before the broadcast.
   - `delay_ms` (`1` to `1000`) and `loss_percent` (`0.1` to `20`, one decimal): optional simulated delay and packet loss on the traffic the DNN sends to its UEs, to test applications on a bad network. They apply to every UE of the DNN, not to traffic between two UEs of the same DNN. `null` = none.
+  - `smf`, `upf`: optional names of the extra SMF that manages the DNN's connections and of the extra UPF that carries its traffic; `null` = the main ones. The same name on several DNNs is the same program.
+  - Extra AMFs, SMFs and UPFs split the network by slice or DNN; they are not backups and do not share the load of one DNN. At most 8 AMFs and 8 SMFs, counting the main ones (with 15 of each, some do not fit in the NRF and the SCP), and one UPF per DNN. Names have at most 32 characters. A program that no DNN or slice uses does not run. Several AMFs or UPFs only when everything runs on one VM.
 
 - `dnn_links`: optional list of `{dnn_a, dnn_b}` at the top level of the plan: the pairs of DNNs whose UEs may talk to each other, in both directions.
   - `null` (default): no rules, the UEs of all DNNs reach each other. A list: only those pairs, every other pair is blocked. `[]`: all pairs blocked.
@@ -59,7 +62,7 @@ At the root of `NetworkSpec`:
   - `count`: strict positive integer (`1..512`) representing the number of UEs in the group.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
   - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve every slice the group uses.
-  - `dnn_names`: list of unique DNN names referencing existing `dnns[i].name`, one connection (PDU session) each. The slice of each connection is its DNN's `slice_id`, so one UE can use several slices: at most `8` slices per group and `4` DNNs of the same slice.
+  - `dnn_names`: list of unique DNN names referencing existing `dnns[i].name`, one connection (PDU session) each. The slice of each connection is its DNN's `slice_id`, so one UE can use several slices: at most `8` slices per group and `4` DNNs of the same slice. All of them must have the same AMF, because a UE registers with only one.
   - `downlink_mbps`, `uplink_mbps`: optional speed limit in Mbit/s (integer `1` to `1000`) of each connection of each UE in the group, towards and from the UE; `null` = no limit. The limit is the same on all the DNNs of a UE; UEs with different limits need different groups.
   - `fixed_ips`: optional list of `{dnn_name, first_ip}`. On that DNN the first UE of the group gets `first_ip` and the others the next addresses in order. Blocks of different groups must not overlap, may lie outside `ip_range`, and at least one automatic address of the DNN must stay free (otherwise Open5GS refuses the fixed ones too). The fixed blocks can leave the automatic addresses in at most 16 separate pieces (a range that crosses a /24 border can count as 2 or more); put them next to each other. DNNs not listed give automatic addresses.
   - `own_key`: optional boolean (default `false`). `true` gives the SIMs of the group a secret key (Ki and OPc) of their own, the same for the whole group; `false` uses the shared UERANSIM test key. SND generates the key on each deploy; it is never part of the plan.

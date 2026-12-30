@@ -56,7 +56,7 @@ def _vm_for(vms: list[dict], source: str) -> dict | None:
 
 def read_logs(vms: list[dict], source: str, contains: str | None = None,
               since: str = "deploy", limit: int = 50) -> list[dict] | dict:
-    """Read one log, like a safe grep. source: a core NF (amf, smf, ...), gnb:<id> or ue:<group>.
+    """Read one log, like a safe grep. source: a core NF (amf, smf, upf:<name>, ...), gnb:<id> or ue:<group>.
 
     Returns [{source, time, line}], or {"error": ...} if the source is unknown or the VM can't be reached.
     """

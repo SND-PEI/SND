@@ -1,6 +1,6 @@
 logger:
   file:
-    path: /var/log/open5gs/smf.log
+    path: /var/log/open5gs/{{ nf.key }}.log
 
 global:
   max:
@@ -10,29 +10,34 @@ smf:
 {% include 'open5gs/templates/tls.yaml.j2' %}
   sbi:
     server:
-      - address: {{ sbi.smf }}
+      - address: {{ sbi[nf.key] }}
         port: 7777
     client:
       scp:
         - uri: {{ scheme }}://{{ sbi.scp }}:7777
   pfcp:
     server:
-      - address: 127.0.0.4
+      - address: {{ nf.ip }}
     client:
       upf:
-        - address: 127.0.0.7
+{% for upf in derived.of_kind("upf") if upf.id in nf.dnns | map(attribute="upf") %}
+        - address: {{ upf.ip }}
+{% if derived.of_kind("upf") | length > 1 %}
+          dnn: [{% for d in nf.dnns if d.upf == upf.id %}'{{ d.name }}'{{ ", " if not loop.last }}{% endfor %}]
+{% endif %}
+{% endfor %}
   gtpc:
     server:
-      - address: 127.0.0.4
+      - address: {{ nf.ip }}
   gtpu:
     server:
-      - address: 127.0.0.4
+      - address: {{ nf.ip }}
   metrics:
     server:
-      - address: 127.0.0.4
+      - address: {{ nf.ip }}
         port: 9090
   session:
-{% for d in derived.dnns %}
+{% for d in nf.dnns %}
     - subnet: {{ d.subnet }}
       gateway: {{ d.gateway }}
       dnn: '{{ d.name }}'
@@ -51,4 +56,18 @@ smf:
     - 2001:4860:4860::8888
     - 2001:4860:4860::8844
   mtu: 1400
+{% if nf.id == "smf" %}
   freeDiameter: /etc/freeDiameter/smf.conf
+{% endif %}
+{% if derived.of_kind("smf") | length > 1 %}
+  # What the AMF picks the SMF by. One entry per slice: with more than 7 slices in an entry the SMF doesn't start.
+  info:
+{% for (sst, sd), dnns in by_slice(nf.dnns).items() %}
+    - s_nssai:
+        - sst: {{ sst }}
+{% if sd %}
+          sd: {{ sd }}
+{% endif %}
+          dnn: [{% for d in dnns %}'{{ d.name }}'{{ ", " if not loop.last }}{% endfor %}]
+{% endfor %}
+{% endif %}

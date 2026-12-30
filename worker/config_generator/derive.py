@@ -33,6 +33,29 @@ class Dnn:
     sst: int  # the slice it belongs to
     sd: str | None
     networks_behind: tuple[NetworkBehind, ...]  # behind its UEs
+    amf: str  # the programs that serve it, by Program.id
+    smf: str
+    upf: str
+
+
+@dataclass(frozen=True)
+class Program:
+    """One AMF, SMF or UPF."""
+    id: str  # "amf" = the main one, "amf:<name>" = an extra one
+    kind: str
+    number: int  # 1, 2, ... among the ones of its kind
+    ip: str
+    dnns: tuple[Dnn, ...]
+    slices: tuple  # SliceSpec of the ones it serves
+
+    @property
+    def key(self) -> str:
+        """For file and host names."""
+        return self.id.replace(":", "-")
+
+    @property
+    def unit(self) -> str:
+        return f"snd-{self.id.replace(':', '@')}" if ":" in self.id else f"open5gs-{self.id}d"
 
 
 @dataclass(frozen=True)
@@ -70,6 +93,16 @@ class Derived:
     dnns: tuple[Dnn, ...]
     gnbs: tuple[Gnb, ...]
     ues: tuple[Ue, ...]
+    programs: tuple[Program, ...]
+
+    def of_kind(self, kind: str) -> list[Program]:
+        return [p for p in self.programs if p.kind == kind]
+
+
+def program_ip(id: str, number: int) -> str:
+    """The main ones keep Open5GS's own loopback addresses; the extra ones get 127.0.2.x, 127.0.3.x and 127.0.4.x."""
+    main, extra = {"amf": ("127.0.0.5", 2), "smf": ("127.0.0.4", 3), "upf": ("127.0.0.7", 4)}[id.partition(":")[0]]
+    return f"127.0.{extra}.{number}" if ":" in id else main
 
 
 def by_slice(dnns) -> dict[tuple, list[Dnn]]:
@@ -101,6 +134,10 @@ def operators(gnbs) -> list[dict]:
     return [{"mcc": mcc, "mnc": mnc, "tacs": t} for (mcc, mnc), t in tacs.items()]
 
 
+def program_id(kind: str, name: str | None) -> str:
+    return f"{kind}:{name}" if name else kind
+
+
 def derive(spec) -> Derived:
     slices = {s.id: s for s in spec.slices}
     behind = {d.name: [] for d in spec.dnns}
@@ -129,6 +166,9 @@ def derive(spec) -> Derived:
                 sst=slices[d.slice_id].sst,
                 sd=slices[d.slice_id].sd,
                 networks_behind=tuple(behind[d.name]),
+                amf=program_id("amf", slices[d.slice_id].amf),
+                smf=program_id("smf", d.smf),
+                upf=program_id("upf", d.upf),
             )
         )
 
@@ -164,4 +204,12 @@ def derive(spec) -> Derived:
             )
             number += 1
 
-    return Derived(dnns=tuple(dnns), gnbs=gnbs, ues=tuple(ues))
+    programs, numbers = [], {"amf": 0, "smf": 0, "upf": 0}
+    for id in spec.programs():
+        kind = id.partition(":")[0]
+        numbers[kind] += 1
+        programs.append(Program(
+            id=id, kind=kind, number=numbers[kind], ip=program_ip(id, numbers[kind]),
+            dnns=tuple(d for d in dnns if getattr(d, kind) == id),
+            slices=tuple(s for s in spec.slices if program_id("amf", s.amf) == id)))
+    return Derived(dnns=tuple(dnns), gnbs=gnbs, ues=tuple(ues), programs=tuple(programs))

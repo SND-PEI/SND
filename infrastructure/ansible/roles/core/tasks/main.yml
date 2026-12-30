@@ -1,17 +1,27 @@
 # files_dir = render() output, laid out like the VM (files_dir/etc/open5gs/amf.yaml, ...).
 
+# Each deploy has its own AMFs, SMFs and UPFs: none of an earlier one keeps running, or keeps a tun open.
+- name: Stop the AMFs, SMFs and UPFs of an earlier deploy
+  ansible.builtin.shell: |
+    set -e
+    systemctl stop open5gs-amfd open5gs-smfd open5gs-upfd
+    systemctl stop 'snd-amf@*' 'snd-smf@*' 'snd-upf@*'
+    rm -f /etc/open5gs/amf-*.yaml /etc/open5gs/smf-*.yaml /etc/open5gs/upf-*.yaml
+  changed_when: true
+
+- name: Copy the service of the extra AMFs, SMFs and UPFs
+  ansible.builtin.template:
+    src: snd-nf@.service.j2
+    dest: "/etc/systemd/system/snd-{{ item }}@.service"
+    mode: "0644"
+  loop: [amf, smf, upf]
+
 # The keys of an earlier deploy, when this one has no TLS or no hidden IMSIs.
 - name: Remove old private keys
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop: [/etc/open5gs/tls/snd-core.key, /etc/open5gs/hnet/snd.key]
-
-- name: Copy Open5GS configs
-  ansible.builtin.copy:
-    src: "{{ files_dir }}/etc/open5gs/"
-    dest: /etc/open5gs/
-    mode: "0644"
 
 - name: Create SND folder
   ansible.builtin.file:
@@ -46,12 +56,20 @@
   register: old_tuns
   changed_when: "'removed' in old_tuns.stdout"
 
+# In one archive: over the VPN each file copied on its own takes several seconds.
+- name: Pack the Open5GS configs and the tun interface files
+  ansible.builtin.command: >
+    tar --owner=0 --group=0 --mode=u=rwX,go=rX -czf {{ files_dir }}/core.tgz
+    -C {{ files_dir }} etc/open5gs etc/systemd/network
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
 # One tun interface per DNN (ogstun, ogstun2, ...), made by systemd-networkd.
-- name: Copy tun interface files
-  ansible.builtin.copy:
-    src: "{{ files_dir }}/etc/systemd/network/"
-    dest: /etc/systemd/network/
-    mode: "0644"
+- name: Copy the Open5GS configs and the tun interface files
+  ansible.builtin.unarchive:
+    src: "{{ files_dir }}/core.tgz"
+    dest: /
 
 # flush: drop the old address so a new subnet takes its place.
 - name: Reload tun interfaces
@@ -102,11 +120,15 @@
   when: (files_dir ~ '/var/lib/snd/hosts') is file
 
 # NRF first: the other NFs register with it, through the SCP.
+# All in one command: with many of them, one task each takes minutes. "upf" is the main one, "upf:<name>" an extra one.
 - name: Restart NFs in order
-  ansible.builtin.systemd_service:
-    name: "open5gs-{{ item }}d"
-    state: restarted
-  loop: [nrf, scp, ausf, udm, udr, pcf, nssf, bsf, upf, smf, amf]
+  ansible.builtin.shell: |
+    set -e
+    systemctl daemon-reload
+    {% for nf in (lookup('file', files_dir ~ '/var/lib/snd/expected.json') | from_json).nfs %}
+    systemctl restart {{ 'snd-' ~ nf | replace(':', '@') if ':' in nf else 'open5gs-' ~ nf ~ 'd' }}
+    {% endfor %}
+  changed_when: true
 
 # A tun gets its IP only once the UPF has opened it, so wait after the restart.
 - name: Wait for tun interfaces

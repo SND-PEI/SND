@@ -134,6 +134,13 @@ null = no rules, all DNNs reach each other: keep it null unless the user says wh
 every other pair is blocked: if the user only blocks some pairs, list all the remaining ones; [] = all DNNs isolated from each other.
 It works between DNNs, not inside one: UEs of the same DNN always reach each other. To separate two groups of UEs give each its own DNN. If the user wants
 to isolate UEs that must share a DNN, or to allow only one direction, say it is not possible and ask for clarification. dnn_links does not change the internet (nat).
+- upf and smf on the DNN, amf on the slice: names of extra UPFs, SMFs and AMFs, the core's programs that carry the traffic, manage the connections and
+register the UEs. null = the main one; the same name = the same program. Fill them in only if the user asks for several, or for one of its own for a DNN or slice.
+For N of a kind use N-1 names and null, or N names. A UPF or SMF serves whole DNNs and an AMF whole slices: for 2 UPFs or 2 SMFs there must be at least 2 DNNs, and
+for 2 AMFs at least 2 slices with different SSTs (slices with the same SST must have the same AMF). A UE group can use several UPFs and SMFs but only one AMF:
+all its slices must be of the same AMF. Add the DNNs, slices or groups missing for this and record them in assumptions. They are not backups and do not share the
+load of one DNN: if the user wants that, explain that it is not possible and ask for clarification. At most 8 AMFs, 8 SMFs and one UPF per DNN. Several UPFs or AMFs only in layout (a); several SMFs in both.
+If the user asks for several of another function (e.g. NRF, UDM, PCF), explain that there is only one of each and ask for clarification.
 If the user asks for guaranteed speed, priority or a maximum latency, explain that it is not possible and ask for clarification.
 If the user asks for 2 VMs, more than 3, or another layout (e.g. UE groups on different
 VMs), ask for clarification proposing 1 or 3 VMs. There are never VMs without services.

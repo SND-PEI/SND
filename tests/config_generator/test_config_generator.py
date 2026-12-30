@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import CORE_NFS, DELAY_LOSS, SBI_IPS, SUBSCRIBERS, TLS_HOSTS, UE_NETWORKS, render
+from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, TLS_HOSTS, UE_NETWORKS, render
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -166,6 +166,66 @@ def test_rules_between_dnns(scenario):
     assert expected == [{"dnns": ["internet", "ims"], "allowed": False}, {"dnns": ["internet", "cameras"], "allowed": True},
                         {"dnns": ["ims", "cameras"], "allowed": False}]
     assert len(rules([])[0]) == 6  # an empty list blocks every pair
+
+
+def _several(scenario):
+    """internet on the main programs, ims on another UPF, urllc on an AMF, SMF and UPF of its own."""
+    data = scenario("s4").model_dump()
+    data["slices"][1]["amf"] = "b"
+    data["dnns"][1] |= {"smf": "b", "upf": "b"}
+    data["dnns"].insert(1, {**data["dnns"][0], "name": "ims", "subnet": "192.168.102.0/24", "upf": "a"})
+    return data
+
+
+def test_several_amfs_smfs_and_upfs(scenario):
+    files = render(NetworkSpec.model_validate(_several(scenario)))
+    load = lambda name: yaml.safe_load(files[f"/etc/open5gs/{name}.yaml"])[name[:3]]
+    amf, amf_b, smf, smf_b, upf, upf_a, upf_b = map(load, ("amf", "amf-b", "smf", "smf-b", "upf", "upf-a", "upf-b"))
+    dnns = lambda config: [s["dnn"] for s in config["session"] if "dnn" in s]
+
+    # the gNB knows both AMFs, and each AMF serves its own slice, with an identity of its own
+    gnb = yaml.safe_load(files["/etc/ueransim/gnb-gnb-1.yaml"])
+    assert [a["address"] for a in gnb["amfConfigs"]] == [a["ngap"]["server"][0]["address"] for a in (amf, amf_b)]
+    assert [a["plmn_support"][0]["s_nssai"] for a in (amf, amf_b)] == [[{"sst": 1}], [{"sst": 2, "sd": 1}]]
+    assert amf["guami"][0]["amf_id"] != amf_b["guami"][0]["amf_id"] and amf["amf_name"] != amf_b["amf_name"]
+    # the AMF finds the SMF by slice and DNN, and the SMF the UPF by DNN
+    assert [s["info"][0]["s_nssai"][0]["dnn"] for s in (smf, smf_b)] == [dnns(smf), dnns(smf_b)] == [["internet", "ims"], ["urllc"]]
+    addresses = [u["pfcp"]["server"][0]["address"] for u in (upf, upf_a, upf_b)]
+    assert smf["pfcp"]["client"]["upf"] == [{"address": addresses[0], "dnn": ["internet"]}, {"address": addresses[1], "dnn": ["ims"]}]
+    assert smf_b["pfcp"]["client"]["upf"] == [{"address": addresses[2], "dnn": ["urllc"]}]
+    # each UPF opens only the tuns of its DNNs; without "dev" it would open ogstun
+    assert [[s.get("dev", "ogstun") for s in u["session"]] for u in (upf, upf_a, upf_b)] == [["ogstun", "ogstun"], ["ogstun2"], ["ogstun3"]]
+    # no two programs on the same address
+    ips = [c["sbi"]["server"][0]["address"] for c in (amf, amf_b, smf, smf_b)] + addresses
+    assert len(set(ips)) == len(ips)
+    expected = json.loads(files["/var/lib/snd/expected.json"])
+    assert expected["nfs"][-7:] == ["upf", "upf:a", "upf:b", "smf", "smf:b", "amf", "amf:b"]
+    assert expected["ues"][2]["dnns"][0]["programs"] == ["amf:b", "smf:b", "upf:b"]
+
+
+def test_program_nobody_uses_does_not_run(scenario):
+    data = scenario("s1").model_dump()
+    data["dnns"][0]["upf"] = "only"
+    files = render(NetworkSpec.model_validate(data))
+    assert "/etc/open5gs/upf.yaml" not in files and "/etc/open5gs/upf-only.yaml" in files
+    nfs = json.loads(files["/var/lib/snd/expected.json"])["nfs"]
+    assert "upf:only" in nfs and "upf" not in nfs
+
+
+def test_several_amfs_or_upfs_need_one_vm(scenario):
+    several = _several(scenario)
+    several["virtual_machines"] = [{**several["virtual_machines"][0], "id": vm} for vm in ("vm-1", "vm-2", "vm-3")]
+    several["core"]["vm_id"], several["gnbs"][0]["vm_id"] = "vm-1", "vm-2"
+    for group in several["ue_groups"]:
+        group["vm_id"] = "vm-3"
+    with pytest.raises(ValueError, match="Several AMFs only work with everything on one VM"):
+        render(NetworkSpec.model_validate(several))
+    several["slices"][1]["amf"] = None
+    with pytest.raises(ValueError, match="Several UPFs only work with everything on one VM"):
+        render(NetworkSpec.model_validate(several))
+    for dnn in several["dnns"]:
+        dnn["upf"] = None
+    assert "/etc/open5gs/smf-b.yaml" in render(NetworkSpec.model_validate(several))
 
 
 def test_render_layouts(scenario):
@@ -435,7 +495,9 @@ def test_refused_operator(scenario):
 
 def test_tls_between_the_core_programs(scenario):
     data = scenario("s1").model_dump()
-    load = lambda f: {nf: yaml.safe_load(f[f"/etc/open5gs/{nf}.yaml"])[nf] for nf in CORE_NFS if nf != "upf"}
+    ips = {"nrf": "127.0.0.10", "scp": "127.0.0.200", "ausf": "127.0.0.11", "udm": "127.0.0.12", "udr": "127.0.0.20", "pcf": "127.0.0.13",
+           "nssf": "127.0.0.14", "bsf": "127.0.0.15", "amf": "127.0.0.5", "smf": "127.0.0.4"}
+    load = lambda f: {nf: yaml.safe_load(f[f"/etc/open5gs/{nf}.yaml"])[nf] for nf in ips}
     data["core"]["tls"] = True
     files = render(NetworkSpec.model_validate(data))
 
@@ -445,7 +507,7 @@ def test_tls_between_the_core_programs(scenario):
         assert (tls["server"]["scheme"], tls["client"]["scheme"]) == ("https", "https")
         assert "http://" not in files[f"/etc/open5gs/{nf}.yaml"]
         name = config["sbi"]["server"][0]["address"]
-        assert f"{SBI_IPS[nf]} {name}\n" in files[TLS_HOSTS]
+        assert f"{ips[nf]} {name}\n" in files[TLS_HOSTS]
         ca, cert = (x509.load_pem_x509_certificate(files[path].encode())
                     for path in (tls["client"]["cacert"], tls["server"]["cert"]))
         cert.verify_directly_issued_by(ca)
@@ -455,6 +517,6 @@ def test_tls_between_the_core_programs(scenario):
     # and nothing of it stays in the configs of a network without TLS
     data["core"]["tls"] = False
     plain = render(NetworkSpec.model_validate(data))
-    assert {nf: config["sbi"]["server"][0]["address"] for nf, config in load(plain).items()} == SBI_IPS
+    assert {nf: config["sbi"]["server"][0]["address"] for nf, config in load(plain).items()} == ips
     assert not any("default" in config for config in load(plain).values())
     assert not any("https" in text or path.startswith("/etc/open5gs/tls/") for path, text in plain.items())

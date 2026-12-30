@@ -58,7 +58,7 @@ model or running optional probes. Explicit operator iPerf tests remain available
 through checks-only CLI/session execution. When initial observations require an
 investigation, the discovered registry tools drive the model loop. All fixed
 agent summaries are English. The discovered logs description enumerates the
-actual valid sources: core NFs, `gnb:<gnb-id>` and `ue:<group-id>` from this deployment.
+actual valid sources: core NFs, extra AMFs, SMFs and UPFs (`upf:<name>`), `gnb:<gnb-id>` and `ue:<group-id>` from this deployment.
 
 `outcome` describes the agent's interpretation: `healthy`, `diagnosed` or
 `inconclusive`. Model outages, invalid responses, context/round/call limits and model

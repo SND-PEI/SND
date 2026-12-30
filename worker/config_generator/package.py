@@ -44,6 +44,11 @@ def readme(spec) -> str:
         dnn_rules=spec.dnn_rules(),
         used_dnns={d.name for ue in derived.ues if not ue.refused for d in ue.dnns},
         gnbs=derived.gnbs,
+        # In the order they start
+        programs=[p for kind in ("upf", "smf", "amf") for p in derived.of_kind(kind)],
+        amfs=derived.of_kind("amf"),
+        upfs=derived.of_kind("upf"),
+        stopped=[f"open5gs-{kind}d" for kind in ("amf", "smf", "upf") if kind not in spec.programs()],
         operators=operators(derived.gnbs),
         groups=groups,
         refused_imsis={ue.imsi for ue in derived.ues if ue.refused},

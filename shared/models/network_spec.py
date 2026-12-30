@@ -45,6 +45,11 @@ MAX_NETWORK_NAME = 64
 # carry 32 to 62 s in steps of 2; left out.)
 T3512_STEPS = ((30, 31 * 30), (60, 31 * 60), (600, 31 * 600), (3600, 31 * 3600))
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
+# Each one is a client of the NRF and the SCP, and Open5GS only has room for 64: with 15 of each, some SMFs stay out.
+# There can be one UPF per DNN, they don't talk to the NRF.
+MAX_AMFS = MAX_SMFS = 8
+# Of an extra AMF, SMF or UPF: goes into its unit and file names.
+ProgramName = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=32)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
 ))
@@ -155,6 +160,8 @@ class SliceSpec(ContractModel):
     name: Annotated[str, Field(min_length=1)]
     sst: Annotated[int, Field(strict=True, ge=1, le=255)]
     sd: Annotated[str, Field(pattern=r"^[0-9A-Fa-f]{6}$")] | None = None
+    amf: ProgramName | None = Field(
+        default=None, description="Name of the extra AMF that serves this slice; null = the main AMF.")
 
     @field_validator("sd")
     @classmethod
@@ -180,6 +187,10 @@ class DnnSpec(ContractModel):
         default=None, description="Simulated delay added to the traffic towards the UEs, so to every round trip; null = none.")
     loss_percent: Annotated[float, Field(ge=0.1, le=MAX_LOSS_PERCENT)] | None = Field(
         default=None, description="Simulated loss of the packets towards the UEs, at most one decimal; null = none.")
+    smf: ProgramName | None = Field(
+        default=None, description="Name of the extra SMF that manages this DNN's connections; null = the main SMF.")
+    upf: ProgramName | None = Field(
+        default=None, description="Name of the extra UPF that carries this DNN's traffic; null = the main UPF.")
 
     @field_validator("loss_percent")
     @classmethod
@@ -265,6 +276,11 @@ class NetworkSpec(ContractModel):
         if group.gnb_id is None:
             return self.gnbs[0] if len(self.gnbs) == 1 else None
         return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
+
+    def programs(self) -> list[str]:
+        """AMFs, SMFs and UPFs of the network: "amf" is the main one, "amf:<name>" an extra one. One nobody uses doesn't run."""
+        names = [("amf", s.amf) for s in self.slices] + [("smf", d.smf) for d in self.dnns] + [("upf", d.upf) for d in self.dnns]
+        return list(dict.fromkeys(f"{kind}:{name}" if name else kind for kind, name in names))
 
     def is_refused(self, group: UeGroupSpec) -> bool:
         """The core turns the group's UEs away, because of their operator."""
@@ -370,6 +386,11 @@ class NetworkSpec(ContractModel):
             add_error(("core", "refused_operators"), len(self.core.refused_operators),
                       "The core would refuse every UE; at least one UE group must be on an operator it accepts.")
 
+        for kind, most in (("amf", MAX_AMFS), ("smf", MAX_SMFS)):
+            amount = sum(program.partition(":")[0] == kind for program in self.programs())
+            if amount > most:
+                add_error(("slices" if kind == "amf" else "dnns",), amount, f"{amount} {kind.upper()}s; at most {most} are supported.")
+
         slice_ids = {slice_spec.id for slice_spec in self.slices}
         seen_slice_keys: set[tuple[int, str | None]] = set()
         for index, slice_spec in enumerate(self.slices):
@@ -380,6 +401,10 @@ class NetworkSpec(ContractModel):
                     f"Duplicate SST + SD combination: {key}.",
                 )
             seen_slice_keys.add(key)
+            other = next((s for s in self.slices[:index] if s.sst == slice_spec.sst and s.amf != slice_spec.amf), None)
+            if other:  # the UERANSIM gNB picks the AMF by the SST only
+                add_error(("slices", index, "amf"), slice_spec.amf,
+                          f"Slices '{other.id}' and '{slice_spec.id}' have the same SST, so they must have the same AMF.")
         for index, gnb in enumerate(self.gnbs):
             seen_slices: set[str] = set()
             for reference_index, slice_id in enumerate(gnb.slice_ids):
@@ -449,6 +474,11 @@ class NetworkSpec(ContractModel):
                         f"UE group '{group.id}' has {dnn_count} DNNs in slice '{slice_id}'; "
                         f"at most {MAX_DNNS_PER_UE_SLICE} per slice of a UE.",
                     )
+            if len({s.amf for s in self.slices if s.id in group_slices}) > 1:
+                add_error(
+                    ("ue_groups", index, "dnn_names"), group.dnn_names,
+                    f"UE group '{group.id}' uses slices of different AMFs; a UE registers with only one.",
+                )
             gnb = self.gnb_of(group)
             if gnb is None:
                 add_error(

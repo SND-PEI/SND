@@ -29,6 +29,10 @@ EXPECTED = "/var/lib/snd/expected.json"
 ROLES = ("core", "gnb", "ue")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+) SD:0x([0-9a-fA-F]+)\]")
+# What each program logs about a connection of its own: (IMSI, DNN) or, on the UPF, (DNN, IP)
+SMF_LINE = re.compile(r"UE SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\] IPv4\[([\d.]+)\]")
+PROGRAM_LINES = {"amf": SLICE_LINE, "smf": SMF_LINE,
+                 "upf": re.compile(r"APN\[([^\]]+)\] PDN-Type\[\d+\] IPv4\[([\d.]+)\]")}
 # UERANSIM lets a bit more than the limit through (10 Mbit/s measured as ~12).
 SPEED_MARGIN = 1.3
 SPEED_LOCK = "/run/lock/snd-speed.lock"
@@ -49,6 +53,12 @@ def journal(unit: str) -> str:
         return ""
     _, out = run("journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "cat", "--no-pager")
     return ANSI.sub("", out)
+
+
+def nf_unit(nf: str) -> str:
+    """Core program -> systemd unit. "upf" is the main one, "upf:<name>" an extra one."""
+    kind, _, name = nf.partition(":")
+    return f"snd-{kind}@{name}" if name else f"open5gs-{kind}d"
 
 
 def running_for(unit: str) -> float:
@@ -156,6 +166,39 @@ def parse_slices(amf_log: str) -> dict[tuple[str, str], tuple[int, int]]:
     for m in SLICE_LINE.finditer(amf_log):
         slices[m.group(1), m.group(2)] = (int(m.group(3)), int(m.group(4), 16))
     return slices
+
+
+def check_programs(expected: dict, wait) -> list[dict]:
+    """With several AMFs, SMFs or UPFs: each connection is on the right one, by the line each program logs about it."""
+    results, connections = [], [(ue["imsi"], dnn) for ue in expected["ues"] for dnn in ue["dnns"]]
+    for kind, line in PROGRAM_LINES.items():
+        programs = [nf for nf in expected["nfs"] if nf.partition(":")[0] == kind]
+        if len(programs) < 2:
+            continue
+
+        def found():
+            """(IMSI, DNN) -> programs that have it. The UPF doesn't know the IMSI: the SMF's line says whose the IP is."""
+            owner = {(dnn, ip): imsi for nf in expected["nfs"] if nf.partition(":")[0] == "smf"
+                     for imsi, dnn, ip in SMF_LINE.findall(journal(nf_unit(nf)))} if kind == "upf" else {}
+            on = {}
+            for nf in programs:
+                for m in line.finditer(journal(nf_unit(nf))):
+                    key = (owner.get(m.groups()), m[1]) if kind == "upf" else (m[1], m[2])
+                    on.setdefault(key, set()).add(nf)
+            return on
+
+        def all_found():
+            on = found()
+            return on if all((imsi, dnn["name"]) in on for imsi, dnn in connections) else None
+
+        on = wait.until(all_found) or found()
+        for imsi, dnn in connections:
+            want = next(nf for nf in dnn["programs"] if nf.partition(":")[0] == kind)
+            got = on.get((imsi, dnn["name"]), set())
+            results.append({"name": kind, "target": f"{imsi}/{dnn['name']}", "passed": got == {want},
+                            "detail": " and ".join(sorted(got)) + ("" if got == {want} else f" instead of {want}")
+                            if got else f"in no {kind.upper()} log"})
+    return results
 
 
 def imsis_in_clear(amf_log: str) -> set[str]:
@@ -314,7 +357,7 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     if "core" in roles:
         # Core programs
         for nf in expected["nfs"]:
-            _, state = run("systemctl", "is-active", f"open5gs-{nf}d")
+            _, state = run("systemctl", "is-active", nf_unit(nf))
             add("nf_running", nf, state.strip() == "active", state.strip())
 
         # TLS between them; it is enough to look at who answers, a program without TLS can't talk to one that has it
@@ -379,7 +422,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
 
         # Log lines of each UE, read once per group. With hundreds of UEs a read takes seconds: one per UE would
-        # take the CPU from the network while it starts (the gNB crashed), so the next one waits 5 times as long.
+        # take the CPU from the network while it starts (the gNB crashed), so the next one waits 5 times as long,
+        # but never past the deadline: nobody fails because of an old read.
         logs = {}  # group -> (when to read again, {tag: lines})
 
         def ue_log(ue):
@@ -390,7 +434,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                     if tag := NAS_TAG.search(line):
                         lines.setdefault(tag[0], []).append(line)
                 end = time.monotonic()
-                logs[group] = (end + 5 * (end - start), lines)
+                again = end + 5 * (end - start)
+                logs[group] = (min(again, wait.deadline) if start < wait.deadline else again, lines)
             # nr-ue tags lines with the IMSI only when it runs more than one UE.
             return logs[group][1].get(f"[{ue['imsi']}|nas]" if group_size[group] > 1 else "[nas]", [])
 
@@ -507,8 +552,11 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     # Slice per connection, from the AMF log (current run only: every deploy restarts the AMF before the UEs).
     # Waits: on 3 VMs this runs while the UEs on the other VM may still be connecting.
     if "core" in roles:
+        def amf_log():
+            return "\n".join(journal(nf_unit(nf)) for nf in expected["nfs"] if nf.partition(":")[0] == "amf")
+
         def all_slices():
-            found = parse_slices(journal("open5gs-amfd"))
+            found = parse_slices(amf_log())
             return found if all((ue["imsi"], dnn["name"]) in found
                                 for ue in expected["ues"] for dnn in ue["dnns"]) else None
 
@@ -524,15 +572,15 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         # Hidden IMSIs: the UE registered in the AMF's current run without ever sending its IMSI in clear
         hidden = [ue["imsi"] for ue in expected["ues"] if ue.get("hide_imsi")]
         if hidden:
-            wait.until(lambda: all(f"[imsi-{imsi}] Registration complete" in journal("open5gs-amfd") for imsi in hidden))
-            log = journal("open5gs-amfd")
+            wait.until(lambda: all(f"[imsi-{imsi}] Registration complete" in amf_log() for imsi in hidden))
+            log = amf_log()
             clear = imsis_in_clear(log)
             for imsi in hidden:
                 done = f"[imsi-{imsi}] Registration complete" in log
                 add("imsi_hidden", imsi, done and imsi not in clear,
                     "IMSI sent in clear" if imsi in clear else "IMSI sent encrypted" if done else "no registration in AMF log")
 
-        slices = wait.until(all_slices) or parse_slices(journal("open5gs-amfd"))
+        slices = wait.until(all_slices) or parse_slices(amf_log())
         for ue in expected["ues"]:
             for dnn in ue["dnns"]:
                 target = f"{ue['imsi']}/{dnn['name']}"
@@ -543,6 +591,8 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 else:
                     sd = "none" if got[1] == NO_SD else f"{got[1]:06x}"
                     add("slice", target, got == want_slice, f"SST {got[0]} SD {sd}")
+
+        results += check_programs(expected, wait)
 
     return results
 

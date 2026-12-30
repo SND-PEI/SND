@@ -1,6 +1,6 @@
 logger:
   file:
-    path: /var/log/open5gs/upf.log
+    path: /var/log/open5gs/{{ nf.key }}.log
 
 global:
   max:
@@ -9,13 +9,13 @@ global:
 upf:
   pfcp:
     server:
-      - address: 127.0.0.7
+      - address: {{ nf.ip }}
     client:
   gtpu:
     server:
-      - address: {{ ip.upf }}
+      - address: {{ ran_ip[nf.id] }}
   session:
-{% for d in derived.dnns %}
+{% for d in nf.dnns %}
     - subnet: {{ d.subnet }}
       gateway: {{ d.gateway }}
       dnn: '{{ d.name }}'
@@ -23,9 +23,11 @@ upf:
       dev: {{ d.tun }}
 {% endif %}
 {% endfor %}
+{% if nf.dnns[0].tun == "ogstun" %}
     - subnet: 2001:db8:cafe::/48
       gateway: 2001:db8:cafe::1
+{% endif %}
   metrics:
     server:
-      - address: 127.0.0.7
+      - address: {{ nf.ip }}
         port: 9090

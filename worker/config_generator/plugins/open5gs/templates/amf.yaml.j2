@@ -1,6 +1,6 @@
 logger:
   file:
-    path: /var/log/open5gs/amf.log
+    path: /var/log/open5gs/{{ nf.key }}.log
 
 global:
   max:
@@ -10,17 +10,17 @@ amf:
 {% include 'open5gs/templates/tls.yaml.j2' %}
   sbi:
     server:
-      - address: {{ sbi.amf }}
+      - address: {{ sbi[nf.key] }}
         port: 7777
     client:
       scp:
         - uri: {{ scheme }}://{{ sbi.scp }}:7777
   ngap:
     server:
-      - address: {{ ip.amf }}
+      - address: {{ ran_ip[nf.id] }}
   metrics:
     server:
-      - address: 127.0.0.5
+      - address: {{ nf.ip }}
         port: 9090
   guami:
 {% for o in operators %}
@@ -29,7 +29,7 @@ amf:
         mnc: {{ o.mnc }}
       amf_id:
         region: 2
-        set: 1
+        set: {{ nf.number }}
 {% endfor %}
   tai:
 {% for o in operators %}
@@ -44,7 +44,7 @@ amf:
         mcc: {{ o.mcc }}
         mnc: {{ o.mnc }}
       s_nssai:
-{% for s in slices %}
+{% for s in nf.slices %}
         - sst: {{ s.sst }}
 {% if s.sd %}
           sd: {{ s.sd }}
@@ -69,7 +69,7 @@ amf:
   network_name:
     full: {{ core.network_name | tojson if core.network_name else 'Open5GS' }}
     short: {{ core.network_name | tojson if core.network_name else 'Next' }}
-  amf_name: open5gs-amf0
+  amf_name: open5gs-amf{{ nf.number - 1 }}
   time:
     t3512:
       value: {{ core.t3512_seconds or 540 }}

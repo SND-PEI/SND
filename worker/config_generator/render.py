@@ -45,20 +45,17 @@ MAX_GNB_ID = 32
 # Open5GS's limit in every NF config (global.max.ue). Lower it if a load test shows the VM can't run that many.
 MAX_UES = 1024
 
-# Where the gNB finds the AMF (N2) and the UPF (N3), and the UEs find the gNB. On one VM: Open5GS's and
-# UERANSIM's own loopback defaults. On 3 VMs: the core's and the gNB's IPs.
-ONE_VM_IPS = {"amf": "127.0.0.5", "upf": "127.0.0.7", "gnb": "127.0.0.1"}
+# Where the UEs find the gNB, with everything on one VM: UERANSIM's own loopback default.
+ONE_VM_GNB_IP = "127.0.0.1"
 
-# 5G core programs that must be running (open5gs-<name>d).
-CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
-
-# Where each one listens for the others (port 7777); the UPF only talks to the SMF, over another protocol.
-SBI_IPS = {"nrf": "127.0.0.10", "scp": "127.0.0.200", "ausf": "127.0.0.11", "udm": "127.0.0.12", "udr": "127.0.0.20",
-           "pcf": "127.0.0.13", "nssf": "127.0.0.14", "bsf": "127.0.0.15", "amf": "127.0.0.5", "smf": "127.0.0.4"}
+# The core's programs that there is only one of, in the order they start, and where they listen for the others
+# (port 7777). The AMFs, SMFs and UPFs come from the plan.
+SINGLE_NFS = {"nrf": "127.0.0.10", "scp": "127.0.0.200", "ausf": "127.0.0.11", "udm": "127.0.0.12", "udr": "127.0.0.20",
+              "pcf": "127.0.0.13", "nssf": "127.0.0.14", "bsf": "127.0.0.15"}
 
 CORE_FILES = {
     # All of them, also the ones that rarely change: a new deploy leaves nothing from the one before.
-    **{f"/etc/open5gs/{nf}.yaml": f"{OPEN5GS}/{nf}.yaml.j2" for nf in CORE_NFS},
+    **{f"/etc/open5gs/{nf}.yaml": f"{OPEN5GS}/{nf}.yaml.j2" for nf in SINGLE_NFS},
     "/etc/nftables.d/snd-nat.nft": f"{OPEN5GS}/nat.nft.j2",
 }
 
@@ -83,9 +80,15 @@ def _new_home_key() -> tuple[str, str]:
     return pem.decode(), key.public_key().public_bytes_raw().hex()
 
 
-def _sbi_addresses(spec) -> dict[str, str]:
+def _sbi_ips(derived) -> dict[str, str]:
+    """Program -> its IP. Not the UPFs: they only talk to the SMFs, over another protocol."""
+    return SINGLE_NFS | {p.key: p.ip for p in derived.programs if p.kind != "upf"}
+
+
+def _sbi_addresses(spec, derived) -> dict[str, str]:
     """Program -> where the others find it: its IP, or its name when they use TLS."""
-    return {nf: f"{nf}.snd.internal" for nf in SBI_IPS} if spec.core.tls else SBI_IPS
+    ips = _sbi_ips(derived)
+    return {nf: f"{nf}.snd.internal" for nf in ips} if spec.core.tls else ips
 
 
 def _new_certificate(names: list[str]) -> tuple[str, str, str]:
@@ -163,6 +166,7 @@ def _expected(spec, derived) -> str:
                     "tun": d.tun,
                     "delay_ms": d.delay_ms,
                     "loss_percent": d.loss_percent,
+                    "programs": [d.amf, d.smf, d.upf],
                     "networks_behind": [{"subnet": n.subnet, "address": n.address} for n in d.networks_behind if n.imsi == ue.imsi],
                 }
                 for d in ue.dnns
@@ -171,13 +175,14 @@ def _expected(spec, derived) -> str:
         for ue in derived.ues
     ]
     data = {
-        "nfs": CORE_NFS,
+        # In the order they start: the UPFs before the SMFs, and the AMFs last
+        "nfs": [*SINGLE_NFS, *(p.id for kind in ("upf", "smf", "amf") for p in derived.of_kind(kind))],
         "gnbs": [g.id for g in spec.gnbs],
         # The algorithms every UE must end up with; None = not chosen, so not checked.
         "nas_security": {"integrity": spec.core.integrity or "NIA2", "ciphering": spec.core.ciphering or "NEA0"}
         if spec.core.integrity or spec.core.ciphering else None,
         # Name of each program that must only answer over TLS, and the CA to check it with; None = no TLS
-        "tls": {"ca": TLS_PATHS["ca"], "names": _sbi_addresses(spec)} if spec.core.tls else None,
+        "tls": {"ca": TLS_PATHS["ca"], "names": _sbi_addresses(spec, derived)} if spec.core.tls else None,
         "t3512_seconds": spec.core.t3512_seconds,
         # Pairs of DNNs to test, when the plan has rules between them
         "dnn_rules": [{"dnns": [a, b], "allowed": allowed} for a, b, allowed in spec.dnn_rules()],
@@ -199,6 +204,9 @@ def vm_count(spec) -> int:
         return 1
     if len(spec.gnbs) > 1:  # they would need one IP each on the gNB VM
         raise ValueError("Several gNBs only work with everything on one VM")
+    for kind in ("amf", "upf"):  # the same on the core VM: the gNB reaches each one by its IP
+        if sum(p.partition(":")[0] == kind for p in spec.programs()) > 1:
+            raise ValueError(f"Several {kind.upper()}s only work with everything on one VM")
     if len(ue_vms) == 1 and len(used) == 3:
         return 3
     raise ValueError("Put everything on one VM, or the core, the gNB and all UE groups on three different VMs")
@@ -229,13 +237,11 @@ def _check(spec) -> None:
 def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     """addresses = VM IP per role, {"core": ip, "gnb": ip, "ue": ip}; None = everything on one VM."""
     _check(spec)
-    ip = ONE_VM_IPS if addresses is None else \
-        {"amf": addresses["core"], "upf": addresses["core"], "gnb": addresses["gnb"]}
     derived = derive(spec)
-    gnb_ip = gnb_ips(derived, ip["gnb"])
+    gnb_ip = gnb_ips(derived, addresses["gnb"] if addresses else ONE_VM_GNB_IP)
     hidden = any(ue.hide_imsi for ue in derived.ues)
     private_key, public_key = _new_home_key() if hidden else (None, None)
-    sbi = _sbi_addresses(spec)
+    sbi = _sbi_addresses(spec, derived)
     context = {
         "operators": operators(derived.gnbs),
         "gnbs": {g.id: g for g in derived.gnbs},
@@ -243,9 +249,11 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "core": spec.core,
         "refused": {(o.mcc, o.mnc) for o in spec.core.refused_operators},
         "derived": derived,
+        "by_slice": by_slice,
         "dnn_rules": spec.dnn_rules(),
         "tun_of": {d.name: d.tun for d in derived.dnns},
-        "ip": ip,
+        # Where the gNB finds the AMFs (N2) and the UPFs (N3)
+        "ran_ip": {p.id: addresses["core"] if addresses else p.ip for p in derived.programs},
         "gnb_ip": gnb_ip,
         "sbi": sbi,
         "scheme": "https" if spec.core.tls else "http",
@@ -258,11 +266,13 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         return _env.get_template(template).render(context, **extra)
 
     files = {path: r(t) for path, t in CORE_FILES.items()}
+    for p in derived.programs:
+        files[f"/etc/open5gs/{p.key}.yaml"] = r(f"{OPEN5GS}/{p.kind}.yaml.j2", nf=p)
     if hidden:
         files[HOME_KEY] = private_key
     if spec.core.tls:
         files |= dict(zip(TLS_PATHS.values(), _new_certificate(list(sbi.values()))))
-        files[TLS_HOSTS] = "".join(f"{SBI_IPS[nf]} {name}\n" for nf, name in sbi.items())
+        files[TLS_HOSTS] = "".join(f"{_sbi_ips(derived)[nf]} {name}\n" for nf, name in sbi.items())
     for dnn in derived.dnns:
         files[_tun_path(dnn.tun, "netdev")] = r(f"{OPEN5GS}/tun.netdev.j2", dnn=dnn)
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)

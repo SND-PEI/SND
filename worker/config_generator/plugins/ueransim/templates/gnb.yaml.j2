@@ -10,8 +10,10 @@ ngapIp: {{ gnb_ip[gnb.id] }}
 gtpIp: {{ gnb_ip[gnb.id] }}
 
 amfConfigs:
-  - address: {{ ip.amf }}
+{% for amf in derived.of_kind("amf") if amf.slices | select("in", gnb.slices) | list %}
+  - address: {{ ran_ip[amf.id] }}
     port: 38412
+{% endfor %}
 
 slices:
 {% for s in gnb.slices %}

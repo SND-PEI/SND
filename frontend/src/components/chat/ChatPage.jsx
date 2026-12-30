@@ -22,6 +22,8 @@ function getDnnOptions(dnn) {
     dnn.ip_range && `Automatic IPs: ${dnn.ip_range.first_ip} to ${dnn.ip_range.last_ip}`,
     dnn.delay_ms && `Simulated delay: ${dnn.delay_ms} ms`,
     dnn.loss_percent && `Simulated loss: ${dnn.loss_percent}%`,
+    dnn.smf && `SMF: ${dnn.smf}`,
+    dnn.upf && `UPF: ${dnn.upf}`,
   ].filter(Boolean).map((option) => ` | ${option}`).join('')
 }
 
@@ -94,7 +96,7 @@ function networkSpecToProposal(response) {
           ...getCoreRows(spec.core),
           ...spec.slices.map((slice) => [
             `Slice: ${slice.name}`,
-            `SST ${slice.sst}${slice.sd ? `, SD ${slice.sd}` : ''}`
+            `SST ${slice.sst}${slice.sd ? `, SD ${slice.sd}` : ''}${slice.amf ? ` | AMF: ${slice.amf}` : ''}`
           ]),
           ...spec.dnns.map((dnn) => [
             `DNN: ${dnn.name}`,

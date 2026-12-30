@@ -14,12 +14,12 @@ from infrastructure.ansible.roles.check.files.snd_logs import NFS, validate_sinc
 MAX_CALLS = 12
 from shared.diagnosis_safety import MAX_OUTPUT_BYTES, scrub as _scrub, bounded as _bounded
 MAX_ITEMS = 100
-CORE_SOURCES = frozenset(NFS)
+SINGLE_SOURCES = frozenset(NFS) - {'amf', 'smf', 'upf'}  # the others come from the plan
 
 
 def log_sources(spec) -> frozenset[str]:
     """Every log of this deployment the model may read."""
-    return CORE_SOURCES | {f'gnb:{g.id}' for g in spec.gnbs} | {f'ue:{g.id}' for g in spec.ue_groups}
+    return SINGLE_SOURCES | set(spec.programs()) | {f'gnb:{g.id}' for g in spec.gnbs} | {f'ue:{g.id}' for g in spec.ue_groups}
 
 
 def _compact_logs(lines):

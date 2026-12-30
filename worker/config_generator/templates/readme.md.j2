@@ -10,15 +10,15 @@ These files were made without VMs, so every address below is a placeholder (`127
 
 | File | Field | Placeholder | Put |
 |------|-------|-------------|-----|
-| `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |
-| `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |
+| `etc/open5gs/{{ amfs[0].key }}.yaml` | `amf.ngap.server` address | {{ amfs[0].ip }} | core VM IP |
+| `etc/open5gs/{{ upfs[0].key }}.yaml` | `upf.gtpu.server` address | {{ upfs[0].ip }} | core VM IP |
 | `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
-| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |
+| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `amfConfigs` address | {{ amfs[0].ip }} | core VM IP |
 {% for g in groups %}
 | `etc/ueransim/ue-{{ g.id }}.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |
 {% endfor %}
 
-All other `127.0.0.x` addresses stay: they are between the core's own programs, all on the core VM.
+All other `127.0.x.x` addresses stay: they are between the core's own programs, all on the core VM.
 {% endif %}
 
 ## Assumptions
@@ -47,7 +47,14 @@ On the core VM (each VM gets only its own files: the core's private keys must no
 
       names of the NFs, for TLS: `cat /var/lib/snd/hosts | sudo tee -a /etc/hosts`
 {% endif %}
-- [ ] 6. NFs, NRF first: `for nf in nrf scp ausf udm udr pcf nssf bsf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
+{% if stopped %}
+
+      not used in this network: `sudo systemctl stop {{ stopped | join(" ") }}`
+{% endif %}
+- [ ] 6. NFs, NRF first: `for nf in nrf scp ausf udm udr pcf nssf bsf{% for p in programs if ":" not in p.id %} {{ p.id }}{% endfor %}; do sudo systemctl restart open5gs-${nf}d; done`
+{% for p in programs if ":" in p.id %}
+      then `sudo systemctl stop {{ p.unit }}; sudo systemd-run --collect --unit={{ p.unit }} --uid=open5gs --gid=open5gs /usr/bin/open5gs-{{ p.kind }}d -c /etc/open5gs/{{ p.key }}.yaml`
+{% endfor %}
 - [ ] 7. Wait for tun IPs: {% for d in dnns %}`ip -4 addr show {{ d.tun }}`{{ "; " if not loop.last }}{% endfor %}
 {% if dnns | selectattr("delay_ms") | list or dnns | selectattr("loss_percent") | list %}
 
@@ -124,16 +131,21 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 | IMEI, {{ g.id }} | `mongosh open5gs --eval 'db.subscribers.findOne({imsi: "{{ g.first_imsi }}"}).imeisv'` gives {{ g.imei_sv }} |
 {% endfor %}
 {% for g in groups if g.hide_imsi and not g.refused %}
-| Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl -u open5gs-amfd`), only `-1-1-` ones |
+| Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl{% for p in amfs %} -u {{ p.unit }}{% endfor %}`), only `-1-1-` ones |
 {% endfor %}
 {% for d in dnns %}
 {% for n in d.networks_behind if n.imsi not in refused_imsis %}
 | Network behind a UE, {{ n.subnet }} | in the UE's {{ d.name }} namespace, `ping -I {{ n.address }} {{ "8.8.8.8" if d.nat else d.gateway }}` succeeds |
 {% endfor %}
 {% endfor %}
+{% for kind in ("amf", "smf", "upf") if programs | selectattr("kind", "equalto", kind) | list | length > 1 %}
+{% for p in programs if p.kind == kind %}
+| {{ kind | upper }} {{ p.id }} | the connections of {{ p.dnns | map(attribute="name") | join(", ") or "no DNN" }} are in its log (`sudo journalctl -u {{ p.unit }}`) and in no other |
+{% endfor %}
+{% endfor %}
 {% if multi_slice %}
 {% for g in groups if not g.refused %}
-| Slice, {{ g.id }} | AMF log {% for s in g.slices_log %}`S_NSSAI[{{ s }}]`{{ ", " if not loop.last }}{% endfor %} per SUPI (`sudo journalctl -u open5gs-amfd`) |
+| Slice, {{ g.id }} | AMF log {% for s in g.slices_log %}`S_NSSAI[{{ s }}]`{{ ", " if not loop.last }}{% endfor %} per SUPI (`sudo journalctl{% for p in amfs %} -u {{ p.unit }}{% endfor %}`) |
 {% endfor %}
 {% endif %}
 
