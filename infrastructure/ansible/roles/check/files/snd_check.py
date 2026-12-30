@@ -157,6 +157,12 @@ def chosen_algorithms(ue_log: list[str]) -> dict[str, str] | None:
     return {"integrity": f"NIA{found[-1][0]}", "ciphering": f"NEA{found[-1][1]}"} if found else None
 
 
+def t3512(timers: str) -> int | None:
+    """Seconds, from `nr-cli <ue> -e timers`; None = the timer isn't running."""
+    found = re.search(r"T3512: rem\[\d+\] int\[(\d+)\]", timers)
+    return int(found[1]) if found else None
+
+
 def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
     """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
     server = subprocess.Popen(["timeout", "--kill-after=1", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
@@ -336,6 +342,12 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 got = chosen_algorithms(ue_log(ue))
                 add("nas_security", ue["imsi"], got == want,
                     f"{got['ciphering']}, {got['integrity']}" if got else "no algorithms in UE log")
+
+        # Timer T3512, as the UE received it; the core gives all UEs the same, so one UE per group
+        if expected.get("t3512_seconds"):
+            for ue in {ue["group"]: ue for ue in reversed(expected["ues"])}.values():
+                got = t3512(run("nr-cli", f"imsi-{ue['imsi']}", "-e", "timers")[1])
+                add("t3512", ue["imsi"], got == expected["t3512_seconds"], f"{got} s" if got else "the UE has no T3512")
 
         # Data connection per UE and DNN
         sessions = []  # (target, dnn, namespace) of every session, pinged below

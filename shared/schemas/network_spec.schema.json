@@ -49,6 +49,36 @@
           "default": null,
           "description": "Protection of those messages against changes; null = NIA2.",
           "title": "Integrity"
+        },
+        "network_name": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Network name the core sends to the UEs, the one a phone shows; null = Open5GS.",
+          "title": "Network Name"
+        },
+        "t3512_seconds": {
+          "anyOf": [
+            {
+              "maximum": 111600,
+              "minimum": 30,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How often an idle UE tells the core it is still there (timer T3512), in seconds; null = 540.",
+          "title": "T3512 Seconds"
         }
       },
       "required": [

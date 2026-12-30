@@ -139,6 +139,7 @@ def _expected(spec, derived) -> str:
         # The algorithms every UE must end up with; None = not chosen, so not checked.
         "nas_security": {"integrity": spec.core.integrity or "NIA2", "ciphering": spec.core.ciphering or "NEA0"}
         if spec.core.integrity or spec.core.ciphering else None,
+        "t3512_seconds": spec.core.t3512_seconds,
         "ues": ues,
     }
     return json.dumps(data, indent=2) + "\n"

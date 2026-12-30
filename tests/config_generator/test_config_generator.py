@@ -386,3 +386,13 @@ def test_encryption_and_integrity(scenario):
     assert security(files) == {"integrity_order": ["NIA3"], "ciphering_order": ["NEA2"]}
     assert wanted(files) == {"integrity": "NIA3", "ciphering": "NEA2"}
     assert security(plain)["ciphering_order"][0] == "NEA0" and wanted(plain) is None
+
+
+def test_network_name_and_t3512(scenario):
+    data = scenario("s1").model_dump()
+    data["core"] |= {"network_name": "007", "t3512_seconds": 1800}
+    files = render(NetworkSpec.model_validate(data))
+    amf = yaml.safe_load(files["/etc/open5gs/amf.yaml"])["amf"]
+
+    assert amf["network_name"] == {"full": "007", "short": "007"}  # still text, not a number
+    assert amf["time"]["t3512"]["value"] == json.loads(files["/var/lib/snd/expected.json"])["t3512_seconds"] == 1800

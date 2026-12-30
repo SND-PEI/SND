@@ -247,3 +247,15 @@ def test_networks_behind_a_ue(plan):
         bad["ue_groups"][1] |= change
         with pytest.raises(ValidationError, match=message):
             NetworkSpec.model_validate(bad)
+
+
+def test_t3512_only_with_values_the_amf_can_send(plan_data):
+    # any other value stops the AMF from starting
+    def accepted(seconds):
+        plan_data["core"]["t3512_seconds"] = seconds
+        try:
+            return bool(NetworkSpec.model_validate(plan_data))
+        except ValidationError:
+            return False
+    assert [s for s in (30, 45, 930, 945, 960, 990, 1860, 1920, 2400, 18600, 19200, 21600, 111600, 115200) if accepted(s)] == [
+        30, 930, 960, 1860, 2400, 18600, 21600, 111600]

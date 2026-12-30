@@ -37,6 +37,9 @@ MAX_DELAY_MS = 1000
 MAX_LOSS_PERCENT = 20
 # Without a limit each connection already gets 1 Gbit/s.
 MAX_SPEED_MBPS = 1000
+MAX_NETWORK_NAME = 64
+# (step, longest) in seconds: the message to the UE has 5 bits for the number. With any other value the AMF doesn't start.
+T3512_STEPS = ((30, 31 * 30), (60, 31 * 60), (600, 31 * 600), (3600, 31 * 3600))
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -55,6 +58,14 @@ def reject_reserved_tac(value: int) -> int:
 
 
 Tac = Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF), AfterValidator(reject_reserved_tac)]
+
+
+def reject_unsendable_t3512(value: int) -> int:
+    step = next(step for step, longest in T3512_STEPS if value <= longest)
+    if value % step:
+        raise ValueError(f"T3512 around {value} s must be a multiple of {step} s; "
+                         f"the nearest ones are {value - value % step} and {value - value % step + step}.")
+    return value
 
 
 def reject_unusable_network(value: IPv4Network) -> IPv4Network:
@@ -109,6 +120,11 @@ class CoreSpec(ContractModel):
         default=None, description="Encryption of the messages between the UEs and the core; null = NEA0, none.")
     integrity: Literal["NIA1", "NIA2", "NIA3"] | None = Field(
         default=None, description="Protection of those messages against changes; null = NIA2.")
+    network_name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]*$", max_length=MAX_NETWORK_NAME)] | None = Field(
+        default=None, description="Network name the core sends to the UEs, the one a phone shows; null = Open5GS.")
+    t3512_seconds: Annotated[int, Field(strict=True, ge=T3512_STEPS[0][0], le=T3512_STEPS[-1][1]),
+                             AfterValidator(reject_unsendable_t3512)] | None = Field(
+        default=None, description="How often an idle UE tells the core it is still there (timer T3512), in seconds; null = 540.")
 
 
 class SliceSpec(ContractModel):

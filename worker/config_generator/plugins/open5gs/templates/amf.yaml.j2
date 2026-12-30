@@ -54,9 +54,9 @@ amf:
     integrity_order : [ {{ core.integrity or 'NIA2, NIA1, NIA0' }} ]
     ciphering_order : [ {{ core.ciphering or 'NEA0, NEA1, NEA2' }} ]
   network_name:
-    full: Open5GS
-    short: Next
+    full: {{ core.network_name | tojson if core.network_name else 'Open5GS' }}
+    short: {{ core.network_name | tojson if core.network_name else 'Next' }}
   amf_name: open5gs-amf0
   time:
     t3512:
-      value: 540
+      value: {{ core.t3512_seconds or 540 }}
