@@ -1,5 +1,12 @@
 # files_dir = render() output, laid out like the VM (files_dir/etc/open5gs/amf.yaml, ...).
 
+# The keys of an earlier deploy, when this one has no TLS or no hidden IMSIs.
+- name: Remove old private keys
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/etc/open5gs/tls/snd-core.key, /etc/open5gs/hnet/snd.key]
+
 - name: Copy Open5GS configs
   ansible.builtin.copy:
     src: "{{ files_dir }}/etc/open5gs/"

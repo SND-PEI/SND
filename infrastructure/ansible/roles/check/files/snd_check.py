@@ -8,6 +8,7 @@ Standard library only: runs on a clean Ubuntu.
 """
 
 import argparse
+import fcntl
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 import ipaddress
@@ -15,6 +16,7 @@ import json
 import math
 import os
 import re
+import resource
 import socket
 import ssl
 import subprocess
@@ -29,6 +31,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+) SD:0x([0-9a-fA-F]+)\]")
 # UERANSIM lets a bit more than the limit through (10 Mbit/s measured as ~12).
 SPEED_MARGIN = 1.3
+SPEED_LOCK = "/run/lock/snd-speed.lock"
 NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
@@ -212,15 +215,18 @@ def check_speed(limited: list[tuple[str, str, dict]]) -> list[tuple[str, bool, s
         return [(target, False, "not measured: this VM has no IP") for target, _, _ in limited]
     host = m.group(1)
     details = {target: [] for target, _, _ in limited}
-    for downlink in (True, False):
-        field, label = ("downlink_mbps", "downlink") if downlink else ("uplink_mbps", "uplink")
-        with ThreadPoolExecutor(max_workers=len(limited)) as pool:
-            runs = [(target, ue[field], pool.submit(measure_speed, ns, host, 47000 + i, downlink, ue[field]))
-                    for i, (target, ns, ue) in enumerate(limited) if ue[field]]
-        for target, mbps, future in runs:
-            got = future.result()
-            details[target].append((got is not None and 0 < got <= mbps * SPEED_MARGIN,
-                                    f"{label} " + ("not measured" if got is None else f"{got:.1f}") + f" (limit {mbps} Mbit/s)"))
+    # One snd-check at a time: another one running now would use the same ports.
+    with open(SPEED_LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for downlink in (True, False):
+            field, label = ("downlink_mbps", "downlink") if downlink else ("uplink_mbps", "uplink")
+            with ThreadPoolExecutor(max_workers=len(limited)) as pool:
+                runs = [(target, ue[field], pool.submit(measure_speed, ns, host, 47000 + i, downlink, ue[field]))
+                        for i, (target, ns, ue) in enumerate(limited) if ue[field]]
+            for target, mbps, future in runs:
+                got = future.result()
+                details[target].append((got is not None and 0 < got <= mbps * SPEED_MARGIN,
+                                        f"{label} " + ("not measured" if got is None else f"{got:.1f}") + f" (limit {mbps} Mbit/s)"))
     return [(target, all(ok for ok, _ in d), "; ".join(text for _, text in d)) for target, d in details.items()]
 
 
@@ -453,6 +459,9 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         ue_by_imsi = {ue["imsi"]: ue for ue in expected["ues"]}
         for target, dnn, ns in sessions:
             if dnn.get("delay_ms") or dnn.get("loss_percent"):
+                continue
+            # The server is on this VM; without NAT and without the core here, its answers have no way back to the UE.
+            if not dnn["nat"] and "core" not in roles:
                 continue
             ue = ue_by_imsi[target.split("/")[0]]
             if ue.get("downlink_mbps") or ue.get("uplink_mbps"):
@@ -806,6 +815,12 @@ def iperf_ues(expected, *, dnn, source_imsi, destination_imsi, protocol='tcp', d
     return result
 
 
+def raise_file_limit() -> None:
+    """All pings run at once and each holds 2 open files; the usual limit (1024) is short for ~500 UEs."""
+    hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check the deployed 5G network.")
     parser.add_argument("--expected", default=EXPECTED)
@@ -821,6 +836,7 @@ def main() -> int:
     parser.add_argument('--source-imsi')
     parser.add_argument('--destination-imsi')
     args = parser.parse_args()
+    raise_file_limit()
 
     if os.geteuid() != 0:
         print("snd-check must run as root", file=sys.stderr)
