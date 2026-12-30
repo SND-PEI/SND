@@ -141,7 +141,7 @@
 
 /* Placeholder about the height of a proposal card, so the page doesn't jump when the spec arrives. */
 .proposal--loading {
-  min-height: 520px;
+  min-height: 420px;
   color: var(--text-muted);
 }
 
