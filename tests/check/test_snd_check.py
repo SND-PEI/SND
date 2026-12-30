@@ -162,8 +162,8 @@ def test_encryption_of_each_ue(monkeypatch):
 
 
 def test_refused_ues(monkeypatch):
-    # 1 was refused, 2 got in although it shouldn't, 3 never got an answer
-    log = ("[1|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration is successful\n")
+    # 1 was refused, 2 was refused and then got in, 3 never got an answer
+    log = ("[1|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration is successful\n")
     monkeypatch.setattr(snd_check, "journal", lambda unit: log)
     monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
     ues = [{"imsi": imsi, "group": "g", "refused": True, "dnns": []} for imsi in "123"]
