@@ -48,6 +48,10 @@ On the core VM:
 - [ ] 5. NAT: `sudo nft -f /etc/nftables.d/snd-nat.nft`
 - [ ] 6. NFs, NRF first: `for nf in nrf nssf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
 - [ ] 7. Wait for tun IPs: {% for d in dnns %}`ip -4 addr show {{ d.tun }}`{{ "; " if not loop.last }}{% endfor %}
+{% if dnns | selectattr("delay_ms") | list or dnns | selectattr("loss_percent") | list %}
+
+      then the simulated delay / loss: `sudo sh /var/lib/snd/delay-loss.sh`
+{% endif %}
 
 {% if three_vms %}
 
@@ -90,6 +94,9 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% else %}
 | {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
 {% endif %}
+{% endfor %}
+{% for d in dnns if d.delay_ms or d.loss_percent %}
+| Simulated delay / loss, {{ d.name }} | `tc qdisc show dev {{ d.tun }}` shows netem{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }} |
 {% endfor %}
 {% if multi_slice %}
 {% for g in groups %}

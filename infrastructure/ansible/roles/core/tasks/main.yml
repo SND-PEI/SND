@@ -102,3 +102,13 @@
       timeout 30 sh -c "until ip -4 addr show $name | grep -q inet; do sleep 1; done" || { echo "$name not up"; exit 1; }
     done
   changed_when: false
+
+# ogstun stays from one deploy to the next, and so would its old delay / loss.
+- name: Remove simulated delay and loss from an earlier deploy
+  ansible.builtin.shell: tc qdisc del dev ogstun root 2>/dev/null || true
+  changed_when: true
+
+- name: Set simulated delay and loss
+  ansible.builtin.script: "{{ files_dir }}/var/lib/snd/delay-loss.sh"
+  when: (files_dir ~ '/var/lib/snd/delay-loss.sh') is file
+  changed_when: true

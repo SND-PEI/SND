@@ -80,11 +80,11 @@ def namespace_for(imsi: str, dnn: str, *, timeout: float | None = None) -> str |
     return None
 
 
-def start_ping(namespace: str, host: str) -> subprocess.Popen | None:
+def start_ping(namespace: str, host: str, count: int = 3) -> subprocess.Popen | None:
     """Capture only the small numeric summary of an existing connectivity probe."""
     try:
         return subprocess.Popen(
-            ["ip", "netns", "exec", namespace, "ping", "-n", "-q", "-c", "3", "-W", "2", host],
+            ["ip", "netns", "exec", namespace, "ping", "-n", "-q", "-c", str(count), "-W", "2", host],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env={**os.environ, "LC_ALL": "C"})
     except OSError:
@@ -187,6 +187,15 @@ def check_speed(limited: list[tuple[str, str, dict]]) -> list[tuple[str, bool, s
     return [(target, all(ok for ok, _ in d), "; ".join(text for _, text in d)) for target, d in details.items()]
 
 
+def simulated(qdiscs: str) -> tuple[int, float]:
+    """(delay in ms, loss in %) from `tc -j qdisc show dev <tun>`; (0, 0) = none."""
+    for q in json.loads(qdiscs or "[]"):
+        if q.get("kind") == "netem":
+            o = q["options"]
+            return round(o.get("delay", {}).get("delay", 0) * 1000), round(o.get("loss-random", {}).get("loss", 0) * 100, 1)
+    return 0, 0
+
+
 def wrong_address(ip: str, dnn: dict) -> str:
     """Why this isn't an address the UE should have on the DNN; "" = it is."""
     address = ipaddress.ip_address(ip)
@@ -264,6 +273,15 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             ok = run("ping", "-c", "2", "-W", "2", "8.8.8.8")[0] == 0
             add("vm_internet", None, ok, "VM reaches 8.8.8.8" if ok else "the VM itself has no internet")
 
+        # Simulated delay / loss of each DNN, on its tun; also catches one left by an earlier deploy
+        for dnn in {d["name"]: d for ue in expected["ues"] for d in ue["dnns"] if "tun" in d}.values():
+            want = (dnn["delay_ms"] or 0, dnn["loss_percent"] or 0)
+            _, out = run("tc", "-j", "qdisc", "show", "dev", dnn["tun"])
+            got = simulated(out)
+            if any(want) or got != want:
+                add("delay_loss", dnn["name"], got == want,
+                    f"{got[0]} ms, {got[1]:g}% loss" + ("" if got == want else f" instead of {want[0]} ms, {want[1]:g}%"))
+
     if "gnb" in roles:
         # Each gNB connected to the AMF
         for gnb in expected["gnbs"]:
@@ -313,9 +331,10 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         owned = []
         try:
             for target, dnn, ns in sessions:
-                net = start_ping(ns, "8.8.8.8")
+                more = {"count": 5} if dnn.get("loss_percent") else {}  # simulated loss: more tries, one reply is enough
+                net = start_ping(ns, "8.8.8.8", **more)
                 owned.append(net)
-                gw = None if dnn["nat"] else start_ping(ns, dnn["gateway"])
+                gw = None if dnn["nat"] else start_ping(ns, dnn["gateway"], **more)
                 owned.append(gw)
                 pings.append((target, dnn, net, gw))
             for target, dnn, net, gw in pings:
@@ -336,10 +355,13 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                     process.kill()
                     process.communicate()
 
-        # Speed limit: the first connected UE of each limited group, on one connection
+        # Speed limit: the first connected UE of each limited group, on one connection.
+        # Not where delay or loss is simulated: TCP gets too slow there to measure anything.
         limited = {}
         ue_by_imsi = {ue["imsi"]: ue for ue in expected["ues"]}
-        for target, _, ns in sessions:
+        for target, dnn, ns in sessions:
+            if dnn.get("delay_ms") or dnn.get("loss_percent"):
+                continue
             ue = ue_by_imsi[target.split("/")[0]]
             if ue.get("downlink_mbps") or ue.get("uplink_mbps"):
                 limited.setdefault(ue["group"], (target, ns, ue))

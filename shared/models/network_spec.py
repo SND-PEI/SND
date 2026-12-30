@@ -28,6 +28,9 @@ MAX_GNB_ID = 32
 MAX_GNBS = 11
 # O Open5GS aceita 16 intervalos de IPs por DNN; cada bloco de IPs fixos pode partir um em dois.
 MAX_FIXED_IP_GROUPS = 15
+# Acima disto os próprios pings do snd-check deixam de ser fiáveis.
+MAX_DELAY_MS = 1000
+MAX_LOSS_PERCENT = 20
 # Sem limite pedido, cada ligação já leva 1 Gbit/s.
 MAX_SPEED_MBPS = 1000
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
@@ -111,6 +114,17 @@ class DnnSpec(ContractModel):
     slice_id: Identifier
     ip_range: IpRangeSpec | None = Field(
         default=None, description="Part of the subnet the UEs get their addresses from; null = the whole subnet.")
+    delay_ms: Annotated[int, Field(strict=True, ge=1, le=MAX_DELAY_MS)] | None = Field(
+        default=None, description="Simulated delay added to the traffic towards the UEs, so to every round trip; null = none.")
+    loss_percent: Annotated[float, Field(ge=0.1, le=MAX_LOSS_PERCENT)] | None = Field(
+        default=None, description="Simulated loss of the packets towards the UEs, at most one decimal; null = none.")
+
+    @field_validator("loss_percent")
+    @classmethod
+    def one_decimal(cls, value: float | None) -> float | None:
+        if value is not None and round(value, 1) != value:
+            raise ValueError("loss_percent has at most one decimal.")
+        return value
 
     @property
     def ue_addresses(self) -> tuple[IPv4Address, IPv4Address]:

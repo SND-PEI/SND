@@ -9,7 +9,7 @@ import yaml
 from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import SUBSCRIBERS, render
+from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, render
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -127,6 +127,18 @@ def test_fixed_ips_and_range(scenario):
     expected = [ue["dnns"][0] for ue in json.loads(files["/var/lib/snd/expected.json"])["ues"]]
     assert [d["ip"] for d in expected] == ["192.168.100.12", "192.168.100.13", None, None]
     assert expected[0]["ranges"] == automatic
+
+
+def test_delay_and_loss_on_the_dnns_that_ask(scenario):
+    data = scenario("s3").model_dump()
+    assert DELAY_LOSS not in render(NetworkSpec.model_validate(data))
+    data["dnns"][1] |= {"delay_ms": 80, "loss_percent": 0.5}
+    files = render(NetworkSpec.model_validate(data))
+    commands = [line for line in files[DELAY_LOSS].splitlines() if line.startswith("tc ")]
+
+    assert commands == ["tc qdisc replace dev ogstun2 root netem limit 100000 delay 80ms loss 0.5%"]
+    expected = json.loads(files["/var/lib/snd/expected.json"])["ues"][0]["dnns"]
+    assert [(d["tun"], d["delay_ms"], d["loss_percent"]) for d in expected] == [("ogstun", None, None), ("ogstun2", 80, 0.5)]
 
 
 def test_s3_nat_only_for_internet(scenario):

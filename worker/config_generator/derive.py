@@ -19,6 +19,8 @@ class Dnn:
     tun: str  # ogstun, ogstun2, ...
     nat: bool
     ranges: tuple[str, ...]  # "first-last" of the automatic addresses; empty = the whole subnet
+    delay_ms: int | None  # simulated, on the traffic towards the UEs
+    loss_percent: float | None
     sst: int  # the slice it belongs to
     sd: str | None
 
@@ -96,6 +98,8 @@ def derive(spec) -> Derived:
                 nat=d.nat,
                 ranges=tuple(f"{first}-{last}" for first, last in spec.automatic_ranges(d))
                 if d.ip_range or spec.fixed_blocks(d) else (),
+                delay_ms=d.delay_ms,
+                loss_percent=d.loss_percent,
                 sst=slices[d.slice_id].sst,
                 sd=slices[d.slice_id].sd,
             )

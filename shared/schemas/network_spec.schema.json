@@ -55,6 +55,36 @@
           ],
           "default": null,
           "description": "Part of the subnet the UEs get their addresses from; null = the whole subnet."
+        },
+        "delay_ms": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Simulated delay added to the traffic towards the UEs, so to every round trip; null = none.",
+          "title": "Delay Ms"
+        },
+        "loss_percent": {
+          "anyOf": [
+            {
+              "maximum": 20,
+              "minimum": 0.1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Simulated loss of the packets towards the UEs, at most one decimal; null = none.",
+          "title": "Loss Percent"
         }
       },
       "required": [

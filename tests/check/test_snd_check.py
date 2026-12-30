@@ -91,6 +91,19 @@ def test_ue_address():
     assert snd_check.wrong_address("192.168.100.9", fixed)
 
 
+def test_delay_and_loss(monkeypatch):
+    # as printed by `tc -j qdisc show` on the VM; b kept the values of an earlier deploy, c lost its own
+    netem = json.dumps([{"kind": "netem", "options": {"limit": 100000, "delay": {"delay": 0.08}, "loss-random": {"loss": 0.005}}}])
+    qdiscs = {"tun-a": netem, "tun-b": netem, "tun-c": '[{"kind":"fq_codel","options":{}}]', "tun-d": "[]"}
+    wanted = {"a": (80, 0.5), "b": (None, None), "c": (None, 5), "d": (None, None)}
+    dnns = [{"name": n, "nat": False, "sst": 1, "sd": None, "tun": f"tun-{n}", "delay_ms": delay, "loss_percent": loss}
+            for n, (delay, loss) in wanted.items()]
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, qdiscs[cmd[-1]] if cmd[0] == "tc" else ""))
+    monkeypatch.setattr(snd_check, "journal", lambda unit: "")
+    results = snd_check.check({"nfs": [], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "delay_loss"} == {"a": True, "b": False, "c": False}
+
+
 def test_speed_limit(monkeypatch):
     # UE a stays under both limits (a bit over is normal), b's uplink is not limited, c can't be measured
     ue = {"downlink_mbps": 10, "uplink_mbps": 2}
