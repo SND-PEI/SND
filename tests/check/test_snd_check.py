@@ -159,3 +159,14 @@ def test_encryption_of_each_ue(monkeypatch):
     ues = [{"imsi": imsi, "group": "g", "dnns": []} for imsi in "123"]
     results = snd_check.check({"nas_security": {"integrity": "NIA3", "ciphering": "NEA2"}, "ues": ues}, 0, ["ue"])
     assert {c["target"]: c["passed"] for c in results if c["name"] == "nas_security"} == {"1": True, "2": False, "3": False}
+
+
+def test_refused_ues(monkeypatch):
+    # 1 was refused, 2 got in although it shouldn't, 3 never got an answer
+    log = ("[1|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration is successful\n")
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
+    monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+    ues = [{"imsi": imsi, "group": "g", "refused": True, "dnns": []} for imsi in "123"]
+    results = snd_check.check({"ues": ues}, 0, ["ue"])
+    assert [(c["name"], c["target"], c["passed"]) for c in results] == [
+        ("ue_refused", "1", True), ("ue_refused", "2", False), ("ue_refused", "3", False)]

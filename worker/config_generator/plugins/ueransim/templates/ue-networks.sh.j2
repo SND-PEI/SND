@@ -13,7 +13,7 @@ add() {  # <namespace without its session number> <interface> <address>
     ip -n "$ns" addr add "$3" dev "$2"
     ip -n "$ns" link set "$2" up
 }
-{% for ue in derived.ues %}
+{% for ue in derived.ues if not ue.refused %}
 {% for dnn in ue.dnns %}
 {% for net in dnn.networks_behind if net.imsi == ue.imsi %}
 add ueransim-{{ ue.imsi }}-{{ dnn.name }}-psi lan{{ loop.index }} {{ net.address }}/{{ net.prefix_len }}

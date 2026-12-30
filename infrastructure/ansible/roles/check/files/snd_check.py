@@ -311,6 +311,10 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 add("delay_loss", dnn["name"], got == want,
                     f"{got[0]} ms, {got[1]:g}% loss" + ("" if got == want else f" instead of {want[0]} ms, {want[1]:g}%"))
 
+    # From here on only the UEs that should get in; the others have their own check
+    refused = [ue for ue in expected["ues"] if ue.get("refused")]
+    expected = {**expected, "ues": [ue for ue in expected["ues"] if not ue.get("refused")]}
+
     if "gnb" in roles:
         # Each gNB connected to the AMF
         for gnb in expected["gnbs"]:
@@ -320,7 +324,7 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     if "ue" in roles:
         # Registration per UE
         group_size = {}
-        for ue in expected["ues"]:
+        for ue in expected["ues"] + refused:
             group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
 
         def ue_log(ue):
@@ -334,6 +338,12 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         for ue in expected["ues"]:
             ok = wait.until(lambda: registered(ue))
             add("ue_registered", ue["imsi"], ok, "" if ok else "no successful registration in UE log")
+
+        # UEs of an operator the core refuses: they tried, and stayed out for that reason
+        for ue in refused:
+            ok = wait.until(lambda: any("Registration failed [PLMN_NOT_ALLOWED]" in line for line in ue_log(ue))) and not registered(ue)
+            add("ue_refused", ue["imsi"], ok, "refused because of its operator" if ok else
+                "registered, but its operator should be refused" if registered(ue) else "no refusal in UE log")
 
         # Encryption and integrity algorithms the core chose for each UE
         want = expected.get("nas_security")

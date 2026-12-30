@@ -57,6 +57,7 @@ class Ue:
     fixed_ips: dict[str, str]  # DNN name -> IP; the other DNNs give an automatic one
     imei: str | None  # None = UERANSIM's default
     hide_imsi: bool
+    refused: bool  # the core turns it away because of its operator
 
     @property
     def imei_sv(self) -> str | None:
@@ -158,6 +159,7 @@ def derive(spec) -> Derived:
                     fixed_ips={f.dnn_name: str(f.first_ip + i) for f in group.fixed_ips},
                     imei=group.imei,
                     hide_imsi=group.hide_imsi,
+                    refused=spec.is_refused(group),
                 )
             )
             number += 1

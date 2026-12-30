@@ -50,6 +50,18 @@ amf:
 {% endif %}
 {% endfor %}
 {% endfor %}
+{% if refused %}
+  # With this list the AMF only accepts the operators in it that have no reject_cause (11 = PLMN not allowed).
+  access_control:
+{% for o in operators %}
+    - plmn_id:
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
+{% if (o.mcc, o.mnc) in refused %}
+        reject_cause: 11
+{% endif %}
+{% endfor %}
+{% endif %}
   security:
     integrity_order : [ {{ core.integrity or 'NIA2, NIA1, NIA0' }} ]
     ciphering_order : [ {{ core.ciphering or 'NEA0, NEA1, NEA2' }} ]

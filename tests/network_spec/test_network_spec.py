@@ -259,3 +259,22 @@ def test_t3512_only_with_values_the_amf_can_send(plan_data):
             return False
     assert [s for s in (30, 45, 930, 945, 960, 990, 1860, 1920, 2400, 18600, 19200, 21600, 111600, 115200) if accepted(s)] == [
         30, 930, 960, 1860, 2400, 18600, 21600, 111600]
+
+
+def test_refused_operators(plan):
+    data = deepcopy(plan)
+    own, other = data["plmn"], {"mcc": "268", "mnc": "06"}
+
+    def errors(*refused):
+        try:
+            NetworkSpec.model_validate(data | {"core": data["core"] | {"refused_operators": list(refused)}})
+        except ValidationError as error:
+            return [e["loc"] for e in error.errors()]
+        return []
+    assert errors(own) == [("core", "refused_operators")]  # nobody would be left
+    assert errors(other) == [("core", "refused_operators", 0)]  # not in the network
+    group = data["ue_groups"][0]
+    data["gnbs"].append(data["gnbs"][0] | {"id": "gnb-other", "plmn": other})
+    data["ue_groups"] = [group | {"gnb_id": data["gnbs"][0]["id"]}, group | {"id": "refused", "gnb_id": "gnb-other"}]
+    assert errors(other) == []
+    assert errors(other, other) == [("core", "refused_operators", 1)]

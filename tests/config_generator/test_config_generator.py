@@ -396,3 +396,19 @@ def test_network_name_and_t3512(scenario):
 
     assert amf["network_name"] == {"full": "007", "short": "007"}  # still text, not a number
     assert amf["time"]["t3512"]["value"] == json.loads(files["/var/lib/snd/expected.json"])["t3512_seconds"] == 1800
+
+
+def test_refused_operator(scenario):
+    data = scenario("s4").model_dump()
+    other = {"mcc": "001", "mnc": "02"}
+    data["gnbs"].append(data["gnbs"][0] | {"id": "gnb-2", "plmn": other})
+    for group, gnb in zip(data["ue_groups"], ("gnb-1", "gnb-2"), strict=True):
+        group["gnb_id"] = gnb
+    access = lambda f: yaml.load(f["/etc/open5gs/amf.yaml"], yaml.BaseLoader)["amf"].get("access_control")
+    assert access(render(NetworkSpec.model_validate(data))) is None
+    data["core"]["refused_operators"] = [other]
+    files = render(NetworkSpec.model_validate(data))
+
+    # the accepted one has to be listed too: the AMF refuses every operator that isn't
+    assert access(files) == [{"plmn_id": {"mcc": "001", "mnc": "01"}}, {"plmn_id": other | {"reject_cause": "11"}}]
+    assert [u["refused"] for u in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == [False, False, True, True]

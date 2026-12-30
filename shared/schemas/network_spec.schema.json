@@ -79,6 +79,14 @@
           "default": null,
           "description": "How often an idle UE tells the core it is still there (timer T3512), in seconds; null = 540.",
           "title": "T3512 Seconds"
+        },
+        "refused_operators": {
+          "description": "Operators of gNBs of this network whose UEs the core turns away when they register.",
+          "items": {
+            "$ref": "#/$defs/PlmnSpec"
+          },
+          "title": "Refused Operators",
+          "type": "array"
         }
       },
       "required": [

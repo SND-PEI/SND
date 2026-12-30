@@ -125,6 +125,8 @@ class CoreSpec(ContractModel):
     t3512_seconds: Annotated[int, Field(strict=True, ge=T3512_STEPS[0][0], le=T3512_STEPS[-1][1]),
                              AfterValidator(reject_unsendable_t3512)] | None = Field(
         default=None, description="How often an idle UE tells the core it is still there (timer T3512), in seconds; null = 540.")
+    refused_operators: list[PlmnSpec] = Field(
+        default_factory=list, description="Operators of gNBs of this network whose UEs the core turns away when they register.")
 
 
 class SliceSpec(ContractModel):
@@ -235,6 +237,11 @@ class NetworkSpec(ContractModel):
             return self.gnbs[0] if len(self.gnbs) == 1 else None
         return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
 
+    def is_refused(self, group: UeGroupSpec) -> bool:
+        """The core turns the group's UEs away, because of their operator."""
+        gnb = self.gnb_of(group)
+        return gnb is not None and (gnb.plmn or self.plmn) in self.core.refused_operators
+
     def fixed_blocks(self, dnn: DnnSpec) -> list[tuple[int, IPv4Address, IPv4Address]]:
         """(group index, first IP, last IP) of each group with fixed IPs on this DNN."""
         return [(index, fixed.first_ip, fixed.first_ip + group.count - 1)
@@ -304,6 +311,17 @@ class NetworkSpec(ContractModel):
                         f"'{collection_name}' item '{item.id}' references "
                         f"unknown VM '{item.vm_id}'.",
                     )
+
+        operators = [gnb.plmn or self.plmn for gnb in self.gnbs]
+        for index, plmn in enumerate(self.core.refused_operators):
+            location, name = ("core", "refused_operators", index), f"{plmn.mcc}/{plmn.mnc}"
+            if plmn not in operators:  # nobody would be refused
+                add_error(location, name, f"Refused operator {name} is not the operator of any gNB.")
+            if plmn in self.core.refused_operators[:index]:
+                add_error(location, name, f"Duplicate refused operator {name}.")
+        if all(self.is_refused(group) for group in self.ue_groups):
+            add_error(("core", "refused_operators"), len(self.core.refused_operators),
+                      "The core would refuse every UE; at least one UE group must be on an operator it accepts.")
 
         slice_ids = {slice_spec.id for slice_spec in self.slices}
         seen_slice_keys: set[tuple[int, str | None]] = set()

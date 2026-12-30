@@ -91,6 +91,7 @@ def _ue_groups(derived):
                 "imei": ue.imei,
                 "imei_sv": ue.imei_sv,
                 "hide_imsi": ue.hide_imsi,
+                "refused": ue.refused,
                 "dnns": ue.dnns,
                 "downlink_mbps": ue.downlink_mbps,
                 "uplink_mbps": ue.uplink_mbps,
@@ -113,6 +114,7 @@ def _expected(spec, derived) -> str:
             "uplink_mbps": ue.uplink_mbps,
             "imei_sv": ue.imei_sv,
             "hide_imsi": ue.hide_imsi,
+            "refused": ue.refused,
             "dnns": [
                 {
                     "name": d.name,
@@ -199,6 +201,7 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "gnbs": {g.id: g for g in derived.gnbs},
         "slices": spec.slices,
         "core": spec.core,
+        "refused": {(o.mcc, o.mnc) for o in spec.core.refused_operators},
         "derived": derived,
         "ip": ip,
         "gnb_ip": gnb_ip,
