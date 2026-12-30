@@ -229,6 +229,36 @@
           "default": null,
           "description": "gNB the group connects to; required when the network has several gNBs.",
           "title": "Gnb Id"
+        },
+        "downlink_mbps": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Speed limit towards the UE, in Mbit/s, of each connection of each UE; null = no limit.",
+          "title": "Downlink Mbps"
+        },
+        "uplink_mbps": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Speed limit from the UE, in Mbit/s, of each connection of each UE; null = no limit.",
+          "title": "Uplink Mbps"
         }
       },
       "required": [

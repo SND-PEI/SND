@@ -14,15 +14,15 @@ def _int(n: int) -> dict:
     return {"$numberInt": str(n)}
 
 
-def _ambr() -> dict:
-    # 1 Gbps each way
+def _ambr(downlink_mbps: int | None = None, uplink_mbps: int | None = None) -> dict:
+    """Speed limits, written in bit/s (unit 0); None = 1 Gbps."""
     return {
-        "downlink": {"value": _int(1_000_000_000), "unit": _int(0)},
-        "uplink": {"value": _int(1_000_000_000), "unit": _int(0)},
+        "downlink": {"value": _int((downlink_mbps or 1000) * 1_000_000), "unit": _int(0)},
+        "uplink": {"value": _int((uplink_mbps or 1000) * 1_000_000), "unit": _int(0)},
     }
 
 
-def _session(dnn: str) -> dict:
+def _session(dnn: str, ue) -> dict:
     return {
         "name": dnn,
         "type": _int(3),  # IPv4v6
@@ -34,7 +34,7 @@ def _session(dnn: str) -> dict:
                 "pre_emption_vulnerability": _int(2),
             },
         },
-        "ambr": _ambr(),
+        "ambr": _ambr(ue.downlink_mbps, ue.uplink_mbps),
         "pcc_rule": [],
     }
 
@@ -45,7 +45,7 @@ def subscriber(ue) -> dict:
         slice_ = {"sst": _int(sst), "default_indicator": True}
         if sd:
             slice_["sd"] = sd
-        slice_["session"] = [_session(d.name) for d in dnns]
+        slice_["session"] = [_session(d.name, ue) for d in dnns]
         slices.append(slice_)
 
     # imeisv and security.sqn are left out: the core fills them on first registration.
@@ -59,7 +59,7 @@ def subscriber(ue) -> dict:
         "purge_flag": [],
         "slice": slices,
         "security": {"k": ue.key, "op": None, "opc": ue.opc, "amf": "8000"},
-        "ambr": _ambr(),
+        "ambr": _ambr(),  # of the whole UE: no limit here, UERANSIM doesn't apply it right
         "access_restriction_data": _int(32),
         "network_access_mode": _int(0),
         "subscriber_status": _int(0),

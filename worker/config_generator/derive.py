@@ -39,6 +39,8 @@ class Ue:
     group_id: str
     gnb_id: str
     dnns: tuple[Dnn, ...]  # one connection each, on the DNN's slice
+    downlink_mbps: int | None  # speed limit of each connection; None = no limit
+    uplink_mbps: int | None
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,8 @@ def derive(spec) -> Derived:
                     group_id=group.id,
                     gnb_id=gnb.id,
                     dnns=tuple(dnn_by_name[n] for n in group.dnn_names),
+                    downlink_mbps=group.downlink_mbps,
+                    uplink_mbps=group.uplink_mbps,
                 )
             )
             number += 1

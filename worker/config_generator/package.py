@@ -32,6 +32,7 @@ def readme(spec) -> str:
             "namespaces": [
                 f"ueransim-{g['first_imsi']}-{dnn.name}-psi{i}" for i, dnn in enumerate(g["dnns"], 1)
             ],
+            "limits": [f"{name} {mbps} Mbit/s" for name, mbps in (("downlink", g["downlink_mbps"]), ("uplink", g["uplink_mbps"])) if mbps],
             # As the AMF log prints them; SD 0xffffff = none.
             "slices_log": [f"SST:{sst} SD:0x{int(sd, 16):x}" if sd else f"SST:{sst} SD:0xffffff" for sst, sd in g["slices"]],
         })

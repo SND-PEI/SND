@@ -26,6 +26,8 @@ MAX_UE_GROUP_ID = 32
 MAX_GNB_ID = 32
 # Cada gNB pode ter o seu operador e o NRF do Open5GS 2.8.0 não arranca com 12 ou mais.
 MAX_GNBS = 11
+# Sem limite pedido, cada ligação já leva 1 Gbit/s.
+MAX_SPEED_MBPS = 1000
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -44,6 +46,9 @@ def reject_reserved_tac(value: int) -> int:
 
 
 Tac = Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF), AfterValidator(reject_reserved_tac)]
+
+
+SpeedLimit = Annotated[int, Field(strict=True, ge=1, le=MAX_SPEED_MBPS)]
 
 
 class ContractModel(BaseModel):
@@ -132,6 +137,10 @@ class UeGroupSpec(ContractModel):
     dnn_names: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_DNNS)]
     gnb_id: Identifier | None = Field(
         default=None, description="gNB the group connects to; required when the network has several gNBs.")
+    downlink_mbps: SpeedLimit | None = Field(
+        default=None, description="Speed limit towards the UE, in Mbit/s, of each connection of each UE; null = no limit.")
+    uplink_mbps: SpeedLimit | None = Field(
+        default=None, description="Speed limit from the UE, in Mbit/s, of each connection of each UE; null = no limit.")
 
 
 class NetworkSpec(ContractModel):

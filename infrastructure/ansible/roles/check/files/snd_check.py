@@ -8,6 +8,7 @@ Standard library only: runs on a clean Ubuntu.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 import ipaddress
 import json
@@ -24,6 +25,8 @@ EXPECTED = "/var/lib/snd/expected.json"
 ROLES = ("core", "gnb", "ue")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+) SD:0x([0-9a-fA-F]+)\]")
+# UERANSIM lets a bit more than the limit through (10 Mbit/s measured as ~12).
+SPEED_MARGIN = 1.3
 NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
@@ -140,6 +143,48 @@ def parse_slices(amf_log: str) -> dict[tuple[str, str], tuple[int, int]]:
     for m in SLICE_LINE.finditer(amf_log):
         slices[m.group(1), m.group(2)] = (int(m.group(3)), int(m.group(4), 16))
     return slices
+
+
+def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
+    """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
+    server = subprocess.Popen(["timeout", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        cmd = ["ip", "netns", "exec", ns, "timeout", "8", "iperf3", "-c", host, "-p", str(port), "-J",
+               "-t", "3", "-O", "1", "-b", f"{2 * mbps}M", *(["-R"] if downlink else [])]
+        for _ in range(10):  # the server takes a moment to listen
+            _, out = run(*cmd)
+            if "Connection refused" not in out:
+                break
+            time.sleep(0.2)
+        return json.loads(out)["end"]["sum_received"]["bits_per_second"] / 1e6
+    except (ValueError, KeyError):
+        return None
+    finally:
+        server.terminate()  # timeout passes it on to iperf3
+        server.wait()
+
+
+def check_speed(limited: list[tuple[str, str, dict]]) -> list[tuple[str, bool, str]]:
+    """limited = [(target, namespace, ue)] -> [(target, passed, detail)]. All UEs at once, one direction after the other."""
+    if not limited:
+        return []
+    _, route = run("ip", "-4", "route", "get", "8.8.8.8")
+    m = re.search(r"src (\S+)", route)
+    if not m:
+        return [(target, False, "not measured: this VM has no IP") for target, _, _ in limited]
+    host = m.group(1)
+    details = {target: [] for target, _, _ in limited}
+    for downlink in (True, False):
+        field, label = ("downlink_mbps", "downlink") if downlink else ("uplink_mbps", "uplink")
+        with ThreadPoolExecutor(max_workers=len(limited)) as pool:
+            runs = [(target, ue[field], pool.submit(measure_speed, ns, host, 47000 + i, downlink, ue[field]))
+                    for i, (target, ns, ue) in enumerate(limited) if ue[field]]
+        for target, mbps, future in runs:
+            got = future.result()
+            details[target].append((got is not None and 0 < got <= mbps * SPEED_MARGIN,
+                                    f"{label} " + ("not measured" if got is None else f"{got:.1f}") + f" (limit {mbps} Mbit/s)"))
+    return [(target, all(ok for ok, _ in d), "; ".join(text for _, text in d)) for target, d in details.items()]
 
 
 def nat_subnets(nft_ruleset: str) -> set[str]:
@@ -279,6 +324,16 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.communicate()
+
+        # Speed limit: the first connected UE of each limited group, on one connection
+        limited = {}
+        ue_by_imsi = {ue["imsi"]: ue for ue in expected["ues"]}
+        for target, _, ns in sessions:
+            ue = ue_by_imsi[target.split("/")[0]]
+            if ue.get("downlink_mbps") or ue.get("uplink_mbps"):
+                limited.setdefault(ue["group"], (target, ns, ue))
+        for target, passed, detail in check_speed(list(limited.values())):
+            add("speed_limit", target, passed, detail)
 
         results.extend(check_peers(expected))
 

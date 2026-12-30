@@ -77,6 +77,9 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% for g in groups %}
 | Registration, {{ g.id }} | `Initial Registration is successful` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`) |
 | PDU sessions, {{ g.id }} | namespaces {% for ns in g.namespaces %}`{{ ns }}`{{ ", " if not loop.last }}{% endfor %} (+1 IMSI per UE; `ip netns`) |
+{% if g.limits %}
+| Speed limit, {{ g.id }} | {{ g.limits | join(", ") }} per connection (iperf3 shows up to ~20% more) |
+{% endif %}
 {% endfor %}
 {% for d in dnns %}
 {% if d.nat %}

@@ -96,6 +96,19 @@ def test_ue_on_two_slices(scenario):
     assert [(d["name"], d["sst"], d["sd"]) for d in expected] == [("urllc", 2, "000001"), ("internet", 1, None)]
 
 
+def test_speed_limit_on_every_connection_of_the_group(scenario):
+    data = scenario("s3").model_dump()
+    data["ue_groups"][0] |= {"downlink_mbps": 10, "uplink_mbps": 2}
+    files = render(NetworkSpec.model_validate(data))
+    bps = lambda ambr: [int(ambr[way]["value"]["$numberInt"]) * 1000 ** int(ambr[way]["unit"]["$numberInt"])
+                        for way in ("downlink", "uplink")]
+    subscriber = json.loads(files[SUBSCRIBERS])[0]
+
+    assert [bps(s["ambr"]) for s in subscriber["slice"][0]["session"]] == [[10_000_000, 2_000_000]] * 2
+    ue = json.loads(files["/var/lib/snd/expected.json"])["ues"][0]
+    assert (ue["downlink_mbps"], ue["uplink_mbps"]) == (10, 2)
+
+
 def test_s3_nat_only_for_internet(scenario):
     nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
 

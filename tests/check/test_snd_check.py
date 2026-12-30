@@ -82,6 +82,16 @@ def test_check(monkeypatch):
     assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}
 
 
+def test_speed_limit(monkeypatch):
+    # UE a stays under both limits (a bit over is normal), b's uplink is not limited, c can't be measured
+    ue = {"downlink_mbps": 10, "uplink_mbps": 2}
+    speeds = {("a", True): 12.0, ("a", False): 1.9, ("b", True): 9.0, ("b", False): 4.0, ("c", True): 9.0, ("c", False): None}
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, "8.8.8.8 via 10.0.0.1 dev eth0 src 10.0.0.2 uid 0"))
+    monkeypatch.setattr(snd_check, "measure_speed", lambda ns, host, port, downlink, mbps: speeds[ns, downlink])
+    results = snd_check.check_speed([(ns, ns, ue) for ns in "abc"])
+    assert {target: passed for target, passed, _ in results} == {"a": True, "b": False, "c": False}
+
+
 def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     dnn = dict(name='ims', subnet='192.168.100.0/24')
     expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
