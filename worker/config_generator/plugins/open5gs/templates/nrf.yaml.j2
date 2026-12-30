@@ -7,6 +7,7 @@ global:
     ue: 1024
 
 nrf:
+{% include 'open5gs/templates/tls.yaml.j2' %}
   serving:
 {% for o in operators %}
     - plmn_id:
@@ -15,5 +16,5 @@ nrf:
 {% endfor %}
   sbi:
     server:
-      - address: 127.0.0.10
+      - address: {{ sbi.nrf }}
         port: 7777

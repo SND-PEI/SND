@@ -39,6 +39,7 @@ def readme(spec) -> str:
         })
     return _env.get_template("readme.md.j2").render(
         spec=spec,
+        core=spec.core,
         dnns=derived.dnns,
         gnbs=derived.gnbs,
         operators=operators(derived.gnbs),

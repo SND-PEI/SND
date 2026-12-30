@@ -1,0 +1,17 @@
+logger:
+  file:
+    path: /var/log/open5gs/ausf.log
+
+global:
+  max:
+    ue: 1024
+
+ausf:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+  sbi:
+    server:
+      - address: {{ sbi.ausf }}
+        port: 7777
+    client:
+      scp:
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777

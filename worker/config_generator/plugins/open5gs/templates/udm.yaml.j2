@@ -7,15 +7,18 @@ global:
     ue: 1024
 
 udm:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+{% if home_public_key %}
   # Only our own key: the package's ones are the same in every Open5GS, so they hide nothing.
   hnet:
     - id: 1
       scheme: 1
       key: {{ home_key_path }}
+{% endif %}
   sbi:
     server:
-      - address: 127.0.0.12
+      - address: {{ sbi.udm }}
         port: 7777
     client:
       scp:
-        - uri: http://127.0.0.200:7777
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777

@@ -2,10 +2,14 @@
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.x509.oid import NameOID
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from worker.config_generator.derive import by_slice, derive, operators
@@ -21,6 +25,10 @@ SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 DELAY_LOSS = "/var/lib/snd/delay-loss.sh"
 # Core's private key to read the hidden IMSIs; only made when a UE group hides them.
 HOME_KEY = "/etc/open5gs/hnet/snd.key"
+# For TLS between the core's programs; only made when the plan asks for it.
+TLS_PATHS = {name: f"/etc/open5gs/tls/snd-{file}" for name, file in (("ca", "ca.crt"), ("cert", "core.crt"), ("key", "core.key"))}
+# Names of the core's programs, added to the VM's /etc/hosts by the deploy: with TLS, Open5GS doesn't accept IPs.
+TLS_HOSTS = "/var/lib/snd/hosts"
 # Run by the deploy once the UEs are up; only made when a UE has a network behind it.
 UE_NETWORKS = "/var/lib/snd/ue-networks.sh"
 # What snd-check compares the running network against.
@@ -44,12 +52,13 @@ ONE_VM_IPS = {"amf": "127.0.0.5", "upf": "127.0.0.7", "gnb": "127.0.0.1"}
 # 5G core programs that must be running (open5gs-<name>d).
 CORE_NFS = ["nrf", "scp", "ausf", "udm", "udr", "pcf", "nssf", "bsf", "amf", "smf", "upf"]
 
+# Where each one listens for the others (port 7777); the UPF only talks to the SMF, over another protocol.
+SBI_IPS = {"nrf": "127.0.0.10", "scp": "127.0.0.200", "ausf": "127.0.0.11", "udm": "127.0.0.12", "udr": "127.0.0.20",
+           "pcf": "127.0.0.13", "nssf": "127.0.0.14", "bsf": "127.0.0.15", "amf": "127.0.0.5", "smf": "127.0.0.4"}
+
 CORE_FILES = {
-    "/etc/open5gs/amf.yaml": f"{OPEN5GS}/amf.yaml.j2",
-    "/etc/open5gs/nrf.yaml": f"{OPEN5GS}/nrf.yaml.j2",
-    "/etc/open5gs/nssf.yaml": f"{OPEN5GS}/nssf.yaml.j2",
-    "/etc/open5gs/smf.yaml": f"{OPEN5GS}/smf.yaml.j2",
-    "/etc/open5gs/upf.yaml": f"{OPEN5GS}/upf.yaml.j2",
+    # All of them, also the ones that rarely change: a new deploy leaves nothing from the one before.
+    **{f"/etc/open5gs/{nf}.yaml": f"{OPEN5GS}/{nf}.yaml.j2" for nf in CORE_NFS},
     "/etc/nftables.d/snd-nat.nft": f"{OPEN5GS}/nat.nft.j2",
 }
 
@@ -72,6 +81,32 @@ def _new_home_key() -> tuple[str, str]:
     key = X25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     return pem.decode(), key.public_key().public_bytes_raw().hex()
+
+
+def _sbi_addresses(spec) -> dict[str, str]:
+    """Program -> where the others find it: its IP, or its name when they use TLS."""
+    return {nf: f"{nf}.snd.internal" for nf in SBI_IPS} if spec.core.tls else SBI_IPS
+
+
+def _new_certificate(names: list[str]) -> tuple[str, str, str]:
+    """A new CA and one certificate for the whole core, valid for these names: (CA, certificate, key) in PEM.
+    The package's ones are the same in every Open5GS, private keys included. The CA's own key is thrown away."""
+    def make(name, subject_key, issuer, issuer_key, *extensions):
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(issuer).public_key(subject_key.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(now - timedelta(days=1))  # the VM's clock can be a bit behind
+                .not_valid_after(now + timedelta(days=3650)))
+        for extension, critical in extensions:
+            cert = cert.add_extension(extension, critical)
+        return cert.sign(issuer_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
+
+    ca_key, key = (ec.generate_private_key(ec.SECP256R1()) for _ in range(2))
+    ca_name, name = (x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, text)]) for text in ("SND CA", "SND core"))
+    alt_names = x509.SubjectAlternativeName([x509.DNSName(n) for n in names])
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    return (make(ca_name, ca_key, ca_name, ca_key, (x509.BasicConstraints(ca=True, path_length=0), True)),
+            make(name, key, ca_name, ca_key, (alt_names, False)), pem.decode())
 
 
 def _ue_groups(derived):
@@ -141,6 +176,8 @@ def _expected(spec, derived) -> str:
         # The algorithms every UE must end up with; None = not chosen, so not checked.
         "nas_security": {"integrity": spec.core.integrity or "NIA2", "ciphering": spec.core.ciphering or "NEA0"}
         if spec.core.integrity or spec.core.ciphering else None,
+        # Name of each program that must only answer over TLS, and the CA to check it with; None = no TLS
+        "tls": {"ca": TLS_PATHS["ca"], "names": _sbi_addresses(spec)} if spec.core.tls else None,
         "t3512_seconds": spec.core.t3512_seconds,
         "ues": ues,
     }
@@ -196,6 +233,7 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     gnb_ip = gnb_ips(derived, ip["gnb"])
     hidden = any(ue.hide_imsi for ue in derived.ues)
     private_key, public_key = _new_home_key() if hidden else (None, None)
+    sbi = _sbi_addresses(spec)
     context = {
         "operators": operators(derived.gnbs),
         "gnbs": {g.id: g for g in derived.gnbs},
@@ -205,6 +243,9 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "derived": derived,
         "ip": ip,
         "gnb_ip": gnb_ip,
+        "sbi": sbi,
+        "scheme": "https" if spec.core.tls else "http",
+        "tls_paths": TLS_PATHS,
         "home_key_path": HOME_KEY,
         "home_public_key": public_key,
     }
@@ -215,7 +256,9 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
     files = {path: r(t) for path, t in CORE_FILES.items()}
     if hidden:
         files[HOME_KEY] = private_key
-        files["/etc/open5gs/udm.yaml"] = r(f"{OPEN5GS}/udm.yaml.j2")
+    if spec.core.tls:
+        files |= dict(zip(TLS_PATHS.values(), _new_certificate(list(sbi.values()))))
+        files[TLS_HOSTS] = "".join(f"{SBI_IPS[nf]} {name}\n" for nf, name in sbi.items())
     for dnn in derived.dnns:
         files[_tun_path(dnn.tun, "netdev")] = r(f"{OPEN5GS}/tun.netdev.j2", dnn=dnn)
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)

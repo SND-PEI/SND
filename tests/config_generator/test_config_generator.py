@@ -5,12 +5,13 @@ from pathlib import Path
 
 import pytest
 import yaml
+from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 
 from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, UE_NETWORKS, render
+from worker.config_generator.render import CORE_NFS, DELAY_LOSS, SBI_IPS, SUBSCRIBERS, TLS_HOSTS, UE_NETWORKS, render
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -412,3 +413,30 @@ def test_refused_operator(scenario):
     # the accepted one has to be listed too: the AMF refuses every operator that isn't
     assert access(files) == [{"plmn_id": {"mcc": "001", "mnc": "01"}}, {"plmn_id": other | {"reject_cause": "11"}}]
     assert [u["refused"] for u in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == [False, False, True, True]
+
+
+def test_tls_between_the_core_programs(scenario):
+    data = scenario("s1").model_dump()
+    load = lambda f: {nf: yaml.safe_load(f[f"/etc/open5gs/{nf}.yaml"])[nf] for nf in CORE_NFS if nf != "upf"}
+    data["core"]["tls"] = True
+    files = render(NetworkSpec.model_validate(data))
+
+    for nf, config in load(files).items():
+        # everyone offers and asks for TLS: one left in clear can't talk to the others
+        tls = config["default"]["tls"]
+        assert (tls["server"]["scheme"], tls["client"]["scheme"]) == ("https", "https")
+        assert "http://" not in files[f"/etc/open5gs/{nf}.yaml"]
+        name = config["sbi"]["server"][0]["address"]
+        assert f"{SBI_IPS[nf]} {name}\n" in files[TLS_HOSTS]
+        ca, cert = (x509.load_pem_x509_certificate(files[path].encode())
+                    for path in (tls["client"]["cacert"], tls["server"]["cert"]))
+        cert.verify_directly_issued_by(ca)
+        key = serialization.load_pem_private_key(files[tls["server"]["private_key"]].encode(), password=None)
+        assert key.public_key() == cert.public_key()
+        assert name in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+    # and nothing of it stays in the configs of a network without TLS
+    data["core"]["tls"] = False
+    plain = render(NetworkSpec.model_validate(data))
+    assert {nf: config["sbi"]["server"][0]["address"] for nf, config in load(plain).items()} == SBI_IPS
+    assert not any("default" in config for config in load(plain).values())
+    assert not any("https" in text or path.startswith("/etc/open5gs/tls/") for path, text in plain.items())

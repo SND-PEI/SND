@@ -1,0 +1,17 @@
+logger:
+  file:
+    path: /var/log/open5gs/scp.log
+
+global:
+  max:
+    ue: 1024
+
+scp:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+  sbi:
+    server:
+      - address: {{ sbi.scp }}
+        port: 7777
+    client:
+      nrf:
+        - uri: {{ scheme }}://{{ sbi.nrf }}:7777

@@ -170,3 +170,18 @@ def test_refused_ues(monkeypatch):
     results = snd_check.check({"ues": ues}, 0, ["ue"])
     assert [(c["name"], c["target"], c["passed"]) for c in results] == [
         ("ue_refused", "1", True), ("ue_refused", "2", False), ("ue_refused", "3", False)]
+
+
+def test_t3512_is_only_checked_while_it_runs(monkeypatch):
+    # as printed by nr-cli: the UE's timer runs once; checks run again hours later must not call it a fault
+    def passed(timers, minutes_up):
+        monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, timers))
+        monkeypatch.setattr(snd_check, "running_for", lambda unit: minutes_up * 60)
+        monkeypatch.setattr(snd_check, "journal", lambda unit: "")
+        monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+        results = snd_check.check({"t3512_seconds": 600, "ues": [{"imsi": "1", "group": "g", "dnns": []}]}, 0, ["ue"])
+        return [c["passed"] for c in results if c["name"] == "t3512"]
+    assert passed("T3511: .\nT3512: rem[526] int[600]\n", 1) == [True]
+    assert passed("T3511: .\nT3512: rem[526] int[540]\n", 1) == [False]
+    assert passed("T3511: .\nT3512: .\n", 1) == [False]
+    assert passed("T3511: .\nT3512: .\n", 11) == []

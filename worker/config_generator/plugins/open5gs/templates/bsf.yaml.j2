@@ -1,0 +1,17 @@
+logger:
+  file:
+    path: /var/log/open5gs/bsf.log
+
+global:
+  max:
+    ue: 1024
+
+bsf:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+  sbi:
+    server:
+      - address: {{ sbi.bsf }}
+        port: 7777
+    client:
+      scp:
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777

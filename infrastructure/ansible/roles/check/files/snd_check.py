@@ -15,6 +15,8 @@ import json
 import math
 import os
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -43,6 +45,12 @@ def journal(unit: str) -> str:
         return ""
     _, out = run("journalctl", f"_SYSTEMD_INVOCATION_ID={inv}", "-o", "cat", "--no-pager")
     return ANSI.sub("", out)
+
+
+def running_for(unit: str) -> float:
+    """Seconds since the unit started."""
+    _, started = run("systemctl", "show", unit, "-p", "ActiveEnterTimestampMonotonic", "--value")
+    return time.monotonic() - int(started) / 1e6
 
 
 class Waiter:
@@ -163,6 +171,17 @@ def t3512(timers: str) -> int | None:
     return int(found[1]) if found else None
 
 
+def tls_problem(name: str, ca: str) -> str:
+    """Why the core program with this name isn't talking TLS with a certificate of our CA; "" = it is."""
+    try:
+        context = ssl.create_default_context(cafile=ca)
+        context.set_alpn_protocols(["h2"])
+        with socket.create_connection((name, 7777), timeout=3) as plain, context.wrap_socket(plain, server_hostname=name):
+            return ""
+    except OSError as error:  # ssl's errors too
+        return str(error)
+
+
 def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
     """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
     server = subprocess.Popen(["timeout", "--kill-after=1", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
@@ -272,6 +291,12 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             _, state = run("systemctl", "is-active", f"open5gs-{nf}d")
             add("nf_running", nf, state.strip() == "active", state.strip())
 
+        # TLS between them; it is enough to look at who answers, a program without TLS can't talk to one that has it
+        if expected.get("tls"):
+            for nf, name in expected["tls"]["names"].items():
+                problem = tls_problem(name, expected["tls"]["ca"])
+                add("tls", nf, not problem, problem or "TLS with the network's own certificate")
+
         # Subscribers in MongoDB = UEs in the spec
         want = {ue["imsi"] for ue in expected["ues"]}
         have = subscriber_imsis()
@@ -357,6 +382,9 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         if expected.get("t3512_seconds"):
             for ue in {ue["group"]: ue for ue in reversed(expected["ues"])}.values():
                 got = t3512(run("nr-cli", f"imsi-{ue['imsi']}", "-e", "timers")[1])
+                # A UERANSIM UE is never idle, so its timer runs once and stops: after that there is nothing to see
+                if got is None and running_for(f"snd-ue@{ue['group']}") >= expected["t3512_seconds"]:
+                    continue
                 add("t3512", ue["imsi"], got == expected["t3512_seconds"], f"{got} s" if got else "the UE has no T3512")
 
         # Data connection per UE and DNN

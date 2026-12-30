@@ -25,11 +25,10 @@ All other `127.0.0.x` addresses stay: they are between the core's own programs, 
 {% if three_vms %}
 - 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
 - The placeholders above are replaced; the 3 VMs reach each other (SCTP 38412, GTP-U UDP 2152, UERANSIM UDP 4997)
-- NFs not in this archive keep package-default configs
 - Core VM has internet (NAT DNNs ping 8.8.8.8)
 {% else %}
 - Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units); nothing from an earlier deploy
-- Single host; NFs not in this archive keep package-default configs
+- Single host
 - VM has internet (NAT DNNs ping 8.8.8.8)
 {% endif %}
 
@@ -46,7 +45,11 @@ On the core VM:
 - [ ] 3. Tun interfaces: `sudo networkctl reload && sudo networkctl reconfigure {{ dnns | map(attribute="tun") | join(" ") }}`
 - [ ] 4. Forwarding: `sudo sysctl -w net.ipv4.ip_forward=1`
 - [ ] 5. NAT: `sudo nft -f /etc/nftables.d/snd-nat.nft`
-- [ ] 6. NFs, NRF first: `for nf in nrf udm nssf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
+{% if core.tls %}
+
+      names of the NFs, for TLS: `cat /var/lib/snd/hosts | sudo tee -a /etc/hosts`
+{% endif %}
+- [ ] 6. NFs, NRF first: `for nf in nrf scp ausf udm udr pcf nssf bsf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
 - [ ] 7. Wait for tun IPs: {% for d in dnns %}`ip -4 addr show {{ d.tun }}`{{ "; " if not loop.last }}{% endfor %}
 {% if dnns | selectattr("delay_ms") | list or dnns | selectattr("loss_percent") | list %}
 
@@ -82,7 +85,10 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% endif %}
 | Check | Pass |
 |-------|------|
-{% for g in groups %}
+{% for g in groups if g.refused %}
+| Refused operator, {{ g.id }} | `Initial Registration failed [PLMN_NOT_ALLOWED]` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`); no other row applies |
+{% endfor %}
+{% for g in groups if not g.refused %}
 | Registration, {{ g.id }} | `Initial Registration is successful` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`) |
 | PDU sessions, {{ g.id }} | namespaces {% for ns in g.namespaces %}`{{ ns }}`{{ ", " if not loop.last }}{% endfor %} (+1 IMSI per UE; `ip netns`) |
 {% for dnn, ip in g.fixed_ips.items() %}
@@ -102,10 +108,19 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% for d in dnns if d.delay_ms or d.loss_percent %}
 | Simulated delay / loss, {{ d.name }} | `tc qdisc show dev {{ d.tun }}` shows netem{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }} |
 {% endfor %}
-{% for g in groups if g.imei_sv %}
+{% if core.ciphering or core.integrity %}
+| Encryption and integrity | UE log `Selected integrity[{{ (core.integrity or "NIA2")[3:] }}] ciphering[{{ (core.ciphering or "NEA0")[3:] }}]` |
+{% endif %}
+{% if core.t3512_seconds %}
+| T3512 | `sudo nr-cli imsi-<imsi> -e timers` shows `T3512: ... int[{{ core.t3512_seconds }}]` (until it runs out) |
+{% endif %}
+{% if core.tls %}
+| TLS between the NFs | `curl --http2 --cacert /etc/open5gs/tls/snd-ca.crt https://nrf.snd.internal:7777` connects; the same with `http://` does not |
+{% endif %}
+{% for g in groups if g.imei_sv and not g.refused %}
 | IMEI, {{ g.id }} | `mongosh open5gs --eval 'db.subscribers.findOne({imsi: "{{ g.first_imsi }}"}).imeisv'` gives {{ g.imei_sv }} |
 {% endfor %}
-{% for g in groups if g.hide_imsi %}
+{% for g in groups if g.hide_imsi and not g.refused %}
 | Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl -u open5gs-amfd`), only `-1-1-` ones |
 {% endfor %}
 {% for d in dnns %}
@@ -114,7 +129,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% endfor %}
 {% endfor %}
 {% if multi_slice %}
-{% for g in groups %}
+{% for g in groups if not g.refused %}
 | Slice, {{ g.id }} | AMF log {% for s in g.slices_log %}`S_NSSAI[{{ s }}]`{{ ", " if not loop.last }}{% endfor %} per SUPI (`sudo journalctl -u open5gs-amfd`) |
 {% endfor %}
 {% endif %}

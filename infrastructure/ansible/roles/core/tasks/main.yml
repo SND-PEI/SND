@@ -87,12 +87,19 @@
   ansible.builtin.command: nft -f /etc/nftables.d/snd-nat.nft
   changed_when: true
 
-# NRF first: the other NFs register with it.
+# With TLS the NFs call each other by name. Harmless if a later deploy doesn't use them.
+- name: Add the names of the NFs
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    block: "{{ lookup('file', files_dir ~ '/var/lib/snd/hosts') }}"
+  when: (files_dir ~ '/var/lib/snd/hosts') is file
+
+# NRF first: the other NFs register with it, through the SCP.
 - name: Restart NFs in order
   ansible.builtin.systemd_service:
     name: "open5gs-{{ item }}d"
     state: restarted
-  loop: [nrf, udm, nssf, upf, smf, amf]
+  loop: [nrf, scp, ausf, udm, udr, pcf, nssf, bsf, upf, smf, amf]
 
 # A tun gets its IP only once the UPF has opened it, so wait after the restart.
 - name: Wait for tun interfaces
