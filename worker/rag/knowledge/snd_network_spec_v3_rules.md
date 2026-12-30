@@ -19,6 +19,12 @@ At the root of `NetworkSpec`:
 - `core` (`CoreSpec`):
   - `profile`: literal `"open5gs-5g-sa"`.
   - `vm_id`: must match an existing `virtual_machines[i].id`.
+  - `ciphering`: optional `"NEA0"`, `"NEA1"`, `"NEA2"` or `"NEA3"`, the encryption of the NAS messages between the UEs and the core (NEA0 = none, NEA1 = SNOW 3G, NEA2 = AES, NEA3 = ZUC); `null` = none. It does not cover the users' data.
+  - `integrity`: optional `"NIA1"`, `"NIA2"` or `"NIA3"`, the protection of those messages against changes; `null` = NIA2. NIA0 (none) is not accepted: UEs refuse it outside emergency calls.
+  - `tls`: optional boolean (default `false`). `true` makes the network functions talk to each other over TLS (HTTPS on the SBI), with a CA and a certificate SND generates on each deploy; they are never part of the plan.
+  - `network_name`: optional name the core sends to the UEs, the one a phone shows; up to 64 characters, starting with a letter or digit. Allowed: `A-Z`, `a-z`, `0-9`, space, `.`, `_` and `-`; accents are not. `null` = Open5GS.
+  - `t3512_seconds`: optional periodic registration timer (T3512) in seconds: `30` to `930` in steps of 30, up to `1860` in steps of 60, up to `18600` in steps of 600, up to `111600` in steps of 3600; `null` = 540. The format of the message can't carry other values and the AMF does not start with them. UERANSIM UEs receive it but never go idle, so they don't send the periodic update.
+  - `refused_operators`: optional list of `{mcc, mnc}`. The AMF rejects the registration of the UEs of these operators with cause 11 (PLMN not allowed). Each must be the operator of a gNB of the plan, without repetitions, and at least one UE group must be on an accepted operator.
 
 ## Slices and Data Networks (`slices`, `dnns`)
 - `slices` (non-empty list of `SliceSpec` objects):

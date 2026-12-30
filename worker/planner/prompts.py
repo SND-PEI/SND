@@ -116,6 +116,16 @@ never write, ask for or show a key. Different keys for each UE = one group per U
 Use only IMEIs the user gives; if they want one and do not give it, ask for it.
 - networks_behind on the UE group: [{"dnn_name", "subnet"}], networks of devices behind the UE, which works as their router; only in groups
 with count 1, at most 8 per DNN. They reach what that DNN reaches. Choose a free private subnet if the user does not give one.
+- ciphering on the core: encryption of the messages between UEs and core, "NEA1" (SNOW), "NEA2" (AES) or "NEA3" (ZUC); "NEA0" = none. null = none.
+"Encrypt the signalling" without an algorithm = NEA2. It does not encrypt the users' data.
+- integrity on the core: "NIA1", "NIA2" (AES) or "NIA3"; null = NIA2. It cannot be turned off: UEs refuse a network without integrity.
+- tls on the core: true = the core's programs (network functions) talk to each other over TLS. SND generates the certificates: never write or ask for one.
+- network_name on the core: the name a phone shows; up to 64 characters. Allowed: A-Z, a-z, 0-9, space, dot, dash
+and underscore ("Campus 5G" is valid); accents are not. It is not the name of the plan (name).
+- t3512_seconds on the core: the periodic registration timer, always in seconds. Only 30 to 930 in steps of 30, up to 1860 in steps of 60, up to 18600 (310 min)
+in steps of 600, up to 111600 (31 h) in steps of 3600. If the user asks for another value, do not round it silently: ask, giving the nearest valid ones.
+- refused_operators on the core: [{"mcc", "mnc"}], operators whose UEs the core turns away. Each one must be the operator of a gNB of the plan, and at
+least one UE group must stay on an accepted operator: to show a refusal, use one gNB and one UE group per operator (so layout (a)).
 If the user asks for guaranteed speed, priority or a maximum latency, explain that it is not possible and ask for clarification.
 If the user asks for 2 VMs, more than 3, or another layout (e.g. UE groups on different
 VMs), ask for clarification proposing 1 or 3 VMs. There are never VMs without services.
