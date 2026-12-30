@@ -293,8 +293,8 @@ The diagnosis does not repair JSON automatically or accept invalid plans.
 
 ## Alignment with the deployment
 
-The contract accepts 1 to 11 gNBs (several only on one VM), safe IDs/DNN names, at most 1024 UEs per group and
-in total, and a capacity per DNN of `num_addresses - 3`, or of its `ip_range`. The Planner's proposal
+The contract accepts 1 to 11 gNBs (several only on one VM), safe IDs/DNN names, at most 512 UEs per group and 1024 in
+total, and a capacity per DNN of `num_addresses - 3`, or of its `ip_range`. The Planner's proposal
 uses one VM or three VMs (core / gNB / UEs), the only layouts the deploy accepts
 (`worker/config_generator/render.py`, `vm_count`). The four scenarios s1–s4 are loaded and validated to
 build the examples of the prompt; explicit requests win over the examples.

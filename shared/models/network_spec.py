@@ -15,6 +15,8 @@ from pydantic import (
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 MAX_UES = 1024
+# nr-ue doesn't start with more; each group is one nr-ue.
+MAX_UES_PER_GROUP = 512
 # Open5GS 2.8.0 limits: with 5 DNNs on the same slice of a UE, or 9 slices on a UE, the UDR crashes;
 # with 16 DNNs in the network the SMF doesn't start.
 MAX_DNNS_PER_UE_SLICE = 4
@@ -170,7 +172,7 @@ class NetworkBehindSpec(ContractModel):
 class UeGroupSpec(ContractModel):
     id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_UE_GROUP_ID)]
     implementation: Literal["ueransim"]
-    count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
+    count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES_PER_GROUP)]
     vm_id: Identifier
     dnn_names: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_DNNS)]
     gnb_id: Identifier | None = Field(

@@ -114,7 +114,7 @@ def test_total_limit_across_groups():
     data['ue_groups'][0]['count'] = 512
     data['ue_groups'].append({**data['ue_groups'][0], 'id': 'second', 'count': 512})
     NetworkSpec.model_validate(data)
-    data['ue_groups'][1]['count'] = 513
+    data['ue_groups'].append({**data['ue_groups'][0], 'id': 'third', 'count': 1})
     with pytest.raises(ValidationError, match='1024'):
         NetworkSpec.model_validate(data)
 

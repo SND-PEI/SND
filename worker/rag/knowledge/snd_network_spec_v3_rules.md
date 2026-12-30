@@ -45,7 +45,7 @@ At the root of `NetworkSpec`:
 - `ue_groups` (non-empty list of `UeGroupSpec` objects):
   - `id`: unique UE group identifier string (for example, `"ue-group-1"` or `"ues"`).
   - `implementation`: literal `"ueransim"`.
-  - `count`: strict positive integer (`1..1024`) representing the number of UEs in the group.
+  - `count`: strict positive integer (`1..512`) representing the number of UEs in the group.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
   - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve every slice the group uses.
   - `dnn_names`: list of unique DNN names referencing existing `dnns[i].name`, one connection (PDU session) each. The slice of each connection is its DNN's `slice_id`, so one UE can use several slices: at most `8` slices per group and `4` DNNs of the same slice.
@@ -58,7 +58,7 @@ At the root of `NetworkSpec`:
 
 MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 11 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters, UE group ids
-and gNB ids at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
+and gNB ids at most 32. Each UE group is limited to 512 UEs (UERANSIM's limit) and the sum of all groups to 1024.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
 (network, gateway and broadcast), or the size of its `ip_range`. A /30 fits one UE, a /29 fits five.
 Open5GS allows at most 4 DNNs per slice of a UE and 8 slices per UE (with 5 or 9 the UDR

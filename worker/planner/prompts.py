@@ -143,8 +143,8 @@ references to existing VMs, slices and DNNs; at most 8 slices per UE group and 4
 all the slices of each group served by that group's gNB; unique SST/SD combinations (SD is case-insensitive);
 SD FFFFFF and TAC 0xFFFFFE forbidden; private RFC1918 IPv4 subnets, prefix <=30, no overlap between DNNs and no overlap with 10.255.0.0/16 or 192.168.122.0/24 (VM networks).
 The subnets in networks_behind follow the same rules and do not overlap any DNN or each other. IMEIs are not repeated.
-From 1 to 11 gNBs; with several, gnb_id is required on every UE group; IDs and DNN names: ^[a-z0-9][a-z0-9-]*$; DNN name up to 63 characters, UE group and gNB id up to 32. At most 1024 UEs
-per group and in total. Each DNN fits num_addresses - 3 UEs (network, gateway, broadcast), or those of its ip_range.
+From 1 to 11 gNBs; with several, gnb_id is required on every UE group; IDs and DNN names: ^[a-z0-9][a-z0-9-]*$; DNN name up to 63 characters, UE group and gNB id up to 32. At most 512 UEs
+per group and 1024 in total; for more than 512 equal UEs, use several groups. Each DNN fits num_addresses - 3 UEs (network, gateway, broadcast), or those of its ip_range.
 Fixed IPs and ip_range lie between the second IP of the subnet (.2 in a /24; the first is the gateway) and the last one before the broadcast;
 the fixed ones of different groups do not overlap; a DNN with fixed IPs always keeps one automatic IP free.
 At most 15 DNNs in the network (Open5GS limits). If the user asks for more,
