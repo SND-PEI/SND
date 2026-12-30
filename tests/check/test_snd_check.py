@@ -148,3 +148,14 @@ def test_slice_is_checked_per_connection(monkeypatch):
     monkeypatch.setattr(snd_check, "journal", lambda unit: log)
     results = snd_check.check({"nfs": [], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
     assert {c["target"]: c["passed"] for c in results if c["name"] == "slice"} == {"1/a": True, "1/b": True, "1/c": False}
+
+
+def test_encryption_of_each_ue(monkeypatch):
+    # UE 1 registered twice (the last one counts), UE 2 ended up without encryption, UE 3 never got that far
+    log = ("[1|nas] Selected integrity[2] ciphering[0]\n[1|nas] Selected integrity[3] ciphering[2]\n"
+           "[2|nas] Selected integrity[3] ciphering[0]\n")
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
+    monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+    ues = [{"imsi": imsi, "group": "g", "dnns": []} for imsi in "123"]
+    results = snd_check.check({"nas_security": {"integrity": "NIA3", "ciphering": "NEA2"}, "ues": ues}, 0, ["ue"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "nas_security"} == {"1": True, "2": False, "3": False}

@@ -133,7 +133,14 @@ def _expected(spec, derived) -> str:
         }
         for ue in derived.ues
     ]
-    data = {"nfs": CORE_NFS, "gnbs": [g.id for g in spec.gnbs], "ues": ues}
+    data = {
+        "nfs": CORE_NFS,
+        "gnbs": [g.id for g in spec.gnbs],
+        # The algorithms every UE must end up with; None = not chosen, so not checked.
+        "nas_security": {"integrity": spec.core.integrity or "NIA2", "ciphering": spec.core.ciphering or "NEA0"}
+        if spec.core.integrity or spec.core.ciphering else None,
+        "ues": ues,
+    }
     return json.dumps(data, indent=2) + "\n"
 
 
@@ -190,6 +197,7 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "operators": operators(derived.gnbs),
         "gnbs": {g.id: g for g in derived.gnbs},
         "slices": spec.slices,
+        "core": spec.core,
         "derived": derived,
         "ip": ip,
         "gnb_ip": gnb_ip,

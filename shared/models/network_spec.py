@@ -104,6 +104,11 @@ class CoreSpec(ContractModel):
     # The profile is the whole core; the LLM doesn't choose its functions.
     profile: Literal["open5gs-5g-sa"]
     vm_id: Identifier
+    # NEA0 = no encryption. NIA0 (no integrity) is only for emergency calls: the UEs refuse it.
+    ciphering: Literal["NEA0", "NEA1", "NEA2", "NEA3"] | None = Field(
+        default=None, description="Encryption of the messages between the UEs and the core; null = NEA0, none.")
+    integrity: Literal["NIA1", "NIA2", "NIA3"] | None = Field(
+        default=None, description="Protection of those messages against changes; null = NIA2.")
 
 
 class SliceSpec(ContractModel):

@@ -372,3 +372,17 @@ def test_network_behind_a_ue(scenario):
     expected = json.loads(files["/var/lib/snd/expected.json"])["ues"]
     assert [u["dnns"][0]["networks_behind"] for u in expected] == [
         [{"subnet": "10.99.0.0/24", "address": "10.99.0.1"}], [{"subnet": "10.98.0.0/28", "address": "10.98.0.1"}]]
+
+
+def test_encryption_and_integrity(scenario):
+    data = scenario("s1").model_dump()
+    plain = render(NetworkSpec.model_validate(data))
+    data["core"] |= {"ciphering": "NEA2", "integrity": "NIA3"}
+    files = render(NetworkSpec.model_validate(data))
+    security = lambda f: yaml.safe_load(f["/etc/open5gs/amf.yaml"])["amf"]["security"]
+    wanted = lambda f: json.loads(f["/var/lib/snd/expected.json"])["nas_security"]
+
+    # only the chosen one: with a list, the AMF could fall back to no encryption
+    assert security(files) == {"integrity_order": ["NIA3"], "ciphering_order": ["NEA2"]}
+    assert wanted(files) == {"integrity": "NIA3", "ciphering": "NEA2"}
+    assert security(plain)["ciphering_order"][0] == "NEA0" and wanted(plain) is None

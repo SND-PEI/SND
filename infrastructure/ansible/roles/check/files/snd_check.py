@@ -151,6 +151,12 @@ def imsis_in_clear(amf_log: str) -> set[str]:
     return {"".join(m) for m in re.findall(r"suci-0-(\d+)-(\d+)-\d+-0-0-(\d+)", amf_log)}
 
 
+def chosen_algorithms(ue_log: list[str]) -> dict[str, str] | None:
+    """NAS algorithms of the UE's last security set-up, from its log; None = there was none."""
+    found = re.findall(r"Selected integrity\[(\d)\] ciphering\[(\d)\]", "\n".join(ue_log))
+    return {"integrity": f"NIA{found[-1][0]}", "ciphering": f"NEA{found[-1][1]}"} if found else None
+
+
 def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
     """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
     server = subprocess.Popen(["timeout", "--kill-after=1", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
@@ -311,15 +317,25 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         for ue in expected["ues"]:
             group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
 
-        def registered(ue):
+        def ue_log(ue):
             # nr-ue tags lines with the IMSI only when it runs more than one UE.
             tag = f"[{ue['imsi']}|nas]" if group_size[ue["group"]] > 1 else "[nas]"
-            return any(tag in line and "Initial Registration is successful" in line
-                       for line in journal(f"snd-ue@{ue['group']}").splitlines())
+            return [line for line in journal(f"snd-ue@{ue['group']}").splitlines() if tag in line]
+
+        def registered(ue):
+            return any("Initial Registration is successful" in line for line in ue_log(ue))
 
         for ue in expected["ues"]:
             ok = wait.until(lambda: registered(ue))
             add("ue_registered", ue["imsi"], ok, "" if ok else "no successful registration in UE log")
+
+        # Encryption and integrity algorithms the core chose for each UE
+        want = expected.get("nas_security")
+        if want:
+            for ue in expected["ues"]:
+                got = chosen_algorithms(ue_log(ue))
+                add("nas_security", ue["imsi"], got == want,
+                    f"{got['ciphering']}, {got['integrity']}" if got else "no algorithms in UE log")
 
         # Data connection per UE and DNN
         sessions = []  # (target, dnn, namespace) of every session, pinged below

@@ -12,6 +12,43 @@
           "pattern": "^[a-z0-9][a-z0-9-]*$",
           "title": "Vm Id",
           "type": "string"
+        },
+        "ciphering": {
+          "anyOf": [
+            {
+              "enum": [
+                "NEA0",
+                "NEA1",
+                "NEA2",
+                "NEA3"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Encryption of the messages between the UEs and the core; null = NEA0, none.",
+          "title": "Ciphering"
+        },
+        "integrity": {
+          "anyOf": [
+            {
+              "enum": [
+                "NIA1",
+                "NIA2",
+                "NIA3"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Protection of those messages against changes; null = NIA2.",
+          "title": "Integrity"
         }
       },
       "required": [
