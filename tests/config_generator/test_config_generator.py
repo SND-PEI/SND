@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from cryptography.hazmat.primitives import serialization
 
 from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
@@ -332,3 +333,19 @@ def test_imei(scenario):
     # the core gets the 14 digits of the device plus the software version, not the check digit
     assert (ue["imei"], ue["imeiSv"]) == ("490154203237518", "4901542032375100")
     assert [u["imei_sv"] for u in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == ["4901542032375100", None, None]
+
+
+def test_hidden_imsi_uses_our_own_key_pair(scenario):
+    data = scenario("s4").model_dump()
+    data["ue_groups"][0]["hide_imsi"] = True
+    files = render(NetworkSpec.model_validate(data))
+    load = lambda path: yaml.load(files[path], yaml.BaseLoader)
+    hidden, clear = load("/etc/ueransim/ue-ues-embb.yaml"), load("/etc/ueransim/ue-ues-urllc.yaml")
+    hnet = load("/etc/open5gs/udm.yaml")["udm"]["hnet"]
+
+    # the UEs encrypt with the public half of the only key the core has
+    assert [(k["id"], k["scheme"]) for k in hnet] == [(hidden["homeNetworkPublicKeyId"], hidden["protectionScheme"])] == [("1", "1")]
+    private = serialization.load_pem_private_key(files[hnet[0]["key"]].encode(), password=None)
+    assert private.public_key().public_bytes_raw().hex() == hidden["homeNetworkPublicKey"]
+    assert clear["protectionScheme"] == "0"
+    assert [ue["hide_imsi"] for ue in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == [True, True, False, False]

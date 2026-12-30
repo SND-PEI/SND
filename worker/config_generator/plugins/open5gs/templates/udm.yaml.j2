@@ -1,0 +1,21 @@
+logger:
+  file:
+    path: /var/log/open5gs/udm.log
+
+global:
+  max:
+    ue: 1024
+
+udm:
+  # Only our own key: the package's ones are the same in every Open5GS, so they hide nothing.
+  hnet:
+    - id: 1
+      scheme: 1
+      key: {{ home_key_path }}
+  sbi:
+    server:
+      - address: 127.0.0.12
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777

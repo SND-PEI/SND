@@ -372,6 +372,12 @@
           "default": null,
           "description": "Identity of the device, 15 digits; only in a group of 1 UE. null = UERANSIM's default.",
           "title": "Imei"
+        },
+        "hide_imsi": {
+          "default": false,
+          "description": "UEs encrypt their IMSI when they register, so it can't be read on the radio side; false = sent in clear.",
+          "title": "Hide Imsi",
+          "type": "boolean"
         }
       },
       "required": [

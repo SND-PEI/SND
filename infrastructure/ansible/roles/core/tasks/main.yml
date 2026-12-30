@@ -92,7 +92,7 @@
   ansible.builtin.systemd_service:
     name: "open5gs-{{ item }}d"
     state: restarted
-  loop: [nrf, nssf, upf, smf, amf]
+  loop: [nrf, udm, nssf, upf, smf, amf]
 
 # A tun gets its IP only once the UPF has opened it, so wait after the restart.
 - name: Wait for tun interfaces

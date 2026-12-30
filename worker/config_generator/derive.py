@@ -47,6 +47,7 @@ class Ue:
     uplink_mbps: int | None
     fixed_ips: dict[str, str]  # DNN name -> IP; the other DNNs give an automatic one
     imei: str | None  # None = UERANSIM's default
+    hide_imsi: bool
 
     @property
     def imei_sv(self) -> str | None:
@@ -138,6 +139,7 @@ def derive(spec) -> Derived:
                     uplink_mbps=group.uplink_mbps,
                     fixed_ips={f.dnn_name: str(f.first_ip + i) for f in group.fixed_ips},
                     imei=group.imei,
+                    hide_imsi=group.hide_imsi,
                 )
             )
             number += 1

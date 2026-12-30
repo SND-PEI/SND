@@ -145,6 +145,11 @@ def parse_slices(amf_log: str) -> dict[tuple[str, str], tuple[int, int]]:
     return slices
 
 
+def imsis_in_clear(amf_log: str) -> set[str]:
+    """IMSIs that UEs sent unencrypted (scheme 0) when they registered."""
+    return {"".join(m) for m in re.findall(r"suci-0-(\d+)-(\d+)-\d+-0-0-(\d+)", amf_log)}
+
+
 def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
     """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
     server = subprocess.Popen(["timeout", "--kill-after=1", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
@@ -397,6 +402,17 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             for imsi, imei_sv in devices.items():
                 got = stored.get(imsi, "none")
                 add("imei", imsi, got == imei_sv, f"core stored {got}" + ("" if got == imei_sv else f" instead of {imei_sv}"))
+
+        # Hidden IMSIs: the UE registered in the AMF's current run without ever sending its IMSI in clear
+        hidden = [ue["imsi"] for ue in expected["ues"] if ue.get("hide_imsi")]
+        if hidden:
+            wait.until(lambda: all(f"[imsi-{imsi}] Registration complete" in journal("open5gs-amfd") for imsi in hidden))
+            log = journal("open5gs-amfd")
+            clear = imsis_in_clear(log)
+            for imsi in hidden:
+                done = f"[imsi-{imsi}] Registration complete" in log
+                add("imsi_hidden", imsi, done and imsi not in clear,
+                    "IMSI sent in clear" if imsi in clear else "IMSI sent encrypted" if done else "no registration in AMF log")
 
         slices = wait.until(all_slices) or parse_slices(journal("open5gs-amfd"))
         for ue in expected["ues"]:

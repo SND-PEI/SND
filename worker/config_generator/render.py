@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from worker.config_generator.derive import by_slice, derive, operators
@@ -17,6 +19,8 @@ UERANSIM = "ueransim/templates"
 SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 # Run by the deploy once the tuns are up; only made when a DNN asks for delay or loss.
 DELAY_LOSS = "/var/lib/snd/delay-loss.sh"
+# Core's private key to read the hidden IMSIs; only made when a UE group hides them.
+HOME_KEY = "/etc/open5gs/hnet/snd.key"
 # What snd-check compares the running network against.
 EXPECTED = "/var/lib/snd/expected.json"
 
@@ -61,6 +65,13 @@ _env = Environment(
 )
 
 
+def _new_home_key() -> tuple[str, str]:
+    """A new key pair: private (PEM, for the core) and public (hex, for the UEs)."""
+    key = X25519PrivateKey.generate()
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    return pem.decode(), key.public_key().public_bytes_raw().hex()
+
+
 def _ue_groups(derived):
     """One entry per UE group: the first UE's values plus how many UEs."""
     groups = {}
@@ -77,6 +88,7 @@ def _ue_groups(derived):
                 "opc": ue.opc,
                 "imei": ue.imei,
                 "imei_sv": ue.imei_sv,
+                "hide_imsi": ue.hide_imsi,
                 "dnns": ue.dnns,
                 "downlink_mbps": ue.downlink_mbps,
                 "uplink_mbps": ue.uplink_mbps,
@@ -98,6 +110,7 @@ def _expected(spec, derived) -> str:
             "downlink_mbps": ue.downlink_mbps,
             "uplink_mbps": ue.uplink_mbps,
             "imei_sv": ue.imei_sv,
+            "hide_imsi": ue.hide_imsi,
             "dnns": [
                 {
                     "name": d.name,
@@ -168,6 +181,8 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         {"amf": addresses["core"], "upf": addresses["core"], "gnb": addresses["gnb"]}
     derived = derive(spec)
     gnb_ip = gnb_ips(derived, ip["gnb"])
+    hidden = any(ue.hide_imsi for ue in derived.ues)
+    private_key, public_key = _new_home_key() if hidden else (None, None)
     context = {
         "operators": operators(derived.gnbs),
         "gnbs": {g.id: g for g in derived.gnbs},
@@ -175,12 +190,17 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         "derived": derived,
         "ip": ip,
         "gnb_ip": gnb_ip,
+        "home_key_path": HOME_KEY,
+        "home_public_key": public_key,
     }
 
     def r(template, **extra):
         return _env.get_template(template).render(context, **extra)
 
     files = {path: r(t) for path, t in CORE_FILES.items()}
+    if hidden:
+        files[HOME_KEY] = private_key
+        files["/etc/open5gs/udm.yaml"] = r(f"{OPEN5GS}/udm.yaml.j2")
     for dnn in derived.dnns:
         files[_tun_path(dnn.tun, "netdev")] = r(f"{OPEN5GS}/tun.netdev.j2", dnn=dnn)
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
