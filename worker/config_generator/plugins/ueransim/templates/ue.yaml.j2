@@ -18,8 +18,8 @@ key: '{{ group.key }}'
 op: '{{ group.opc }}'
 opType: 'OPC'
 amf: '8000'
-imei: '356938035643803'
-imeiSv: '4370816125816151'
+imei: '{{ group.imei or '356938035643803' }}'
+imeiSv: '{{ group.imei_sv or '4370816125816151' }}'
 
 tunNetmask: '255.255.255.0'
 

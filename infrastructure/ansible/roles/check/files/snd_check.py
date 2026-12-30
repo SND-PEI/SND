@@ -230,6 +230,17 @@ def subscriber_imsis() -> set[str] | None:
         return None
 
 
+def stored_imeis() -> dict[str, str]:
+    """IMSI -> the device identity the core stored when the UE registered."""
+    _, out = run("mongosh", "open5gs", "--quiet", "--eval",
+                 'JSON.stringify(db.subscribers.find({}, {_id: 0, imsi: 1, imeisv: 1}).toArray())')
+    try:
+        # an empty list until the UE registers
+        return {s["imsi"]: s["imeisv"] for s in json.loads(out.strip().splitlines()[-1]) if s.get("imeisv")}
+    except (ValueError, IndexError):
+        return {}
+
+
 def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
     results = []
     wait = Waiter(timeout)
@@ -377,6 +388,15 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
             found = parse_slices(journal("open5gs-amfd"))
             return found if all((ue["imsi"], dnn["name"]) in found
                                 for ue in expected["ues"] for dnn in ue["dnns"]) else None
+
+        # IMEI of each device, as the core stored it
+        devices = {ue["imsi"]: ue["imei_sv"] for ue in expected["ues"] if ue.get("imei_sv")}
+        if devices:
+            wait.until(lambda: devices.keys() <= stored_imeis().keys())
+            stored = stored_imeis()
+            for imsi, imei_sv in devices.items():
+                got = stored.get(imsi, "none")
+                add("imei", imsi, got == imei_sv, f"core stored {got}" + ("" if got == imei_sv else f" instead of {imei_sv}"))
 
         slices = wait.until(all_slices) or parse_slices(journal("open5gs-amfd"))
         for ue in expected["ues"]:

@@ -46,6 +46,12 @@ class Ue:
     downlink_mbps: int | None  # speed limit of each connection; None = no limit
     uplink_mbps: int | None
     fixed_ips: dict[str, str]  # DNN name -> IP; the other DNNs give an automatic one
+    imei: str | None  # None = UERANSIM's default
+
+    @property
+    def imei_sv(self) -> str | None:
+        """What the core asks for and stores: the IMEI without its check digit, plus the software version (00)."""
+        return self.imei and self.imei[:14] + "00"
 
 
 @dataclass(frozen=True)
@@ -131,6 +137,7 @@ def derive(spec) -> Derived:
                     downlink_mbps=group.downlink_mbps,
                     uplink_mbps=group.uplink_mbps,
                     fixed_ips={f.dnn_name: str(f.first_ip + i) for f in group.fixed_ips},
+                    imei=group.imei,
                 )
             )
             number += 1

@@ -321,3 +321,14 @@ def test_group_with_its_own_key(scenario):
     assert keys == [(ue[0]["key"], ue[0]["op"])] * 2 + [(ue[1]["key"], ue[1]["op"])] * 2
     assert keys[2] == (DEFAULT_KEY, DEFAULT_OPC)
     assert keys[0][0] != DEFAULT_KEY and keys[0][1] != DEFAULT_OPC
+
+
+def test_imei(scenario):
+    data = scenario("s4").model_dump()
+    data["ue_groups"][0] |= {"count": 1, "imei": "490154203237518"}
+    files = render(NetworkSpec.model_validate(data))
+    ue = yaml.load(files["/etc/ueransim/ue-ues-embb.yaml"], yaml.BaseLoader)
+
+    # the core gets the 14 digits of the device plus the software version, not the check digit
+    assert (ue["imei"], ue["imeiSv"]) == ("490154203237518", "4901542032375100")
+    assert [u["imei_sv"] for u in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == ["4901542032375100", None, None]

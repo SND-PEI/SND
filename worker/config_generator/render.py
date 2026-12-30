@@ -75,6 +75,8 @@ def _ue_groups(derived):
                 "count": 1,
                 "key": ue.key,
                 "opc": ue.opc,
+                "imei": ue.imei,
+                "imei_sv": ue.imei_sv,
                 "dnns": ue.dnns,
                 "downlink_mbps": ue.downlink_mbps,
                 "uplink_mbps": ue.uplink_mbps,
@@ -95,6 +97,7 @@ def _expected(spec, derived) -> str:
             "group": ue.group_id,
             "downlink_mbps": ue.downlink_mbps,
             "uplink_mbps": ue.uplink_mbps,
+            "imei_sv": ue.imei_sv,
             "dnns": [
                 {
                     "name": d.name,

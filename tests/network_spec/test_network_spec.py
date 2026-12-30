@@ -216,3 +216,14 @@ def test_more_gnbs_than_open5gs_has_operators_for(plan):
     plan["gnbs"].append({**gnb, "id": "gnb-12"})  # the NRF crashes with 12 operators
     with pytest.raises(ValidationError, match="at most 11 items"):
         NetworkSpec.model_validate(plan)
+
+
+def test_imei_identifies_one_device(plan):
+    group = plan["ue_groups"][0]
+    plan["ue_groups"] = [{**group, "count": 1, "imei": "490154203237518"}, {**group, "id": "other", "count": 1, "imei": "356938035643809"}]
+    NetworkSpec.model_validate(plan)
+    for change, message in (({"count": 2}, "must have 1 UE"), ({"imei": "490154203237518"}, "Duplicate IMEI")):
+        bad = deepcopy(plan)
+        bad["ue_groups"][1] |= change
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate(bad)
