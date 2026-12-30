@@ -6,15 +6,12 @@
   when: "'core' not in group_names"
   changed_when: true
 
-# Stop UE groups from an earlier deploy and remove their files.
-# A UE killed hard leaves its namespace behind; the next UE with that IMSI would fail.
-- name: Stop old UE groups
-  ansible.builtin.shell: |
-    set -e
-    systemctl stop 'snd-ue@*' 2>/dev/null || true
-    ip netns list | awk '/^ueransim-/ {print $1}' | xargs -r -n1 ip netns delete
-    rm -f /etc/ueransim/ue-*.yaml /etc/ueransim/ue-*.env
-  changed_when: true
+# Copied on every deploy, so the VM template doesn't have to change.
+- name: Install UE service
+  ansible.builtin.copy:
+    src: snd-ue@.service
+    dest: /etc/systemd/system/snd-ue@.service
+    mode: "0644"
 
 - name: Copy UE configs
   ansible.builtin.copy:
@@ -28,6 +25,7 @@
   ansible.builtin.systemd_service:
     name: "snd-ue@{{ item | basename | regex_replace('^ue-(.*)\\.yaml$', '\\1') }}"
     state: started
+    daemon_reload: true
   with_fileglob: "{{ files_dir }}/etc/ueransim/ue-*.yaml"
 
 - name: Add the networks behind the UEs

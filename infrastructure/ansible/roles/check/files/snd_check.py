@@ -32,6 +32,7 @@ SLICE_LINE = re.compile(r"SUPI\[imsi-(\d+)\] DNN\[([^\]]+)\].*S_NSSAI\[SST:(\d+)
 # UERANSIM lets a bit more than the limit through (10 Mbit/s measured as ~12).
 SPEED_MARGIN = 1.3
 SPEED_LOCK = "/run/lock/snd-speed.lock"
+NAS_TAG = re.compile(r"\[(?:\d+\|)?nas\]")
 NO_SD = 0xFFFFFF  # what the AMF logs when a slice has no SD
 
 
@@ -377,10 +378,21 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
         for ue in expected["ues"] + refused:
             group_size[ue["group"]] = group_size.get(ue["group"], 0) + 1
 
+        # Log lines of each UE, read once per group. With hundreds of UEs a read takes seconds: one per UE would
+        # take the CPU from the network while it starts (the gNB crashed), so the next one waits 5 times as long.
+        logs = {}  # group -> (when to read again, {tag: lines})
+
         def ue_log(ue):
+            group = ue["group"]
+            if group not in logs or time.monotonic() >= logs[group][0]:
+                start, lines = time.monotonic(), {}
+                for line in journal(f"snd-ue@{group}").splitlines():
+                    if tag := NAS_TAG.search(line):
+                        lines.setdefault(tag[0], []).append(line)
+                end = time.monotonic()
+                logs[group] = (end + 5 * (end - start), lines)
             # nr-ue tags lines with the IMSI only when it runs more than one UE.
-            tag = f"[{ue['imsi']}|nas]" if group_size[ue["group"]] > 1 else "[nas]"
-            return [line for line in journal(f"snd-ue@{ue['group']}").splitlines() if tag in line]
+            return logs[group][1].get(f"[{ue['imsi']}|nas]" if group_size[group] > 1 else "[nas]", [])
 
         def registered(ue):
             return any("Initial Registration is successful" in line for line in ue_log(ue))

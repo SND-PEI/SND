@@ -31,7 +31,7 @@
 # The gNB service is copied by every deploy (gnb role).
 - name: Install UE service
   ansible.builtin.copy:
-    src: snd-ue@.service
+    src: "{{ role_path }}/../ue/files/snd-ue@.service"
     dest: /etc/systemd/system/
     mode: "0644"
 
