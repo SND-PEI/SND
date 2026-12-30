@@ -29,7 +29,9 @@ MAX_GNB_ID = 32
 # Each gNB can have its own operator and the Open5GS 2.8.0 NRF doesn't start with 12 or more.
 MAX_GNBS = 11
 # Open5GS accepts 16 address ranges per DNN; each block of fixed IPs can split one in two.
-MAX_FIXED_IP_GROUPS = 15
+MAX_RANGES = 16
+# Open5GS keeps room for 4 connections per UE of its global.max.ue; with one more the AMF stops.
+MAX_CONNECTIONS = 4 * MAX_UES
 # Open5GS ignores the ones after the 8th, on each connection.
 MAX_NETWORKS_BEHIND = 8
 # Above this snd-check's own pings stop being reliable.
@@ -38,7 +40,8 @@ MAX_LOSS_PERCENT = 20
 # Without a limit each connection already gets 1 Gbit/s.
 MAX_SPEED_MBPS = 1000
 MAX_NETWORK_NAME = 64
-# (step, longest) in seconds: the message to the UE has 5 bits for the number. With any other value the AMF doesn't start.
+# (step, longest) in seconds: the message to the UE has 5 bits for the number. (It could also
+# carry 32 to 62 s in steps of 2; left out.)
 T3512_STEPS = ((30, 31 * 30), (60, 31 * 60), (600, 31 * 600), (3600, 31 * 3600))
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
@@ -61,10 +64,10 @@ Tac = Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF), AfterValidator(rejec
 
 
 def reject_unsendable_t3512(value: int) -> int:
-    step = next(step for step, longest in T3512_STEPS if value <= longest)
-    if value % step:
-        raise ValueError(f"T3512 around {value} s must be a multiple of {step} s; "
-                         f"the nearest ones are {value - value % step} and {value - value % step + step}.")
+    allowed = [n for step, longest in T3512_STEPS for n in range(step, longest + 1, step)]
+    if value not in allowed:
+        raise ValueError(f"T3512 can't be {value} s; the nearest ones are {max(n for n in allowed if n < value)} "
+                         f"and {min(n for n in allowed if n > value)}.")
     return value
 
 
@@ -85,12 +88,27 @@ PrivateNetwork = Annotated[IPv4Network, AfterValidator(reject_unusable_network)]
 SpeedLimit = Annotated[int, Field(strict=True, ge=1, le=MAX_SPEED_MBPS)]
 
 
+def countable_ranges(first: IPv4Address, last: IPv4Address) -> list[tuple[IPv4Address, IPv4Address]]:
+    """Cut a range where Open5GS 2.8.0 can't count: on a PC its carry goes to the wrong byte of the address."""
+    pieces, start, end = [], int(first), int(last)
+    while start <= end:
+        # From x.x.x.5 it counts to the next .255; from x.x.5.0 to the next .255.255; ...
+        block = next((size for size in (2**8, 2**16, 2**24) if start % size), 2**24)
+        stop = min(end, start | (block - 1))
+        if stop % 256 == 255 and start % 256 == 0:  # it would take the first .0 as the end
+            stop -= 1
+        pieces.append((IPv4Address(start), IPv4Address(stop)))
+        start = stop + 1
+    return pieces
+
+
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
 class PlmnSpec(ContractModel):
-    mcc: Annotated[str, Field(pattern=r"^[0-9]{3}$")]
+    # 001 to 999: UERANSIM doesn't start with 000.
+    mcc: Annotated[str, Field(pattern=r"^([0-9]{2}[1-9]|[0-9][1-9][0-9]|[1-9][0-9]{2})$")]
     mnc: Annotated[str, Field(pattern=r"^[0-9]{2,3}$")]
 
 
@@ -262,7 +280,7 @@ class NetworkSpec(ContractModel):
                 break
         if start <= end:
             ranges.append((start, end))
-        return ranges
+        return [piece for first, last in ranges for piece in countable_ranges(first, last)]
 
     def automatic_room(self, dnn: DnnSpec) -> int:
         """How many UEs can have an automatic IP. With fixed IPs one is always left over: with no automatic
@@ -422,6 +440,10 @@ class NetworkSpec(ContractModel):
         total_ues = sum(group.count for group in self.ue_groups)
         if total_ues > MAX_UES:
             add_error(("ue_groups",), total_ues, f"At most {MAX_UES} total UEs are supported.")
+        connections = sum(group.count * len(group.dnn_names) for group in self.ue_groups)
+        if connections > MAX_CONNECTIONS:
+            add_error(("ue_groups",), connections,
+                      f"{connections} connections (UEs x their DNNs); at most {MAX_CONNECTIONS} are supported.")
         for index, group in enumerate(self.ue_groups):
             names = [fixed.dnn_name for fixed in group.fixed_ips]
             for fixed_index, name in enumerate(names):
@@ -470,9 +492,10 @@ class NetworkSpec(ContractModel):
                           f"The ip_range of DNN '{dnn.name}' must be an ascending range within {usable}.")
                 continue
             blocks = self.fixed_blocks(dnn)
-            if len(blocks) > MAX_FIXED_IP_GROUPS:
+            if (blocks or dnn.ip_range) and len(self.automatic_ranges(dnn)) > MAX_RANGES:
                 add_error(("dnns", index, "name"), dnn.name,
-                          f"DNN '{dnn.name}': at most {MAX_FIXED_IP_GROUPS} UE groups can have fixed IPs.")
+                          f"DNN '{dnn.name}': the fixed IPs leave the automatic ones in too many pieces for Open5GS; "
+                          f"put the fixed blocks next to each other (at most {MAX_RANGES} pieces).")
             for position, (group_index, first, last) in enumerate(blocks):
                 group = self.ue_groups[group_index]
                 location = ("ue_groups", group_index, "fixed_ips")

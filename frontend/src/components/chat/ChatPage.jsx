@@ -41,7 +41,7 @@ function getCoreRows(core) {
   return [
     core.ciphering && ['Encryption', core.ciphering === 'NEA0' ? 'NEA0 (none)' : core.ciphering],
     core.integrity && ['Integrity', core.integrity],
-    core.tls && ['TLS between core functions', 'enabled'],
+    core.tls && ['TLS between core functions', 'enabled (except the SMF-UPF link)'],
     core.network_name && ['Network name', core.network_name],
     core.t3512_seconds && ['T3512 timer', `${core.t3512_seconds} s`],
     core.refused_operators?.length > 0 && ['Refused operators', core.refused_operators.map((plmn) => `${plmn.mcc}/${plmn.mnc}`).join(', ')],

@@ -34,12 +34,10 @@ All other `127.0.0.x` addresses stay: they are between the core's own programs, 
 
 ## Tasks
 {% if three_vms %}
-On every VM:
-{% endif %}
+On the core VM (each VM gets only its own files: the core's private keys must not leave it):
+- [ ] 1. Copy files: `sudo cp -r etc/open5gs etc/systemd etc/nftables.d /etc/; sudo cp -r var /`
+{% else %}
 - [ ] 1. Copy files: `sudo cp -r etc var /`
-{% if three_vms %}
-
-On the core VM:
 {% endif %}
 - [ ] 2. Subscribers: `mongoimport --db open5gs --collection subscribers --jsonArray --drop --file /var/lib/snd/subscribers.json`
 - [ ] 3. Tun interfaces: `sudo networkctl reload && sudo networkctl reconfigure {{ dnns | map(attribute="tun") | join(" ") }}`
@@ -62,15 +60,17 @@ On the gNB VM and the UE VM (the template's Open5GS is not used there):
 - [ ] Stop Open5GS: `sudo systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod`
 
 On the gNB VM:
+- [ ] Copy files: `sudo mkdir -p /etc/ueransim; sudo cp etc/ueransim/gnb-* /etc/ueransim/`
 {% endif %}
 - [ ] 8. gNBs, always after the AMF restart (the template's `snd-gnb` unit reads another file, so run them directly):
 {% for g in gnbs %}
-      `sudo systemd-run --collect --unit=snd-gnb@{{ g.id }} /usr/local/bin/nr-gnb -c /etc/ueransim/gnb-{{ g.id }}.yaml`
+      `sudo systemctl stop snd-gnb@{{ g.id }}; sudo systemd-run --collect --unit=snd-gnb@{{ g.id }} /usr/local/bin/nr-gnb -c /etc/ueransim/gnb-{{ g.id }}.yaml`
       wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb@{{ g.id }} -f`{{ ", then start the next one" if not loop.last }}
 {% endfor %}
 {% if three_vms %}
 
 On the UE VM:
+- [ ] Copy files: `sudo mkdir -p /etc/ueransim /var/lib/snd; sudo cp etc/ueransim/ue-* /etc/ueransim/{% if dnns | selectattr("networks_behind") | list %}; sudo cp var/lib/snd/ue-networks.sh /var/lib/snd/{% endif %}`
 {% endif %}
 - [ ] 9. UEs: `sudo systemctl stop 'snd-ue@*'; sudo systemctl start {{ groups | map(attribute="unit") | join(" ") }}`
 {% if dnns | selectattr("networks_behind") | list %}
@@ -98,7 +98,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 | Speed limit, {{ g.id }} | {{ g.limits | join(", ") }} per connection (iperf3 shows up to ~20% more) |
 {% endif %}
 {% endfor %}
-{% for d in dnns %}
+{% for d in dnns if d.name in used_dnns %}
 {% if d.nat %}
 | {{ d.name }} | `sudo ip netns exec <ns> ping -c 3 8.8.8.8` succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
 {% else %}
@@ -115,7 +115,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 | T3512 | `sudo nr-cli imsi-<imsi> -e timers` shows `T3512: ... int[{{ core.t3512_seconds }}]` (until it runs out) |
 {% endif %}
 {% if core.tls %}
-| TLS between the NFs | `curl --http2 --cacert /etc/open5gs/tls/snd-ca.crt https://nrf.snd.internal:7777` connects; the same with `http://` does not |
+| TLS between the NFs (not SMF-UPF, which use PFCP) | `curl --http2 --cacert /etc/open5gs/tls/snd-ca.crt https://nrf.snd.internal:7777` connects; the same with `http://` does not |
 {% endif %}
 {% for g in groups if g.imei_sv and not g.refused %}
 | IMEI, {{ g.id }} | `mongosh open5gs --eval 'db.subscribers.findOne({imsi: "{{ g.first_imsi }}"}).imeisv'` gives {{ g.imei_sv }} |
@@ -124,7 +124,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 | Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl -u open5gs-amfd`), only `-1-1-` ones |
 {% endfor %}
 {% for d in dnns %}
-{% for n in d.networks_behind %}
+{% for n in d.networks_behind if n.imsi not in refused_imsis %}
 | Network behind a UE, {{ n.subnet }} | in the UE's {{ d.name }} namespace, `ping -I {{ n.address }} {{ "8.8.8.8" if d.nat else d.gateway }}` succeeds |
 {% endfor %}
 {% endfor %}

@@ -41,9 +41,11 @@ def readme(spec) -> str:
         spec=spec,
         core=spec.core,
         dnns=derived.dnns,
+        used_dnns={d.name for ue in derived.ues if not ue.refused for d in ue.dnns},
         gnbs=derived.gnbs,
         operators=operators(derived.gnbs),
         groups=groups,
+        refused_imsis={ue.imsi for ue in derived.ues if ue.refused},
         ue_count=len(derived.ues),
         multi_slice=len(spec.slices) > 1,
         three_vms=vm_count(spec) == 3,  # no VMs here: the README lists the placeholder addresses
@@ -54,8 +56,15 @@ def config_zip(spec) -> bytes:
     files = render(spec)
     del files[EXPECTED]  # only snd-check reads it
     files["/README.md"] = readme(spec)
+    return make_zip(files)
+
+
+def make_zip(files: dict[str, str]) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for path in sorted(files):
-            z.writestr(zipfile.ZipInfo(path.lstrip("/"), _DATE), files[path])
+            info = zipfile.ZipInfo(path.lstrip("/"), _DATE)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16  # as a deploy copies them; the default (0600) hides them from Open5GS
+            z.writestr(info, files[path])
     return buf.getvalue()

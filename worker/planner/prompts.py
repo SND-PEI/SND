@@ -103,12 +103,14 @@ slices, put DNNs of those slices in the same group; do not create one group per 
 OPTIONS (fill in only what the user asks for; otherwise null, or an empty list for fixed_ips):
 - downlink_mbps / uplink_mbps on the UE group: speed limit of each connection of each UE, in whole Mbit/s,
 from 1 to 1000. "Limit to 10 Mbit/s" without a direction = both. There is no limit on the total of a UE or on a DNN:
-UEs or DNNs with different limits need different groups.
+UEs with different limits need different groups. The limit is the same on all the DNNs of a UE: if the user wants different
+limits on two DNNs of the same UE, explain that it is not possible and ask for clarification.
 - fixed_ips on the UE group: [{"dnn_name", "first_ip"}]; the first UE gets first_ip and the others the IPs that follow.
 For IPs that are not consecutive, create one group per block.
 - ip_range on the DNN: {"first_ip", "last_ip"}, the part of the subnet automatic IPs come from; fixed ones may be outside it.
 - delay_ms (1 to 1000) and loss_percent (0.1 to 20) on the DNN: simulated delay and loss on the traffic towards the UEs, to test
-applications on a bad network. They apply to the whole DNN; for only some UEs, create another DNN. Do not use them because a slice is URLLC or mMTC.
+applications on a bad network. They apply to the whole DNN,
+except to the traffic between two UEs of that DNN, which the UPF switches itself; for only some UEs, create another DNN. Do not use them because a slice is URLLC or mMTC.
 - own_key on the UE group: true = the SIMs of the group have a secret key of their own, shared by the whole group. SND generates it:
 never write, ask for or show a key. Different keys for each UE = one group per UE.
 - hide_imsi on the UE group: true = its UEs encrypt their IMSI (SUCI) when they register. SND generates the network's key.
@@ -119,7 +121,8 @@ with count 1, at most 8 per DNN. They reach what that DNN reaches. Choose a free
 - ciphering on the core: encryption of the messages between UEs and core, "NEA1" (SNOW), "NEA2" (AES) or "NEA3" (ZUC); "NEA0" = none. null = none.
 "Encrypt the signalling" without an algorithm = NEA2. It does not encrypt the users' data.
 - integrity on the core: "NIA1", "NIA2" (AES) or "NIA3"; null = NIA2. It cannot be turned off: UEs refuse a network without integrity.
-- tls on the core: true = the core's programs (network functions) talk to each other over TLS. SND generates the certificates: never write or ask for one.
+- tls on the core: true = the core's programs (network functions) talk to each other over TLS (HTTPS). It does not cover the SMF-UPF link (PFCP), nor gNB-core or user data:
+if the user asks to encrypt one of those, say it is not possible. SND generates the certificates: never write or ask for one.
 - network_name on the core: the name a phone shows; up to 64 characters. Allowed: A-Z, a-z, 0-9, space, dot, dash
 and underscore ("Campus 5G" is valid); accents are not. It is not the name of the plan (name).
 - t3512_seconds on the core: the periodic registration timer, always in seconds. Only 30 to 930 in steps of 30, up to 1860 in steps of 60, up to 18600 (310 min)
@@ -154,9 +157,11 @@ all the slices of each group served by that group's gNB; unique SST/SD combinati
 SD FFFFFF and TAC 0xFFFFFE forbidden; private RFC1918 IPv4 subnets, prefix <=30, no overlap between DNNs and no overlap with 10.255.0.0/16 or 192.168.122.0/24 (VM networks).
 The subnets in networks_behind follow the same rules and do not overlap any DNN or each other. IMEIs are not repeated.
 From 1 to 11 gNBs; with several, gnb_id is required on every UE group; IDs and DNN names: ^[a-z0-9][a-z0-9-]*$; DNN name up to 63 characters, UE group and gNB id up to 32. At most 512 UEs
-per group and 1024 in total; for more than 512 equal UEs, use several groups. Each DNN fits num_addresses - 3 UEs (network, gateway, broadcast), or those of its ip_range.
+per group and 1024 in total; for more than 512 equal UEs, use several groups. At most 4096 connections in total (UEs x their DNNs). Each DNN fits num_addresses - 3 UEs (network, gateway, broadcast);
+with ip_range, the UEs without fixed IPs must fit in it (those with fixed IPs do not count).
 Fixed IPs and ip_range lie between the second IP of the subnet (.2 in a /24; the first is the gateway) and the last one before the broadcast;
 the fixed ones of different groups do not overlap; a DNN with fixed IPs always keeps one automatic IP free.
+Many separate blocks of fixed IPs cut the automatic IPs in too many pieces (at most 16): put the blocks next to each other.
 At most 15 DNNs in the network (Open5GS limits). If the user asks for more,
 explain the limit and ask for clarification; never drop DNNs silently.
 Required JSON contract:

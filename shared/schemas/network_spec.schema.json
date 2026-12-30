@@ -311,7 +311,7 @@
       "additionalProperties": false,
       "properties": {
         "mcc": {
-          "pattern": "^[0-9]{3}$",
+          "pattern": "^([0-9]{2}[1-9]|[0-9][1-9][0-9]|[1-9][0-9]{2})$",
           "title": "Mcc",
           "type": "string"
         },
