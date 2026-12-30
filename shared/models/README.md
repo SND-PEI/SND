@@ -66,7 +66,8 @@ A group with `count: 10` represents ten UEs that share the VM and the DNNs.
 The total number of UEs is `sum(group.count for group in spec.ue_groups)`.
 The Config Generator generates unique IMSIs and credentials for
 each UE and uses them consistently in the UERANSIM files and in the core's
-subscribers. The Planner does not fill in these credentials.
+subscribers. The Planner does not fill in these credentials: `own_key` and
+`hide_imsi` only ask for generated ones.
 The `count` values are not a list of subscribers already provisioned.
 
 ## Validation and errors
@@ -89,6 +90,7 @@ Once the fields pass structural validation, the plan validator checks:
 - Unique SST + SD combination.
 - Up to 8 slices per UE and 4 DNNs per slice, and those slices served by the group's gNB.
 - Address ranges and fixed IPs inside the subnet, without overlaps and with room for every UE.
+- An IMEI or a network behind a UE only in groups of 1 UE; no repeated IMEI, and no overlap between those networks and the DNNs.
 
 Consistency problems are collected and returned in a single
 `ValidationError`, with one location per field. For example:

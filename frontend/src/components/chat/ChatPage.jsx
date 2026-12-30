@@ -30,6 +30,10 @@ function getGroupOptions(group) {
     group.downlink_mbps && `Download limit: ${group.downlink_mbps} Mbit/s per connection`,
     group.uplink_mbps && `Upload limit: ${group.uplink_mbps} Mbit/s per connection`,
     ...(group.fixed_ips ?? []).map((fixed) => `Fixed IPs on ${fixed.dnn_name}: from ${fixed.first_ip}`),
+    group.own_key && 'Own SIM key',
+    group.imei && `IMEI: ${group.imei}`,
+    group.hide_imsi && 'IMSI hidden',
+    ...(group.networks_behind ?? []).map((network) => `Network behind the UE: ${network.subnet} on ${network.dnn_name}`),
   ].filter(Boolean).map((option) => ` | ${option}`).join('')
 }
 

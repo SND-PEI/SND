@@ -32,6 +32,9 @@ Version scope: [UERANSIM feature set](https://github.com/aligungr/UERANSIM/wiki/
 | slice | AMF session-log SST/SD of each UE/DNN connection matches the slice of that DNN. |
 | speed_limit | Measured TCP speed of one connection of a limited UE group stays under its limit (30% margin). |
 | delay_loss | Simulated delay/loss on the DNN's tun interface equals the requested one. A slow or lossy ping on that DNN is then expected, not a fault. |
+| imei | IMEISV the core stored for the UE equals the requested one (first 14 digits of the IMEI plus 00). |
+| imsi_hidden | The UE registered and the AMF log never shows its IMSI in clear (SUCI scheme 0). |
+| network_behind | ICMP from the UE's address in the network behind it: to 8.8.8.8 with NAT, else to the DNN gateway. If only this one fails, suspect the framed route in the subscriber (the UPF logs `Spoofing`). |
 | ue_peer_session, ue_address_unique | Selected peer session exists, address is in pool and unambiguous. |
 | ue_peer_coverage | Requested/executed sampled peer directions per DNN. |
 | ue_peer_ping | ICMP result for a selected directed same-DNN peer. |

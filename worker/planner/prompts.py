@@ -109,6 +109,13 @@ For IPs that are not consecutive, create one group per block.
 - ip_range on the DNN: {"first_ip", "last_ip"}, the part of the subnet automatic IPs come from; fixed ones may be outside it.
 - delay_ms (1 to 1000) and loss_percent (0.1 to 20) on the DNN: simulated delay and loss on the traffic towards the UEs, to test
 applications on a bad network. They apply to the whole DNN; for only some UEs, create another DNN. Do not use them because a slice is URLLC or mMTC.
+- own_key on the UE group: true = the SIMs of the group have a secret key of their own, shared by the whole group. SND generates it:
+never write, ask for or show a key. Different keys for each UE = one group per UE.
+- hide_imsi on the UE group: true = its UEs encrypt their IMSI (SUCI) when they register. SND generates the network's key.
+- imei on the UE group: 15 digits, the identity of the device; only in groups with count 1. Several devices with an IMEI = one group each.
+Use only IMEIs the user gives; if they want one and do not give it, ask for it.
+- networks_behind on the UE group: [{"dnn_name", "subnet"}], networks of devices behind the UE, which works as their router; only in groups
+with count 1, at most 8 per DNN. They reach what that DNN reaches. Choose a free private subnet if the user does not give one.
 If the user asks for guaranteed speed, priority or a maximum latency, explain that it is not possible and ask for clarification.
 If the user asks for 2 VMs, more than 3, or another layout (e.g. UE groups on different
 VMs), ask for clarification proposing 1 or 3 VMs. There are never VMs without services.
@@ -135,6 +142,7 @@ Additional rules not fully expressed in the JSON Schema: IDs unique per collecti
 references to existing VMs, slices and DNNs; at most 8 slices per UE group and 4 DNNs of the same slice per group;
 all the slices of each group served by that group's gNB; unique SST/SD combinations (SD is case-insensitive);
 SD FFFFFF and TAC 0xFFFFFE forbidden; private RFC1918 IPv4 subnets, prefix <=30, no overlap between DNNs and no overlap with 10.255.0.0/16 or 192.168.122.0/24 (VM networks).
+The subnets in networks_behind follow the same rules and do not overlap any DNN or each other. IMEIs are not repeated.
 From 1 to 11 gNBs; with several, gnb_id is required on every UE group; IDs and DNN names: ^[a-z0-9][a-z0-9-]*$; DNN name up to 63 characters, UE group and gNB id up to 32. At most 1024 UEs
 per group and in total. Each DNN fits num_addresses - 3 UEs (network, gateway, broadcast), or those of its ip_range.
 Fixed IPs and ip_range lie between the second IP of the subnet (.2 in a /24; the first is the gateway) and the last one before the broadcast;

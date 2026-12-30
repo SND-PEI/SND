@@ -51,6 +51,10 @@ At the root of `NetworkSpec`:
   - `dnn_names`: list of unique DNN names referencing existing `dnns[i].name`, one connection (PDU session) each. The slice of each connection is its DNN's `slice_id`, so one UE can use several slices: at most `8` slices per group and `4` DNNs of the same slice.
   - `downlink_mbps`, `uplink_mbps`: optional speed limit in Mbit/s (integer `1` to `1000`) of each connection of each UE in the group, towards and from the UE; `null` = no limit. UEs with different limits need different groups.
   - `fixed_ips`: optional list of `{dnn_name, first_ip}`. On that DNN the first UE of the group gets `first_ip` and the others the next addresses in order. Blocks of different groups must not overlap, may lie outside `ip_range`, and at least one automatic address of the DNN must stay free (otherwise Open5GS refuses the fixed ones too). At most 15 groups per DNN. DNNs not listed give automatic addresses.
+  - `own_key`: optional boolean (default `false`). `true` gives the SIMs of the group a secret key (Ki and OPc) of their own, the same for the whole group; `false` uses the shared UERANSIM test key. SND generates the key on each deploy; it is never part of the plan.
+  - `hide_imsi`: optional boolean (default `false`). `true` makes the UEs encrypt their IMSI when they register (SUCI, protection scheme A), with a key pair SND generates for the network.
+  - `imei`: optional 15-digit string, the identity of the device; only in a group with `count` 1, never repeated. The core stores it as IMEISV: its first 14 digits plus `00`.
+  - `networks_behind`: optional list of `{dnn_name, subnet}` (framed routes): networks of devices behind the UE, which works as their router; only in a group with `count` 1, at most 8 per DNN. Each subnet follows the DNN subnet rules and must not overlap any DNN or other network behind a UE. It has internet only if its DNN has `nat`.
 
 MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 11 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters, UE group ids
