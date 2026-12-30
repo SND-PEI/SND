@@ -16,6 +16,23 @@ import DeploymentView from '../deployment/DeploymentView.jsx'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 
+// Optional fields: shown only when the plan uses them.
+function getDnnOptions(dnn) {
+  return [
+    dnn.ip_range && `Automatic IPs: ${dnn.ip_range.first_ip} to ${dnn.ip_range.last_ip}`,
+    dnn.delay_ms && `Simulated delay: ${dnn.delay_ms} ms`,
+    dnn.loss_percent && `Simulated loss: ${dnn.loss_percent}%`,
+  ].filter(Boolean).map((option) => ` | ${option}`).join('')
+}
+
+function getGroupOptions(group) {
+  return [
+    group.downlink_mbps && `Download limit: ${group.downlink_mbps} Mbit/s per connection`,
+    group.uplink_mbps && `Upload limit: ${group.uplink_mbps} Mbit/s per connection`,
+    ...(group.fixed_ips ?? []).map((fixed) => `Fixed IPs on ${fixed.dnn_name}: from ${fixed.first_ip}`),
+  ].filter(Boolean).map((option) => ` | ${option}`).join('')
+}
+
 function networkSpecToProposal(response) {
   const spec = response.spec
 
@@ -58,7 +75,7 @@ function networkSpecToProposal(response) {
           ]),
           ...spec.dnns.map((dnn) => [
             `DNN: ${dnn.name}`,
-            `Slice: ${getSliceLabel(dnn.slice_id)} | Subnet: ${dnn.subnet} | NAT: ${dnn.nat ? 'enabled' : 'disabled'}`,
+            `Slice: ${getSliceLabel(dnn.slice_id)} | Subnet: ${dnn.subnet} | NAT: ${dnn.nat ? 'enabled' : 'disabled'}${getDnnOptions(dnn)}`,
           ]),
         ],
       },
@@ -72,11 +89,11 @@ function networkSpecToProposal(response) {
       {
         title: 'UE groups',
         rows: spec.ue_groups.map((group) => {
-          const firstDnn = dnnsByName.get(group.dnn_names[0])
+          const sliceIds = [...new Set(group.dnn_names.map((name) => dnnsByName.get(name)?.slice_id))]
 
           return [
             group.id,
-            `${group.count} UEs | gNB: ${group.gnb_id ?? spec.gnbs[0].id} | Slice: ${getSliceLabel(firstDnn?.slice_id)} | DNNs: ${group.dnn_names.join(', ')}`,
+            `${group.count} UEs | gNB: ${group.gnb_id ?? spec.gnbs[0].id} | ${sliceIds.length > 1 ? 'Slices' : 'Slice'}: ${sliceIds.map(getSliceLabel).join(', ')} | DNNs: ${group.dnn_names.join(', ')}${getGroupOptions(group)}`,
           ]
         }),
       },

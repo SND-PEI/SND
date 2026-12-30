@@ -31,6 +31,8 @@ At the root of `NetworkSpec`:
   - `subnet`: private RFC1918 IPv4 CIDR network address (prefix <=30) with no host bits set (for example, `"192.168.100.0/24"` or `"10.45.0.0/16"`). Subnets must never overlap across DNNs, even across different slices. They must also not overlap the VM networks `10.255.0.0/16` (ATNoG) and `192.168.122.0/24` (libvirt default), including larger ranges that contain them, because that silently breaks routing on the VM.
   - `nat`: strict boolean (`true` if external internet access via NAT is required; `false` for isolated internal networks).
   - `slice_id`: must reference an existing `slices[i].id`.
+  - `ip_range`: optional `{first_ip, last_ip}`, the part of the subnet that automatic UE addresses come from; `null` uses the whole subnet. Both ends must lie between the second address of the subnet (the first is the gateway) and the one before the broadcast.
+  - `delay_ms` (`1` to `1000`) and `loss_percent` (`0.1` to `20`, one decimal): optional simulated delay and packet loss on the traffic the DNN sends to its UEs, to test applications on a bad network. They apply to every UE of the DNN, not to traffic between two UEs of the same DNN. `null` = none.
 
 ## Radio Access and User Equipment (`gnbs`, `ue_groups`)
 - `gnbs` (list of `1` to `11` `GnbSpec` objects; more than one only when everything runs on one VM):
@@ -45,13 +47,15 @@ At the root of `NetworkSpec`:
   - `implementation`: literal `"ueransim"`.
   - `count`: strict positive integer (`1..1024`) representing the number of UEs in the group.
   - `vm_id`: must reference an existing `virtual_machines[i].id`.
-  - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve the group's slice.
-  - `dnn_names`: list of `1` to `4` unique DNN names referencing existing `dnns[i].name`. Slice membership is derived through each referenced DNN's `slice_id`.
+  - `gnb_id`: ID of the gNB the group connects to. Required when there are several gNBs; optional (`null`) with one. That gNB must serve every slice the group uses.
+  - `dnn_names`: list of unique DNN names referencing existing `dnns[i].name`, one connection (PDU session) each. The slice of each connection is its DNN's `slice_id`, so one UE can use several slices: at most `8` slices per group and `4` DNNs of the same slice.
+  - `downlink_mbps`, `uplink_mbps`: optional speed limit in Mbit/s (integer `1` to `1000`) of each connection of each UE in the group, towards and from the UE; `null` = no limit. UEs with different limits need different groups.
+  - `fixed_ips`: optional list of `{dnn_name, first_ip}`. On that DNN the first UE of the group gets `first_ip` and the others the next addresses in order. Blocks of different groups must not overlap, may lie outside `ip_range`, and at least one automatic address of the DNN must stay free (otherwise Open5GS refuses the fixed ones too). At most 15 groups per DNN. DNNs not listed give automatic addresses.
 
 MVP planning limits: one VM (default) or three VMs (core / gNB / UEs), and up to 11 gNBs on one VM (one gNB on three VMs). All IDs and DNN names match
 `^[a-z0-9][a-z0-9-]*$`. DNN names have at most 63 characters, UE group ids
 and gNB ids at most 32. Each UE group and the sum of all groups are limited to 1024 UEs.
 Each DNN must fit every UE assigned to it: subnet.num_addresses minus three
-(network, gateway and broadcast). A /30 fits one UE, a /29 fits five.
-Open5GS allows at most 4 DNNs per UE (with 5 the UDR crashes) and 15 DNNs in the
-whole network (with 16 the SMF does not start).
+(network, gateway and broadcast), or the size of its `ip_range`. A /30 fits one UE, a /29 fits five.
+Open5GS allows at most 4 DNNs per slice of a UE and 8 slices per UE (with 5 or 9 the UDR
+crashes), and 15 DNNs in the whole network (with 16 the SMF does not start).

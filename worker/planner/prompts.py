@@ -98,7 +98,19 @@ Cada gNB pode ter o seu tac (zona); null = o tac da rede. Preenche-o só se o ut
 Cada gNB pode ter o seu plmn {mcc, mnc} (operador); null = o plmn da rede. Os UEs do grupo usam o operador
 do seu gNB. Preenche-o só se o utilizador pedir vários operadores. Se pedir vários gNBs com 3 VMs,
 explica que ainda não é possível e pede esclarecimento.
-Se o utilizador pedir 2 VMs, mais de 3, ou outra distribuição (ex.: grupos de UEs em VMs
+VÁRIOS SLICES NO MESMO UE: cada ligação usa o slice do seu DNN. Se o utilizador quiser os mesmos UEs em vários
+slices, põe no mesmo grupo DNNs desses slices; não cries um grupo por slice nesse caso.
+OPÇÕES (preenche só o que o utilizador pedir; senão null, ou lista vazia em fixed_ips):
+- downlink_mbps / uplink_mbps no grupo de UEs: limite de velocidade de cada ligação de cada UE, em Mbit/s inteiros,
+de 1 a 1000. "Limitar a 10 Mbit/s" sem indicar o sentido = os dois. Não há limite por UE no total nem por DNN:
+UEs ou DNNs com limites diferentes precisam de grupos diferentes.
+- fixed_ips no grupo de UEs: [{"dnn_name", "first_ip"}]; o primeiro UE fica com first_ip e os seguintes com os IPs a seguir.
+Para IPs que não são seguidos, cria um grupo por bloco.
+- ip_range no DNN: {"first_ip", "last_ip"}, a parte da subnet de onde saem os IPs automáticos; os fixos podem ficar fora dela.
+- delay_ms (1 a 1000) e loss_percent (0.1 a 20) no DNN: atraso e perda simulados no tráfego para os UEs, para testar
+aplicações numa rede má. São de toda a DNN; só para alguns UEs, cria outra DNN. Não os uses por o slice ser URLLC ou mMTC.
+Se pedir velocidade garantida, prioridade ou latência máxima, explica que não é possível e pede esclarecimento.
+Se pedir 2 VMs, mais de 3, ou outra distribuição (ex.: grupos de UEs em VMs
 diferentes), pede esclarecimento propondo 1 ou 3 VMs. Nunca há VMs sem serviços.
 4. Regista no campo assumptions as escolhas que preencheste, incluindo parâmetros de rede,
 agrupamento/distribuição e dimensionamento. Distingue-as dos valores pedidos pelo utilizador.
@@ -120,12 +132,14 @@ A resposta final deve ser um único objeto JSON, sem Markdown, sem blocos ``` ne
 Não incluas credenciais. Não devolvas campos adicionais como approved ou deployed.
 Os erros de validação recebidos são feedback local: corrige-os sem ignorar os requisitos.
 Regras adicionais não expressas integralmente no JSON Schema: IDs únicos por coleção;
-referências a VMs, slices e DNNs existentes; DNNs de um grupo pertencem ao mesmo slice;
-slice de cada grupo servido pelo gNB desse grupo; combinações SST/SD únicas (SD sem distinção de maiúsculas);
+referências a VMs, slices e DNNs existentes; no máximo 8 slices por grupo de UEs e 4 DNNs do mesmo slice por grupo;
+todos os slices de cada grupo servidos pelo gNB desse grupo; combinações SST/SD únicas (SD sem distinção de maiúsculas);
 SD FFFFFF e TAC 0xFFFFFE proibidos; subnets IPv4 privadas RFC1918, prefixo <=30, sem sobreposição entre DNNs e sem sobrepor 10.255.0.0/16 nem 192.168.122.0/24 (redes das VMs).
 De 1 a 11 gNBs; com vários, gnb_id é obrigatório em cada grupo de UEs; IDs e nomes DNN: ^[a-z0-9][a-z0-9-]*$; nome DNN até 63 caracteres, id de grupo de UEs e de gNB até 32. No máximo 1024 UEs
-por grupo e no total. Cada DNN suporta num_addresses - 3 UEs (rede, gateway, broadcast).
-No máximo 4 DNNs por grupo de UEs e 15 DNNs na rede (limites do Open5GS). Se o utilizador pedir mais,
+por grupo e no total. Cada DNN suporta num_addresses - 3 UEs (rede, gateway, broadcast), ou os do ip_range.
+IPs fixos e ip_range ficam entre o segundo IP da subnet (.2 num /24; o primeiro é o gateway) e o último antes do broadcast;
+os fixos de grupos diferentes não se sobrepõem; numa DNN com IPs fixos sobra sempre um IP automático livre.
+No máximo 15 DNNs na rede (limites do Open5GS). Se o utilizador pedir mais,
 explica o limite e pede esclarecimento; nunca retires DNNs em silêncio.
 Contrato JSON obrigatório:
 """ + json.dumps(RESULT_ADAPTER.json_schema(), ensure_ascii=False) + "\nExemplos de forma e cenários; adapta os requisitos explícitos, não copies cegamente:\n" + json.dumps(examples, ensure_ascii=False)
