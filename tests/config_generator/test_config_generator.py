@@ -78,6 +78,24 @@ def test_subscriber_two_dnns_matches_dbctl(scenario):
     assert doc == expected
 
 
+def test_ue_on_two_slices(scenario):
+    data = scenario("s4").model_dump()
+    data["ue_groups"][0]["dnn_names"] = ["urllc", "internet"]
+    files = render(NetworkSpec.model_validate(data))
+    ue = yaml.safe_load(files["/etc/ueransim/ue-ues-embb.yaml"])
+    first, second = {"sst": 2, "sd": 1}, {"sst": 1}
+
+    # each connection asks for its own DNN's slice, and the UE may use both
+    assert [(s["apn"], s["slice"]) for s in ue["sessions"]] == [("urllc", first), ("internet", second)]
+    assert ue["configured-nssai"] == ue["default-nssai"] == [first, second]
+    # the core allows each DNN on its slice only
+    slices = json.loads(files[SUBSCRIBERS])[0]["slice"]
+    assert [(s["sst"]["$numberInt"], s.get("sd"), [d["name"] for d in s["session"]]) for s in slices] == [
+        ("2", "000001", ["urllc"]), ("1", None, ["internet"])]
+    expected = json.loads(files["/var/lib/snd/expected.json"])["ues"][0]["dnns"]
+    assert [(d["name"], d["sst"], d["sd"]) for d in expected] == [("urllc", 2, "000001"), ("internet", 1, None)]
+
+
 def test_s3_nat_only_for_internet(scenario):
     nat = render(scenario("s3"))["/etc/nftables.d/snd-nat.nft"]
 

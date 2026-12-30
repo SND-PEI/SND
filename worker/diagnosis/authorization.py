@@ -12,7 +12,7 @@ def authorize_ue_pair(request, dnn: str, source_imsi: str, destination_imsi: str
     derived = derive(request.spec)
     if dnn not in {item.name for item in derived.dnns}:
         raise ValueError('DNN is not part of this deployment')
-    members = {ue.imsi for ue in derived.ues if dnn in ue.dnns}
+    members = {ue.imsi for ue in derived.ues if dnn in {d.name for d in ue.dnns}}
     if source_imsi == destination_imsi or not {source_imsi, destination_imsi} <= members:
         raise ValueError('UE pair is not part of this DNN')
     return {dnn: [(source_imsi, destination_imsi)]}

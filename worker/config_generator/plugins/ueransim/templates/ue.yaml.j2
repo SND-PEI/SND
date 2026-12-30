@@ -1,8 +1,10 @@
 {% macro nssai() %}
-  - sst: {{ group.sst }}
-{% if group.sd %}
-    sd: 0x{{ group.sd }}
+{% for sst, sd in group.slices %}
+  - sst: {{ sst }}
+{% if sd %}
+    sd: 0x{{ sd }}
 {% endif %}
+{% endfor %}
 {% endmacro %}
 supi: 'imsi-{{ group.first_imsi }}'
 mcc: '{{ gnbs[group.gnb_id].plmn.mcc }}'
@@ -43,11 +45,11 @@ uacAcc:
 sessions:
 {% for dnn in group.dnns %}
   - type: 'IPv4'
-    apn: '{{ dnn }}'
+    apn: '{{ dnn.name }}'
     slice:
-      sst: {{ group.sst }}
-{% if group.sd %}
-      sd: 0x{{ group.sd }}
+      sst: {{ dnn.sst }}
+{% if dnn.sd %}
+      sd: 0x{{ dnn.sd }}
 {% endif %}
 {% endfor %}
 

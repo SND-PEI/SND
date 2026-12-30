@@ -7,6 +7,8 @@ extra DNNs included.
 
 import json
 
+from worker.config_generator.derive import by_slice
+
 
 def _int(n: int) -> dict:
     return {"$numberInt": str(n)}
@@ -38,10 +40,13 @@ def _session(dnn: str) -> dict:
 
 
 def subscriber(ue) -> dict:
-    slice_ = {"sst": _int(ue.sst), "default_indicator": True}
-    if ue.sd:
-        slice_["sd"] = ue.sd
-    slice_["session"] = [_session(d) for d in ue.dnns]
+    slices = []
+    for (sst, sd), dnns in by_slice(ue.dnns).items():
+        slice_ = {"sst": _int(sst), "default_indicator": True}
+        if sd:
+            slice_["sd"] = sd
+        slice_["session"] = [_session(d.name) for d in dnns]
+        slices.append(slice_)
 
     # imeisv and security.sqn are left out: the core fills them on first registration.
     return {
@@ -52,7 +57,7 @@ def subscriber(ue) -> dict:
         "mme_host": [],
         "mm_realm": [],
         "purge_flag": [],
-        "slice": [slice_],
+        "slice": slices,
         "security": {"k": ue.key, "op": None, "opc": ue.opc, "amf": "8000"},
         "ambr": _ambr(),
         "access_restriction_data": _int(32),

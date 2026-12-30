@@ -9,9 +9,9 @@ import pytest
 
 SCRIPT = Path('infrastructure/ansible/roles/check/files/snd_check.py')
 A, B = '001010000000001', '001010000000002'
-DNN = dict(name='ims', subnet='192.168.100.0/24', gateway='192.168.100.1', nat=False)
+DNN = dict(name='ims', subnet='192.168.100.0/24', gateway='192.168.100.1', nat=False, sst=1, sd=None)
 EXPECTED = dict(nfs=['amf'], gnbs=['gnb1'], ues=[
-    dict(imsi=i, group='phones', sst=1, sd=None, dnns=[DNN]) for i in (A, B)])
+    dict(imsi=i, group='phones', dnns=[DNN]) for i in (A, B)])
 
 
 def load_checker():

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from worker.config_generator.derive import derive, operators
+from worker.config_generator.derive import by_slice, derive, operators
 from worker.config_generator.plugins.open5gs.subscribers import subscribers_json
 
 PLUGINS = Path(__file__).parent / "plugins"
@@ -74,9 +74,8 @@ def _ue_groups(derived):
                 "count": 1,
                 "key": ue.key,
                 "opc": ue.opc,
-                "sst": ue.sst,
-                "sd": ue.sd,
                 "dnns": ue.dnns,
+                "slices": list(by_slice(ue.dnns)),
             }
     return list(groups.values())
 
@@ -87,21 +86,20 @@ def _tun_path(tun: str, ext: str) -> str:
 
 
 def _expected(spec, derived) -> str:
-    dnns = {d.name: d for d in derived.dnns}
     ues = [
         {
             "imsi": ue.imsi,
             "group": ue.group_id,
-            "sst": ue.sst,
-            "sd": ue.sd,
             "dnns": [
                 {
-                    "name": n,
-                    "subnet": dnns[n].subnet,
-                    "gateway": dnns[n].gateway,
-                    "nat": dnns[n].nat,
+                    "name": d.name,
+                    "subnet": d.subnet,
+                    "gateway": d.gateway,
+                    "nat": d.nat,
+                    "sst": d.sst,
+                    "sd": d.sd,
                 }
-                for n in ue.dnns
+                for d in ue.dnns
             ],
         }
         for ue in derived.ues

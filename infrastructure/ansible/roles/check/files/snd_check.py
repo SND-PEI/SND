@@ -134,11 +134,11 @@ def finish_ping(process, timeout=9) -> tuple[bool, list[dict], str]:
     return status == 'pass', measurements, detail
 
 
-def parse_slices(amf_log: str) -> dict[str, tuple[int, int]]:
-    """IMSI -> (SST, SD) from the AMF's session lines; the last line wins."""
+def parse_slices(amf_log: str) -> dict[tuple[str, str], tuple[int, int]]:
+    """(IMSI, DNN) -> (SST, SD) from the AMF's session lines; the last line wins."""
     slices = {}
     for m in SLICE_LINE.finditer(amf_log):
-        slices[m.group(1)] = (int(m.group(3)), int(m.group(4), 16))
+        slices[m.group(1), m.group(2)] = (int(m.group(3)), int(m.group(4), 16))
     return slices
 
 
@@ -282,22 +282,25 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
 
         results.extend(check_peers(expected))
 
-    # Slice per UE, from the AMF log (current run only: every deploy restarts the AMF before the UEs).
+    # Slice per connection, from the AMF log (current run only: every deploy restarts the AMF before the UEs).
     # Waits: on 3 VMs this runs while the UEs on the other VM may still be connecting.
     if "core" in roles:
         def all_slices():
             found = parse_slices(journal("open5gs-amfd"))
-            return found if all(ue["imsi"] in found for ue in expected["ues"]) else None
+            return found if all((ue["imsi"], dnn["name"]) in found
+                                for ue in expected["ues"] for dnn in ue["dnns"]) else None
 
         slices = wait.until(all_slices) or parse_slices(journal("open5gs-amfd"))
         for ue in expected["ues"]:
-            want_slice = (ue["sst"], int(ue["sd"], 16) if ue["sd"] else NO_SD)
-            got = slices.get(ue["imsi"])
-            if got is None:
-                add("slice", ue["imsi"], False, "no session line in AMF log")
-            else:
-                sd = "none" if got[1] == NO_SD else f"{got[1]:06x}"
-                add("slice", ue["imsi"], got == want_slice, f"SST {got[0]} SD {sd}")
+            for dnn in ue["dnns"]:
+                target = f"{ue['imsi']}/{dnn['name']}"
+                want_slice = (dnn["sst"], int(dnn["sd"], 16) if dnn["sd"] else NO_SD)
+                got = slices.get((ue["imsi"], dnn["name"]))
+                if got is None:
+                    add("slice", target, False, "no session line in AMF log")
+                else:
+                    sd = "none" if got[1] == NO_SD else f"{got[1]:06x}"
+                    add("slice", target, got == want_slice, f"SST {got[0]} SD {sd}")
 
     return results
 

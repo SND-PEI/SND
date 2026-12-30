@@ -18,6 +18,8 @@ class Dnn:
     prefix_len: int
     tun: str  # ogstun, ogstun2, ...
     nat: bool
+    sst: int  # the slice it belongs to
+    sd: str | None
 
 
 @dataclass(frozen=True)
@@ -36,9 +38,7 @@ class Ue:
     opc: str
     group_id: str
     gnb_id: str
-    sst: int
-    sd: str | None
-    dnns: tuple[str, ...]
+    dnns: tuple[Dnn, ...]  # one connection each, on the DNN's slice
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,14 @@ class Derived:
     dnns: tuple[Dnn, ...]
     gnbs: tuple[Gnb, ...]
     ues: tuple[Ue, ...]
+
+
+def by_slice(dnns) -> dict[tuple, list[Dnn]]:
+    """(sst, sd) -> its DNNs, in the order they first appear."""
+    slices = {}
+    for d in dnns:
+        slices.setdefault((d.sst, d.sd), []).append(d)
+    return slices
 
 
 def tun_name(index: int) -> str:
@@ -70,6 +78,7 @@ def operators(gnbs) -> list[dict]:
 
 
 def derive(spec) -> Derived:
+    slices = {s.id: s for s in spec.slices}
     dnns = []
     for i, d in enumerate(spec.dnns):
         net = IPv4Network(d.subnet)
@@ -81,22 +90,21 @@ def derive(spec) -> Derived:
                 prefix_len=net.prefixlen,
                 tun=tun_name(i),
                 nat=d.nat,
+                sst=slices[d.slice_id].sst,
+                sd=slices[d.slice_id].sd,
             )
         )
 
-    slices = {s.id: s for s in spec.slices}
     # idLength 32: the last 4 bits of the NCI are the cell, the rest the gNB (1, 2, 3, ...).
     gnbs = tuple(Gnb(id=g.id, nci=i << 4, slices=tuple(slices[s] for s in g.slice_ids),
                      tac=g.tac or spec.tac, plmn=g.plmn or spec.plmn)
                  for i, g in enumerate(spec.gnbs, 1))
     gnb_by_id = {g.id: g for g in gnbs}
-    dnn_slice = {d.name: d.slice_id for d in spec.dnns}
+    dnn_by_name = {d.name: d for d in dnns}
 
     ues = []
     number = 1
     for group in spec.ue_groups:
-        # The validator makes all DNNs of a group share one slice.
-        sl = slices[dnn_slice[group.dnn_names[0]]]
         gnb = gnb_by_id[spec.gnb_of(group).id]
         for _ in range(group.count):
             ues.append(
@@ -106,9 +114,7 @@ def derive(spec) -> Derived:
                     opc=DEFAULT_OPC,
                     group_id=group.id,
                     gnb_id=gnb.id,
-                    sst=sl.sst,
-                    sd=sl.sd,
-                    dnns=tuple(group.dnn_names),
+                    dnns=tuple(dnn_by_name[n] for n in group.dnn_names),
                 )
             )
             number += 1

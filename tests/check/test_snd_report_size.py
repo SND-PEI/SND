@@ -44,7 +44,7 @@ def simulated_report(monkeypatch, scenario='s2', count=None, module=checker):
         if unit.startswith('snd-gnb@'):
             return 'NG Setup procedure is successful'
         if unit == 'open5gs-amfd':
-            return '\n'.join(f"UE SUPI[imsi-{ue['imsi']}] DNN[{d['name']}] S_NSSAI[SST:{ue['sst']} SD:0x{ue['sd'] or 'ffffff'}]"
+            return '\n'.join(f"UE SUPI[imsi-{ue['imsi']}] DNN[{d['name']}] S_NSSAI[SST:{d['sst']} SD:0x{d['sd'] or 'ffffff'}]"
                              for ue in expected['ues'] for d in ue['dnns'])
         return '\n'.join(f"[{ue['imsi']}|nas] Initial Registration is successful\n[nas] Initial Registration is successful"
                          for ue in expected['ues'])

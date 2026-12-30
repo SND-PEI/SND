@@ -211,7 +211,7 @@
             "pattern": "^[a-z0-9][a-z0-9-]*$",
             "type": "string"
           },
-          "maxItems": 4,
+          "maxItems": 15,
           "minItems": 1,
           "title": "Dnn Names",
           "type": "array"

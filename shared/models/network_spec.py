@@ -1,3 +1,4 @@
+from collections import Counter
 from ipaddress import IPv4Network
 from typing import Annotated, Literal, Self
 
@@ -14,8 +15,10 @@ from pydantic import (
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 MAX_UES = 1024
-# Limites do Open5GS 2.8.0: com 5 DNNs num UE o UDR vai abaixo; com 16 DNNs na rede o SMF não arranca.
-MAX_DNNS_PER_UE = 4
+# Limites do Open5GS 2.8.0: com 5 DNNs no mesmo slice de um UE, ou 9 slices num UE, o UDR vai abaixo;
+# com 16 DNNs na rede o SMF não arranca.
+MAX_DNNS_PER_UE_SLICE = 4
+MAX_SLICES_PER_UE = 8
 MAX_DNNS = 15
 # Os mesmos limites que o render(): DNN = rótulo DNS (3GPP); o id do grupo vai para nomes de ficheiros e units.
 MAX_DNN_NAME = 63
@@ -126,7 +129,7 @@ class UeGroupSpec(ContractModel):
     implementation: Literal["ueransim"]
     count: Annotated[int, Field(strict=True, gt=0, le=MAX_UES)]
     vm_id: Identifier
-    dnn_names: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_DNNS_PER_UE)]
+    dnn_names: Annotated[list[Identifier], Field(min_length=1, max_length=MAX_DNNS)]
     gnb_id: Identifier | None = Field(
         default=None, description="gNB the group connects to; required when the network has several gNBs.")
 
@@ -257,15 +260,24 @@ class NetworkSpec(ContractModel):
                     add_error(location, dnn_name, f"Duplicate DNN reference '{dnn_name}'.")
                 seen_dnns.add(dnn_name)
 
-            group_slices = {
+            # O slice de cada ligação é o do seu DNN; um grupo pode usar vários.
+            dnns_per_slice = Counter(
                 dnns_by_name[name].slice_id for name in group.dnn_names
                 if name in dnns_by_name
-            }
-            if len(group_slices) > 1:
+            )
+            group_slices = set(dnns_per_slice)
+            if len(group_slices) > MAX_SLICES_PER_UE:
                 add_error(
                     ("ue_groups", index, "dnn_names"), group.dnn_names,
-                    f"All DNNs of UE group '{group.id}' must belong to the same slice.",
+                    f"UE group '{group.id}' uses {len(group_slices)} slices; at most {MAX_SLICES_PER_UE} per UE.",
                 )
+            for slice_id, dnn_count in dnns_per_slice.items():
+                if dnn_count > MAX_DNNS_PER_UE_SLICE:
+                    add_error(
+                        ("ue_groups", index, "dnn_names"), group.dnn_names,
+                        f"UE group '{group.id}' has {dnn_count} DNNs in slice '{slice_id}'; "
+                        f"at most {MAX_DNNS_PER_UE_SLICE} per slice of a UE.",
+                    )
             gnb = self.gnb_of(group)
             if gnb is None:
                 add_error(

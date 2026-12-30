@@ -131,19 +131,27 @@ def test_duplicate_slice_identity(plan):
     assert error.value.errors()[0]["loc"] == ("slices", 1, "sd")
 
 
-def test_cross_slice_and_unserved_errors_accumulate(plan):
-    plan["slices"].append({"id": "other", "name": "Other", "sst": 2})
-    plan["dnns"].append({**plan["dnns"][0], "name": "ims", "subnet": "10.46.0.0/16", "slice_id": "other"})
-    plan["ue_groups"][0]["dnn_names"].append("ims")
-    with pytest.raises(ValidationError) as error:
+def test_ue_group_on_several_slices(plan):
+    def use(slices, dnns_per_slice):
+        plan["slices"] = [{"id": f"s{i}", "name": "s", "sst": i + 1} for i in range(slices)]
+        plan["gnbs"][0]["slice_ids"] = [s["id"] for s in plan["slices"]]
+        plan["dnns"] = [{"name": f"d{i}-{j}", "subnet": f"10.{i}.{j}.0/24", "nat": True, "slice_id": f"s{i}"}
+                        for i in range(slices) for j in range(dnns_per_slice)]
+        plan["ue_groups"][0]["dnn_names"] = [d["name"] for d in plan["dnns"]]
+
+    for slices, dnns_per_slice in ((2, 4), (8, 1)):
+        use(slices, dnns_per_slice)
         NetworkSpec.model_validate(plan)
-    assert len(error.value.errors()) == 2
-    assert "same slice" in str(error.value)
-    assert "not served" in str(error.value)
-    plan["gnbs"][0]["slice_ids"].append("other")
-    with pytest.raises(ValidationError, match="same slice") as error:
+    # one more of either crashes the UDR when the UE connects
+    for slices, dnns_per_slice, message in ((2, 5, "at most 4 per slice"), (9, 1, "at most 8 per UE")):
+        use(slices, dnns_per_slice)
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate(plan)
+
+    use(2, 1)
+    plan["gnbs"][0]["slice_ids"] = ["s0"]
+    with pytest.raises(ValidationError, match="'s1' of UE group .* is not served"):
         NetworkSpec.model_validate(plan)
-    assert len(error.value.errors()) == 1
 
 
 def test_committed_schema_matches_current_model():

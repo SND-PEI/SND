@@ -12,11 +12,11 @@ def test_check(monkeypatch):
     # phones: 2 UEs (log lines tagged with the IMSI), the second was rejected and has an IP outside its pool.
     # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
     # MongoDB has one subscriber too many. gnb2 did not connect.
-    internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
-    ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}
-    ues = [{"imsi": imsi, "group": group, "sst": 1, "sd": None, "dnns": [dnn]} for imsi, group, dnn in [
-        ("001010000000001", "phones", internet), ("001010000000002", "phones", internet),
-        ("001010000000003", "voice", ims)]]
+    internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True, "sst": 1, "sd": None}
+    ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False, "sst": 2, "sd": "000001"}
+    ues = [{"imsi": imsi, "group": group, "dnns": dnns} for imsi, group, dnns in [
+        ("001010000000001", "phones", [internet]), ("001010000000002", "phones", [internet]),
+        ("001010000000003", "voice", [ims])]]
     ips = {"001010000000001": "192.168.100.2", "001010000000002": "10.45.0.2", "001010000000003": "192.168.101.2"}
     logs = {
         "snd-gnb@gnb1": "NG Setup procedure is successful",
@@ -25,7 +25,8 @@ def test_check(monkeypatch):
                          "[001010000000002|nas] Initial Registration failed",
         "snd-ue@voice": "[nas] Initial Registration is successful",
         "open5gs-amfd": "SUPI[imsi-001010000000001] DNN[internet] LBO[0] S_NSSAI[SST:1 SD:0xffffff]\n"
-                        "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]",
+                        "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]\n"
+                        "SUPI[imsi-001010000000003] DNN[ims] LBO[0] S_NSSAI[SST:2 SD:0x1]",
     }
     events = []
 
@@ -67,8 +68,9 @@ def test_check(monkeypatch):
     assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
     assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
-    assert results[("slice", "001010000000001")] is True
-    assert results[("slice", "001010000000002")] is False  # connected on another slice
+    assert results[("slice", "001010000000001/internet")] is True
+    assert results[("slice", "001010000000002/internet")] is False  # connected on another slice
+    assert results[("slice", "001010000000003/ims")] is True
     # all pings start before the first one is waited for (one by one would time out get_checks)
     assert events == ["start"] * 4 + ["wait"] * 4
     assert len(peer_calls) == 1
@@ -102,3 +104,15 @@ def test_journal_reads_only_the_current_run(monkeypatch):
     monkeypatch.setattr(snd_check, "run", run)
 
     assert snd_check.journal("snd-gnb@gnb1") == runs["now"]
+
+
+def test_slice_is_checked_per_connection(monkeypatch):
+    # one UE on two slices; the core put its last connection on the wrong one
+    dnn = lambda name, sst, sd: {"name": name, "nat": False, "sst": sst, "sd": sd}
+    dnns = [dnn("a", 1, None), dnn("b", 2, "00000A"), dnn("c", 2, "00000A")]
+    log = "".join(f"SUPI[imsi-1] DNN[{name}] LBO[0] S_NSSAI[{s}]\n"
+                  for name, s in (("a", "SST:1 SD:0xffffff"), ("b", "SST:2 SD:0xa"), ("c", "SST:1 SD:0xffffff")))
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, ""))
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
+    results = snd_check.check({"nfs": [], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "slice"} == {"1/a": True, "1/b": True, "1/c": False}

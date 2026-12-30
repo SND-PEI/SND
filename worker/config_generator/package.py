@@ -30,10 +30,10 @@ def readme(spec) -> str:
             "unit": f"snd-ue@{g['id']}",
             # UERANSIM names one namespace per PDU session of each UE.
             "namespaces": [
-                f"ueransim-{g['first_imsi']}-{dnn}-psi{i}" for i, dnn in enumerate(g["dnns"], 1)
+                f"ueransim-{g['first_imsi']}-{dnn.name}-psi{i}" for i, dnn in enumerate(g["dnns"], 1)
             ],
-            # How the AMF log prints the SD; 0xffffff = none.
-            "sd_log": f"0x{int(g['sd'], 16):x}" if g["sd"] else "0xffffff",
+            # As the AMF log prints them; SD 0xffffff = none.
+            "slices_log": [f"SST:{sst} SD:0x{int(sd, 16):x}" if sd else f"SST:{sst} SD:0xffffff" for sst, sd in g["slices"]],
         })
     return _env.get_template("readme.md.j2").render(
         spec=spec,

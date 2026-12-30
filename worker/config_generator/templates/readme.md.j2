@@ -87,7 +87,7 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% endfor %}
 {% if multi_slice %}
 {% for g in groups %}
-| Slice, {{ g.id }} | AMF log `S_NSSAI[SST:{{ g.sst }} SD:{{ g.sd_log }}]` per SUPI (`sudo journalctl -u open5gs-amfd`) |
+| Slice, {{ g.id }} | AMF log {% for s in g.slices_log %}`S_NSSAI[{{ s }}]`{{ ", " if not loop.last }}{% endfor %} per SUPI (`sudo journalctl -u open5gs-amfd`) |
 {% endfor %}
 {% endif %}
 
