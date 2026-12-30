@@ -1,4 +1,4 @@
-"""Preparação explícita do índice e carregamento read-only para o Planner."""
+"""Explicit index preparation and read-only loading for the Planner."""
 import math
 import os
 from pathlib import Path
@@ -65,7 +65,7 @@ class RagSettings(BaseModel):
 
 
 def build_index(settings: RagSettings, *, knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR) -> int:
-    """Operação administrativa; nunca chamada pela ferramenta de pesquisa."""
+    """Administrative operation; never called by the search tool."""
     chunks = load_knowledge_chunks(knowledge_dir)
     if not chunks:
         raise RagError('No knowledge documents found.')
@@ -80,7 +80,7 @@ def build_index(settings: RagSettings, *, knowledge_dir: Path = DEFAULT_KNOWLEDG
 
 
 def load_index(settings: RagSettings, *, knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR) -> KnowledgeIndex:
-    """Só lê o artefacto. Não cria ficheiros, recalcula vetores ou contacta a API."""
+    """Only reads the artifact. Creates no files, computes no vectors, never calls the API."""
     embedder = settings.embedder()
     try:
         stored = load_stored_index(settings.index_path)

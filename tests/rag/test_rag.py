@@ -16,30 +16,30 @@ from worker.rag.runtime import RagError, RagSettings, build_index, load_index
 
 
 def test_chunk_markdown_splits_by_h2_and_includes_document_title():
-    """Verifica que o chunker divide o Markdown pelas secções '## ' e mantém o título '# '."""
+    """The chunker splits the Markdown at its '## ' sections and keeps the '# ' title."""
     sample_md = (
-        "# Documento de Teste\n\n"
-        "Texto introdutório ignorado se estiver fora de secção.\n\n"
-        "## Primeira Secção\n"
-        "Conteúdo da primeira secção.\n\n"
-        "## Segunda Secção\n"
-        "Conteúdo da segunda secção.\n"
+        "# Test Document\n\n"
+        "Introductory text outside any section is ignored.\n\n"
+        "## First Section\n"
+        "Content of the first section.\n\n"
+        "## Second Section\n"
+        "Content of the second section.\n"
     )
 
     chunks = chunk_markdown(sample_md, source="sample.md")
 
     assert len(chunks) == 2
     assert chunks[0].id == "sample.md#0"
-    assert chunks[0].document_title == "Documento de Teste"
-    assert chunks[0].section_title == "Primeira Secção"
-    assert "# Documento de Teste" in chunks[0].content
-    assert "## Primeira Secção" in chunks[0].content
+    assert chunks[0].document_title == "Test Document"
+    assert chunks[0].section_title == "First Section"
+    assert "# Test Document" in chunks[0].content
+    assert "## First Section" in chunks[0].content
     assert chunks[1].id == "sample.md#1"
-    assert chunks[1].section_title == "Segunda Secção"
+    assert chunks[1].section_title == "Second Section"
 
 
 def test_it_embedder_parses_and_normalizes_http_vectors(monkeypatch):
-    """Simula uma resposta HTTP do modelo de embedding do IT ('qwen3-embed') e valida a normalização."""
+    """Simulates an HTTP response of the IT embedding model ('qwen3-embed') and checks the normalization."""
 
     class FakeHttpResponse(io.BytesIO):
         def __enter__(self):
@@ -58,7 +58,7 @@ def test_it_embedder_parses_and_normalizes_http_vectors(monkeypatch):
     embedder = ItEmbedder(endpoint_url="http://it-server.internal/embed", model="qwen3-embed")
     vectors = embedder.embed(["Open5GS slice"])
 
-    # [3.0, 4.0] normalizado tem norma 5.0 -> [0.6, 0.8]
+    # [3.0, 4.0] has norm 5.0 -> normalized [0.6, 0.8]
     assert vectors == [[pytest.approx(0.6), pytest.approx(0.8)]]
 
 
@@ -127,7 +127,7 @@ def test_query_via_registry_is_json_and_never_reindexes(prepared):
     settings, docs, requests = prepared
     saved = settings.index_path.read_bytes()
     index = load_index(settings, knowledge_dir=docs)
-    assert len(requests) == 1  # Só a preparação chamou o modelo; load é leitura local.
+    assert len(requests) == 1  # Only the preparation called the model; load is a local read.
     registry = registry_for(index)
     assert registry.list_tools()[0]['name'] == 'rag__search'
     result = asyncio.run(registry.execute('rag__search', {'query':'Como configurar slices?', 'top_k':1}))

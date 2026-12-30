@@ -1,4 +1,4 @@
-"""Pesquisa documental read-only, reutilizando o RAG das branches da equipa."""
+"""Read-only documentation search, reusing the RAG from the team's branches."""
 from dataclasses import asdict
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from shared.models.plugin import PluginMetadata
@@ -22,7 +22,7 @@ class SearchArguments(BaseModel):
 
 
 class RagConfig(BaseModel):
-    # Caminhos, credenciais e modelo são configuração de infraestrutura, não argumentos LLM.
+    # Paths, credentials and model are infrastructure settings, not LLM arguments.
     model_config = ConfigDict(extra='forbid')
 
 
@@ -49,7 +49,7 @@ class RagPlugin:
         )]
 
     def search(self, arguments: SearchArguments) -> dict:
-        # O Registry executa handlers síncronos numa thread, sem bloquear o event loop.
+        # The Registry runs synchronous handlers in a thread, without blocking the event loop.
         result = retrieve_for_agent(arguments.query, top_k=arguments.top_k, index=self._index)
         return {'query': result['query'], 'context': result['context'], 'sections': [
             {**asdict(item.chunk), 'score': item.score} for item in result['sections']

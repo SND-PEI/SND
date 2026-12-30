@@ -1,4 +1,4 @@
-"""Transforma texto em vetores numéricos (embeddings) e calcula similaridade."""
+"""Turns text into numeric vectors (embeddings) and computes their similarity."""
 
 from collections import Counter
 import hashlib
@@ -10,8 +10,8 @@ from typing import Protocol
 import unicodedata
 from urllib import error, request
 
-# Mapa de sinónimos técnicos Português -> Inglês para que o TfidfEmbedder (modo offline)
-# compreenda pedidos em Português mesmo estando a documentação oficial em Inglês.
+# Portuguese -> English technical synonyms, so the TfidfEmbedder (offline mode)
+# understands requests in Portuguese although the official documentation is in English.
 PT_TO_EN_SYNONYMS: dict[str, list[str]] = {
     "rede": ["network"],
     "unica": ["single"],
@@ -42,22 +42,22 @@ PT_TO_EN_SYNONYMS: dict[str, list[str]] = {
 
 
 class Embedder(Protocol):
-    """Contrato (interface) que qualquer gerador de embeddings tem de seguir.
+    """Contract (interface) every embedder must follow.
 
-    Assim, o Retriever funciona exatamente igual quer usemos um embedder local no PC
-    ou o modelo de embedding do IT.
+    The Retriever works the same with a local embedder on the PC
+    or with the IT embedding model.
     """
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """Recebe uma lista de textos e devolve uma lista de vetores (listas de floats)."""
+        """Takes a list of texts and returns a list of vectors (lists of floats)."""
         ...
 
 
 def normalize_vector(vector: list[float]) -> list[float]:
-    """Normaliza um vetor para ter comprimento (norma L2) igual a 1.0.
+    """Normalizes a vector to length (L2 norm) 1.0.
 
-    Quando dois vetores estão normalizados, a similaridade de cosseno entre eles
-    é simplesmente a soma da multiplicação elemento a elemento (produto interno).
+    The cosine similarity of two normalized vectors is simply
+    the sum of their element by element products (dot product).
     """
     norm = math.sqrt(sum(value * value for value in vector))
     if norm == 0.0:
@@ -66,9 +66,9 @@ def normalize_vector(vector: list[float]) -> list[float]:
 
 
 def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
-    """Calcula a similaridade de cosseno entre dois vetores (entre -1.0 e 1.0).
+    """Cosine similarity of two vectors (between -1.0 and 1.0).
 
-    Quanto mais perto de 1.0, mais parecidos são os significados dos dois textos.
+    The closer to 1.0, the more alike the two texts are in meaning.
     """
     if len(vec_a) != len(vec_b):
         return 0.0
@@ -81,25 +81,25 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 class TfidfEmbedder:
-    """Embedder leve em Python puro (TF-IDF) para desenvolvimento e testes offline imediatos.
+    """Light embedder in pure Python (TF-IDF) for offline development and tests.
 
-    Não requer GPU nem downloads pesados: constrói um vocabulário a partir dos chunks
-    da base de conhecimento e converte cada texto num vetor numérico normalizado.
+    Needs no GPU or heavy downloads: it builds a vocabulary from the chunks
+    of the knowledge base and turns each text into a normalized numeric vector.
     """
 
     def __init__(self, corpus_texts: list[str]) -> None:
-        # Extrai as palavras de cada documento do corpus
+        # Extract the words of each document in the corpus
         tokenized_docs = [self._tokenize(text) for text in corpus_texts]
         doc_count = len(tokenized_docs)
 
-        # Conta em quantos documentos cada palavra aparece (Document Frequency)
+        # Count in how many documents each word appears (Document Frequency)
         doc_freq: Counter[str] = Counter()
         for tokens in tokenized_docs:
             doc_freq.update(set(tokens))
 
-        # Cria a lista ordenada de termos (vocabulário) e calcula o peso IDF de cada termo:
-        # Palavras raras e técnicas (ex: "ogstun", "ueransim", "tac") ganham peso maior;
-        # palavras muito comuns ganham peso menor.
+        # Build the sorted list of terms (vocabulary) and the IDF weight of each one:
+        # rare, technical words (e.g. "ogstun", "ueransim", "tac") weigh more;
+        # very common words weigh less.
         self.vocabulary: list[str] = sorted(doc_freq.keys())
         self.term_to_index: dict[str, int] = {
             term: idx for idx, term in enumerate(self.vocabulary)
@@ -111,7 +111,7 @@ class TfidfEmbedder:
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
-        """Remove acentos, extrai tokens alfanuméricos e expande sinónimos técnicos PT -> EN."""
+        """Removes accents, extracts alphanumeric tokens and expands PT -> EN technical synonyms."""
         ascii_text = (
             unicodedata.normalize("NFKD", text.lower())
             .encode("ascii", "ignore")
@@ -127,7 +127,7 @@ class TfidfEmbedder:
         return expanded_tokens
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """Converte cada texto num vetor TF-IDF normalizado com a dimensão do vocabulário."""
+        """Turns each text into a normalized TF-IDF vector, one dimension per vocabulary term."""
         vectors: list[list[float]] = []
 
         for text in texts:
@@ -135,10 +135,10 @@ class TfidfEmbedder:
             term_counts = Counter(tokens)
             total_terms = len(tokens) or 1
 
-            # Inicializa o vetor todo a zeros com o tamanho do vocabulário
+            # Start with zeros, one per vocabulary term
             vec = [0.0] * len(self.vocabulary)
 
-            # Preenche apenas as posições das palavras presentes no texto (TF * IDF)
+            # Fill in only the positions of the words present in the text (TF * IDF)
             for term, count in term_counts.items():
                 idx = self.term_to_index.get(term)
                 if idx is not None:
@@ -151,11 +151,11 @@ class TfidfEmbedder:
 
 
 class ItEmbedder:
-    """Gera embeddings semânticos usando o modelo de embedding do IT via HTTP.
+    """Semantic embeddings from the IT embedding model over HTTP.
 
-    Modelos suportados no servidor do IT:
-    - 'qwen3-embed' (Qwen3 Embedding 4B, 2560 dimensões, máxima qualidade multilingue)
-    - 'embeddinggemma-2' (EmbeddingGemma 2, 768 dimensões, pesquisa rápida multilingue)
+    Models supported by the IT server:
+    - 'qwen3-embed' (Qwen3 Embedding 4B, 2560 dimensions, best multilingual quality)
+    - 'embeddinggemma-2' (EmbeddingGemma 2, 768 dimensions, fast multilingual search)
     """
 
     def __init__(
@@ -165,16 +165,16 @@ class ItEmbedder:
         api_key: str | None = None,
         timeout_seconds: float = 30.0,
     ) -> None:
-        # Permite configurar endpoint, modelo ('qwen3-embed' ou 'embeddinggemma-2') e chave por variáveis de ambiente
+        # Endpoint, model ('qwen3-embed' or 'embeddinggemma-2') and key can come from environment variables
         self.endpoint_url = endpoint_url or os.getenv("IT_EMBEDDING_URL", "")
         self.model = model or os.getenv("IT_EMBEDDING_MODEL", "")
         self.api_key = api_key if api_key is not None else os.getenv("IT_EMBEDDING_API_KEY", "")
         self.timeout_seconds = timeout_seconds
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """Envia os textos ao modelo de embedding do IT e devolve os vetores normalizados.
+        """Sends the texts to the IT embedding model and returns the normalized vectors.
 
-        Falhas do servidor são propagadas; nunca muda o modelo automaticamente.
+        Server failures are passed on; the model is never changed automatically.
         """
         if not texts:
             return []
@@ -202,7 +202,7 @@ class ItEmbedder:
         except (error.URLError, TimeoutError, OSError, ValueError):
             raise RuntimeError("Embedding service unavailable or invalid response.") from None
 
-        # Suporta respostas com {"embeddings": [[...]]} ou formato {"data": [{"embedding": [...]}]}
+        # Accepts {"embeddings": [[...]]} or {"data": [{"embedding": [...]}]}
         if "embeddings" in data:
             raw_vectors = data["embeddings"]
         elif "data" in data:
@@ -226,7 +226,7 @@ class ItEmbedder:
 
 
 def get_embedder_id(embedder: Embedder | None = None) -> str:
-    """Devolve um identificador único do modelo de embedding ativo para validar a cache."""
+    """Unique id of the active embedding model, used to validate the cache."""
     if isinstance(embedder, ItEmbedder):
         return f"it:{embedder.model}:" + hashlib.sha256(embedder.endpoint_url.encode()).hexdigest()
     if isinstance(embedder, TfidfEmbedder):
@@ -237,7 +237,7 @@ def get_embedder_id(embedder: Embedder | None = None) -> str:
 
 
 def create_default_embedder(corpus_texts: list[str] | None = None) -> Embedder:
-    """Modelo IT obrigatório. TF-IDF só pode ser injetado explicitamente em testes."""
+    """The IT model is required. TF-IDF can only be injected explicitly, in tests."""
     if not os.getenv("IT_EMBEDDING_URL", "").strip():
         raise ValueError("IT_EMBEDDING_URL is not configured.")
     if not os.getenv("IT_EMBEDDING_MODEL", "").strip():

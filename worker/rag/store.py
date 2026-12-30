@@ -1,4 +1,4 @@
-"""Guarda e carrega o índice do RAG em disco e deteta alterações nos ficheiros Markdown."""
+"""Saves and loads the RAG index on disk and detects changes in the Markdown files."""
 
 from dataclasses import asdict, dataclass
 import hashlib
@@ -9,13 +9,13 @@ from pathlib import Path
 
 from worker.rag.chunker import DEFAULT_KNOWLEDGE_DIR, Chunk
 
-# Caminho por omissão onde o índice calculado (chunks + vetores + hash) fica guardado em cache
+# Default path of the computed index (chunks + vectors + hash)
 DEFAULT_INDEX_PATH = Path(__file__).resolve().parent / ".rag_index.json"
 
 
 @dataclass(frozen=True)
 class StoredIndex:
-    """Representa os dados do índice guardados em disco."""
+    """The index data saved on disk."""
 
     content_hash: str
     chunks: list[Chunk]
@@ -26,10 +26,10 @@ def compute_knowledge_hash(
     knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR,
     embedder_id: str = "",
 ) -> str:
-    """Calcula um hash SHA-256 único para o estado atual dos .md e do modelo de embedding.
+    """SHA-256 hash of the current .md files and embedding model.
 
-    Se qualquer ficheiro for adicionado, apagado, renomeado, editado, ou se o modelo
-    de embedding mudar (ex: de 'tfidf' para 'it:qwen3-embed'), o hash devolvido será diferente.
+    If any file is added, deleted, renamed or edited, or the embedding model
+    changes (e.g. from 'tfidf' to 'it:qwen3-embed'), the hash is different.
     """
     hasher = hashlib.sha256()
 
@@ -38,7 +38,7 @@ def compute_knowledge_hash(
         hasher.update(b"\0")
 
     for md_path in sorted(knowledge_dir.glob("*.md")):
-        # Normaliza quebras de linha (\r\n -> \n) para dar o mesmo hash em Windows e Linux
+        # Normalize line breaks (\r\n -> \n) to get the same hash on Windows and Linux
         normalized_text = md_path.read_text(encoding="utf-8").replace("\r\n", "\n")
         hasher.update(md_path.name.encode("utf-8"))
         hasher.update(b"\0")
@@ -54,7 +54,7 @@ def save_stored_index(
     chunks: list[Chunk],
     vectors: list[list[float]],
 ) -> None:
-    """Guarda o hash, os chunks e os vetores calculados num ficheiro JSON em disco."""
+    """Saves the hash, the chunks and the vectors in a JSON file on disk."""
     payload = {
         "content_hash": content_hash,
         "chunks": [asdict(chunk) for chunk in chunks],
@@ -76,7 +76,7 @@ def save_stored_index(
 
 
 def load_stored_index(index_path: Path) -> StoredIndex | None:
-    """Lê o índice guardado em disco. Devolve None se o ficheiro não existir ou for inválido."""
+    """Reads the index saved on disk. Returns None if the file doesn't exist or is invalid."""
     if not index_path.is_file():
         return None
 

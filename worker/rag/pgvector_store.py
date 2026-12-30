@@ -1,4 +1,4 @@
-"""Armazenamento e pesquisa vetorial do RAG em PostgreSQL usando a extensão pgvector."""
+"""RAG vector storage and search in PostgreSQL with the pgvector extension."""
 
 from pathlib import Path
 from typing import Any, Protocol
@@ -8,8 +8,8 @@ from worker.rag.embedder import Embedder, create_default_embedder, get_embedder_
 from worker.rag.retriever import KnowledgeIndex, ScoredChunk
 from worker.rag.store import compute_knowledge_hash
 
-# SQL executado automaticamente no arranque para garantir que a extensão pgvector
-# e as duas tabelas do RAG existem na base de dados PostgreSQL
+# SQL run automatically at startup to make sure the pgvector extension
+# and the two RAG tables exist in the PostgreSQL database
 SCHEMA_SQL = """
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
 );
 """
 
-# Query SQL que usa o operador '<=>' (distância de cosseno do pgvector):
-# score = 1 - distância_de_cosseno, ordenado do mais parecido (menor distância) para o menos parecido
+# SQL query with the '<=>' operator (pgvector cosine distance):
+# score = 1 - cosine_distance, ordered from most alike (smallest distance) to least alike
 RETRIEVE_SQL = """
 SELECT id, source, document_title, section_title, content,
        1 - (embedding <=> %s::vector) AS score
@@ -40,7 +40,7 @@ LIMIT %s;
 
 
 class DbCursor(Protocol):
-    """Protocolo mínimo de um cursor SQL (compatível com psycopg / PEP 249)."""
+    """Minimal protocol of an SQL cursor (compatible with psycopg / PEP 249)."""
 
     def execute(self, query: str, params: tuple[Any, ...] | None = None) -> Any:
         ...
@@ -59,7 +59,7 @@ class DbCursor(Protocol):
 
 
 class DbConnection(Protocol):
-    """Protocolo mínimo de uma ligação PostgreSQL (compatível com psycopg / PEP 249)."""
+    """Minimal protocol of a PostgreSQL connection (compatible with psycopg / PEP 249)."""
 
     def cursor(self) -> DbCursor:
         ...
@@ -69,33 +69,33 @@ class DbConnection(Protocol):
 
 
 def format_pgvector(vector: list[float]) -> str:
-    """Converte uma lista de floats Python no formato textual aceite pelo tipo 'vector' do pgvector.
+    """Turns a list of Python floats into the text format of the pgvector 'vector' type.
 
-    Exemplo: [0.25, -0.5, 1.0] -> "[0.25,-0.5,1.0]"
+    Example: [0.25, -0.5, 1.0] -> "[0.25,-0.5,1.0]"
     """
     return "[" + ",".join(f"{val:.8g}" for val in vector) + "]"
 
 
 class PgVectorIndex:
-    """Gere a indexação e a pesquisa semântica dos chunks diretamente no PostgreSQL + pgvector."""
+    """Indexes and searches the chunks directly in PostgreSQL + pgvector."""
 
     def __init__(self, connection: DbConnection, embedder: Embedder | None = None) -> None:
         self.connection = connection
         self.embedder = embedder
 
     def ensure_schema(self) -> None:
-        """Cria automaticamente a extensão 'vector' e as tabelas do RAG se ainda não existirem."""
+        """Creates the 'vector' extension and the RAG tables if they don't exist yet."""
         with self.connection.cursor() as cur:
             cur.execute(SCHEMA_SQL)
         self.connection.commit()
 
     def sync_knowledge_dir(self, knowledge_dir: Path = DEFAULT_KNOWLEDGE_DIR) -> bool:
-        """Sincroniza a pasta knowledge/ com o PostgreSQL.
+        """Syncs the knowledge/ folder with PostgreSQL.
 
-        - Se o content_hash (SHA-256 dos .md + embedder_id) na BD for igual ao atual,
-          não recalcula nada e devolve False.
-        - Se algum ficheiro .md ou o modelo de embedding mudou (ou se a BD estiver vazia),
-          recalcula os chunks e os embeddings, atualiza a tabela rag_chunks e devolve True.
+        - If the content_hash (SHA-256 of the .md files + embedder_id) in the DB is the current one,
+          computes nothing and returns False.
+        - If some .md file or the embedding model changed (or the DB is empty),
+          computes the chunks and embeddings again, updates the rag_chunks table and returns True.
         """
         self.ensure_schema()
         expected_embedder_id = get_embedder_id(self.embedder)
@@ -107,7 +107,7 @@ class PgVectorIndex:
             if row is not None and row[0] == current_hash:
                 return False
 
-        # Os ficheiros .md ou o embedder mudaram (ou é a 1.ª indexação): carregar chunks e gerar vetores
+        # The .md files or the embedder changed (or this is the first time): load the chunks and embed them
         chunks = load_knowledge_chunks(knowledge_dir)
         if self.embedder is None:
             self.embedder = create_default_embedder([c.content for c in chunks])
@@ -146,7 +146,7 @@ class PgVectorIndex:
         return True
 
     def retrieve(self, query: str, top_k: int = 6) -> list[ScoredChunk]:
-        """Converte a pergunta em vetor e executa a pesquisa por distância de cosseno no pgvector."""
+        """Turns the question into a vector and searches by cosine distance in pgvector."""
         if not query.strip() or top_k <= 0:
             return []
         if self.embedder is None:
@@ -176,5 +176,5 @@ class PgVectorIndex:
 
     @staticmethod
     def format_context(results: list[ScoredChunk]) -> str:
-        """Formata os chunks recuperados do PostgreSQL para o prompt do Planner."""
+        """Formats the chunks retrieved from PostgreSQL for the Planner prompt."""
         return KnowledgeIndex.format_context(results)

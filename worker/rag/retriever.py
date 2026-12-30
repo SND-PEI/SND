@@ -1,4 +1,4 @@
-"""Indexa os chunks da base de conhecimento e pesquisa os mais relevantes para uma pergunta."""
+"""Indexes the knowledge base chunks and finds the most relevant ones for a question."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,14 +20,14 @@ from worker.rag.store import (
 
 @dataclass(frozen=True)
 class ScoredChunk:
-    """Associa um Chunk à sua pontuação de similaridade (score entre -1.0 e 1.0)."""
+    """A Chunk with its similarity score (between -1.0 and 1.0)."""
 
     chunk: Chunk
     score: float
 
 
 class KnowledgeIndex:
-    """Guarda os chunks e os seus vetores e responde a pesquisas (retrieval)."""
+    """Holds the chunks and their vectors and answers searches (retrieval)."""
 
     def __init__(
         self,
@@ -39,8 +39,8 @@ class KnowledgeIndex:
         self.chunks = chunks
         self.embedder = embedder
         self.content_hash = content_hash
-        # Se os vetores já vierem carregados do disco, reutiliza-os sem recalcular;
-        # caso contrário, calcula os embeddings de todos os chunks agora.
+        # Vectors already loaded from disk are reused;
+        # otherwise the embeddings of all the chunks are computed now.
         self.vectors: list[list[float]] = (
             vectors
             if vectors is not None
@@ -54,11 +54,11 @@ class KnowledgeIndex:
         embedder: Embedder | None = None,
         index_path: Path | None = DEFAULT_INDEX_PATH,
     ) -> "KnowledgeIndex":
-        """Carrega o índice do disco se os .md e o modelo não mudaram, ou reindexa automaticamente."""
+        """Loads the index from disk if the .md files and the model didn't change, or indexes again."""
         expected_embedder_id = get_embedder_id(embedder)
         current_hash = compute_knowledge_hash(knowledge_dir, embedder_id=expected_embedder_id)
 
-        # 1. Tenta carregar o índice já guardado em disco se o hash dos .md + embedder for idêntico
+        # 1. Try the index saved on disk, if the hash of the .md files + embedder is the same
         if index_path is not None:
             stored = load_stored_index(index_path)
             if stored is not None and stored.content_hash == current_hash:
@@ -72,12 +72,12 @@ class KnowledgeIndex:
                     content_hash=current_hash,
                 )
 
-        # 2. Se não existir cache ou se algum ficheiro .md / embedder mudou: faz chunking + embedding e guarda
+        # 2. No cache, or some .md file / the embedder changed: chunk, embed and save
         chunks = load_knowledge_chunks(knowledge_dir)
         active_embedder = embedder or create_default_embedder([c.content for c in chunks])
         index = cls(chunks=chunks, embedder=active_embedder, content_hash=current_hash)
 
-        # Identifica o modelo efetivamente usado para construir o índice.
+        # The model actually used to build the index.
         final_hash = compute_knowledge_hash(
             knowledge_dir, embedder_id=get_embedder_id(active_embedder)
         )
@@ -89,28 +89,28 @@ class KnowledgeIndex:
         return index
 
     def retrieve(self, query: str, top_k: int = 6) -> list[ScoredChunk]:
-        """Devolve os 'top_k' chunks mais relevantes para a pergunta 'query'."""
+        """Returns the 'top_k' most relevant chunks for the question 'query'."""
         if not query.strip() or not self.chunks or top_k <= 0:
             return []
 
-        # 1. Transforma a pergunta do utilizador/Planner num vetor usando o MESMO embedder
+        # 1. Turn the user's/Planner's question into a vector with the SAME embedder
         query_vector = self.embedder.embed([query])[0]
         if any(len(vector) != len(query_vector) for vector in self.vectors):
             raise ValueError("Embedding dimensions changed; rebuild the index.")
 
-        # 2. Calcula a similaridade de cosseno entre a pergunta e cada chunk indexado
+        # 2. Cosine similarity between the question and each indexed chunk
         scored: list[ScoredChunk] = [
             ScoredChunk(chunk=chunk, score=cosine_similarity(query_vector, chunk_vec))
             for chunk, chunk_vec in zip(self.chunks, self.vectors)
         ]
 
-        # 3. Ordena do maior score para o menor e devolve apenas os top_k melhores
+        # 3. Sort from highest to lowest score and return only the top_k best
         scored.sort(key=lambda item: item.score, reverse=True)
         return scored[:top_k]
 
     @staticmethod
     def format_context(results: list[ScoredChunk]) -> str:
-        """Formata os chunks recuperados num bloco de texto pronto a injetar no prompt do Planner."""
+        """Formats the retrieved chunks as one block of text for the Planner prompt."""
         blocks = [
             f"[Fonte: {item.chunk.id} | score={item.score:.3f}]\n{item.chunk.content}"
             for item in results
@@ -119,7 +119,7 @@ class KnowledgeIndex:
 
 
 if __name__ == "__main__":
-    # Permite testar o RAG completo no terminal com: python -m worker.rag.retriever
+    # Try the whole RAG in the terminal with: python -m worker.rag.retriever
     index = KnowledgeIndex.from_knowledge_dir()
 
     sample_queries = [
