@@ -1,9 +1,10 @@
 """Values the config files need that the spec doesn't carry."""
 
+import secrets
 from dataclasses import dataclass
 from ipaddress import IPv4Network
 
-# UERANSIM default SIM keys, same for every UE.
+# UERANSIM default SIM keys, for the groups without their own.
 DEFAULT_KEY = "465B5CE8B199B49FAA5F0A2EE238A6BC"
 DEFAULT_OPC = "E8ED289DEBA952E4283B54E88E6183CA"
 
@@ -116,12 +117,14 @@ def derive(spec) -> Derived:
     number = 1
     for group in spec.ue_groups:
         gnb = gnb_by_id[spec.gnb_of(group).id]
+        # One key per group: `nr-ue -n` gives the same one to all its UEs. New on every derive().
+        key, opc = (secrets.token_hex(16).upper(), secrets.token_hex(16).upper()) if group.own_key else (DEFAULT_KEY, DEFAULT_OPC)
         for i in range(group.count):
             ues.append(
                 Ue(
                     imsi=imsi(gnb.plmn.mcc, gnb.plmn.mnc, number),
-                    key=DEFAULT_KEY,
-                    opc=DEFAULT_OPC,
+                    key=key,
+                    opc=opc,
                     group_id=group.id,
                     gnb_id=gnb.id,
                     dnns=tuple(dnn_by_name[n] for n in group.dnn_names),

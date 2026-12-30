@@ -7,7 +7,7 @@ import pytest
 import yaml
 
 from shared.models.network_spec import NetworkSpec, PlmnSpec
-from worker.config_generator.derive import derive, imsi
+from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
 from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, render
 
@@ -308,3 +308,16 @@ def test_values_agree_across_files(scenario, name):
     slices = lambda conf: {(s["sst"], int(s["sd"], 16) if "sd" in s else None) for s in conf}
     wanted = {(str(s.sst), int(s.sd, 16) if s.sd else None) for s in spec.slices}
     assert slices(amf["plmn_support"][0]["s_nssai"]) == slices(gnb["slices"]) == wanted
+
+
+def test_group_with_its_own_key(scenario):
+    data = scenario("s4").model_dump()
+    data["ue_groups"][0]["own_key"] = True
+    files = render(NetworkSpec.model_validate(data))
+    keys = [(s["security"]["k"], s["security"]["opc"]) for s in json.loads(files[SUBSCRIBERS])]
+    ue = [yaml.load(files[f"/etc/ueransim/ue-{group}.yaml"], yaml.BaseLoader) for group in ("ues-embb", "ues-urllc")]
+
+    # the SIMs and the core agree, and only that group changed
+    assert keys == [(ue[0]["key"], ue[0]["op"])] * 2 + [(ue[1]["key"], ue[1]["op"])] * 2
+    assert keys[2] == (DEFAULT_KEY, DEFAULT_OPC)
+    assert keys[0][0] != DEFAULT_KEY and keys[0][1] != DEFAULT_OPC
