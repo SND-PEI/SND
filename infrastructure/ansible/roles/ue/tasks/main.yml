@@ -29,3 +29,8 @@
     name: "snd-ue@{{ item | basename | regex_replace('^ue-(.*)\\.yaml$', '\\1') }}"
     state: started
   with_fileglob: "{{ files_dir }}/etc/ueransim/ue-*.yaml"
+
+- name: Add the networks behind the UEs
+  ansible.builtin.script: "{{ files_dir }}/var/lib/snd/ue-networks.sh"
+  when: (files_dir ~ '/var/lib/snd/ue-networks.sh') is file
+  changed_when: true

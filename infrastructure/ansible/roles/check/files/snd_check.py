@@ -80,11 +80,12 @@ def namespace_for(imsi: str, dnn: str, *, timeout: float | None = None) -> str |
     return None
 
 
-def start_ping(namespace: str, host: str, count: int = 3) -> subprocess.Popen | None:
+def start_ping(namespace: str, host: str, count: int = 3, source: str | None = None) -> subprocess.Popen | None:
     """Capture only the small numeric summary of an existing connectivity probe."""
     try:
         return subprocess.Popen(
-            ["ip", "netns", "exec", namespace, "ping", "-n", "-q", "-c", str(count), "-W", "2", host],
+            ["ip", "netns", "exec", namespace, "ping", "-n", "-q", "-c", str(count), "-W", "2",
+             *(["-I", source] if source else []), host],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env={**os.environ, "LC_ALL": "C"})
     except OSError:
@@ -340,6 +341,15 @@ def check(expected: dict, timeout: float, roles=ROLES) -> list[dict]:
                 wrong = wrong_address(ip, dnn)
                 add("pdu_session", target, not wrong, wrong or ip)
                 sessions.append((target, dnn, ns))
+
+        # Networks behind a UE: from its address there, reach what the UE itself reaches
+        behind = [(f"{target}/{network['subnet']}", network["address"], ns, "8.8.8.8" if dnn["nat"] else dnn["gateway"],
+                   {"count": 5} if dnn.get("loss_percent") else {})
+                  for target, dnn, ns in sessions for network in dnn.get("networks_behind", [])]
+        probes = [start_ping(ns, host, source=address, **more) for _, address, ns, host, more in behind]
+        for (target, address, _, host, _), probe in zip(behind, probes):
+            ok, _, detail = finish_ping(probe)
+            add("network_behind", target, ok, f"from {address} to {host}: {detail}")
 
         # Traffic: all pings at once. A failing ping takes ~4 s; one by one, a broken
         # network with many UEs would take minutes (and get_checks would time out).

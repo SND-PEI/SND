@@ -70,6 +70,10 @@ On the gNB VM:
 On the UE VM:
 {% endif %}
 - [ ] 9. UEs: `sudo systemctl stop 'snd-ue@*'; sudo systemctl start {{ groups | map(attribute="unit") | join(" ") }}`
+{% if dnns | selectattr("networks_behind") | list %}
+
+      once they are connected, the networks behind them: `sudo sh /var/lib/snd/ue-networks.sh`
+{% endif %}
 
 ## Expected
 {% if three_vms %}
@@ -97,6 +101,17 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% endfor %}
 {% for d in dnns if d.delay_ms or d.loss_percent %}
 | Simulated delay / loss, {{ d.name }} | `tc qdisc show dev {{ d.tun }}` shows netem{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }} |
+{% endfor %}
+{% for g in groups if g.imei_sv %}
+| IMEI, {{ g.id }} | `mongosh open5gs --eval 'db.subscribers.findOne({imsi: "{{ g.first_imsi }}"}).imeisv'` gives {{ g.imei_sv }} |
+{% endfor %}
+{% for g in groups if g.hide_imsi %}
+| Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl -u open5gs-amfd`), only `-1-1-` ones |
+{% endfor %}
+{% for d in dnns %}
+{% for n in d.networks_behind %}
+| Network behind a UE, {{ n.subnet }} | in the UE's {{ d.name }} namespace, `ping -I {{ n.address }} {{ "8.8.8.8" if d.nat else d.gateway }}` succeeds |
+{% endfor %}
 {% endfor %}
 {% if multi_slice %}
 {% for g in groups %}

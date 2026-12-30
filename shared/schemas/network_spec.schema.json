@@ -204,6 +204,28 @@
       "title": "IpRangeSpec",
       "type": "object"
     },
+    "NetworkBehindSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "dnn_name": {
+          "description": "Connection of the UE that reaches this network.",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Dnn Name",
+          "type": "string"
+        },
+        "subnet": {
+          "format": "ipv4network",
+          "title": "Subnet",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dnn_name",
+        "subnet"
+      ],
+      "title": "NetworkBehindSpec",
+      "type": "object"
+    },
     "PlmnSpec": {
       "additionalProperties": false,
       "properties": {
@@ -378,6 +400,14 @@
           "description": "UEs encrypt their IMSI when they register, so it can't be read on the radio side; false = sent in clear.",
           "title": "Hide Imsi",
           "type": "boolean"
+        },
+        "networks_behind": {
+          "description": "Networks the UE is the router of (devices behind it); only in a group of 1 UE.",
+          "items": {
+            "$ref": "#/$defs/NetworkBehindSpec"
+          },
+          "title": "Networks Behind",
+          "type": "array"
         }
       },
       "required": [

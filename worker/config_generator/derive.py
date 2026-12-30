@@ -12,6 +12,14 @@ IMSI_DIGITS = 15
 
 
 @dataclass(frozen=True)
+class NetworkBehind:
+    imsi: str  # the UE that routes it
+    subnet: str
+    address: str  # the UE's own address in it: the first one
+    prefix_len: int
+
+
+@dataclass(frozen=True)
 class Dnn:
     name: str
     subnet: str  # e.g. "192.168.100.0/24"
@@ -24,6 +32,7 @@ class Dnn:
     loss_percent: float | None
     sst: int  # the slice it belongs to
     sd: str | None
+    networks_behind: tuple[NetworkBehind, ...]  # behind its UEs
 
 
 @dataclass(frozen=True)
@@ -93,6 +102,14 @@ def operators(gnbs) -> list[dict]:
 
 def derive(spec) -> Derived:
     slices = {s.id: s for s in spec.slices}
+    behind = {d.name: [] for d in spec.dnns}
+    number = 1
+    for group in spec.ue_groups:
+        plmn = spec.gnb_of(group).plmn or spec.plmn
+        for n in group.networks_behind:
+            behind[n.dnn_name].append(NetworkBehind(imsi=imsi(plmn.mcc, plmn.mnc, number), subnet=str(n.subnet),
+                                                    address=str(n.subnet.network_address + 1), prefix_len=n.subnet.prefixlen))
+        number += group.count
     dnns = []
     for i, d in enumerate(spec.dnns):
         net = IPv4Network(d.subnet)
@@ -110,6 +127,7 @@ def derive(spec) -> Derived:
                 loss_percent=d.loss_percent,
                 sst=slices[d.slice_id].sst,
                 sd=slices[d.slice_id].sd,
+                networks_behind=tuple(behind[d.name]),
             )
         )
 

@@ -28,6 +28,8 @@ MAX_GNB_ID = 32
 MAX_GNBS = 11
 # Open5GS accepts 16 address ranges per DNN; each block of fixed IPs can split one in two.
 MAX_FIXED_IP_GROUPS = 15
+# Open5GS ignores the ones after the 8th, on each connection.
+MAX_NETWORKS_BEHIND = 8
 # Above this snd-check's own pings stop being reliable.
 MAX_DELAY_MS = 1000
 MAX_LOSS_PERCENT = 20
@@ -53,6 +55,20 @@ def reject_reserved_tac(value: int) -> int:
 Tac = Annotated[int, Field(strict=True, ge=1, le=0xFFFFFF), AfterValidator(reject_reserved_tac)]
 
 
+def reject_unusable_network(value: IPv4Network) -> IPv4Network:
+    # is_private also includes special ranges outside the three allowed ones.
+    if not any(value.subnet_of(network) for network in PRIVATE_NETWORKS):
+        raise ValueError("Subnet must be within 10/8, 172.16/12 or 192.168/16.")
+    if value.prefixlen > 30:
+        raise ValueError("Subnet must have prefix length <= 30 (/30 or larger).")
+    # overlaps covers both subnets inside the reserved network and supernets that contain it.
+    for reserved in RESERVED_VM_NETWORKS:
+        if value.overlaps(reserved):
+            raise ValueError(f"Subnet must not overlap the VM network {reserved}; choose another private range.")
+    return value
+
+
+PrivateNetwork = Annotated[IPv4Network, AfterValidator(reject_unusable_network)]
 SpeedLimit = Annotated[int, Field(strict=True, ge=1, le=MAX_SPEED_MBPS)]
 
 
@@ -109,7 +125,7 @@ class IpRangeSpec(ContractModel):
 
 class DnnSpec(ContractModel):
     name: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_DNN_NAME)]
-    subnet: IPv4Network
+    subnet: PrivateNetwork
     nat: Annotated[bool, Field(strict=True)]
     slice_id: Identifier
     ip_range: IpRangeSpec | None = Field(
@@ -131,22 +147,6 @@ class DnnSpec(ContractModel):
         """First and last IP a UE can have: not the network, the gateway (the first one) or the broadcast."""
         return self.subnet.network_address + 2, self.subnet.broadcast_address - 1
 
-    @field_validator("subnet")
-    @classmethod
-    def validate_private_subnet(cls, value: IPv4Network) -> IPv4Network:
-        # is_private also includes special ranges outside the three allowed ones.
-        if not any(value.subnet_of(network) for network in PRIVATE_NETWORKS):
-            raise ValueError("DNN subnet must be within 10/8, 172.16/12 or 192.168/16.")
-        if value.prefixlen > 30:
-            raise ValueError("DNN subnet must have prefix length <= 30 (/30 or larger).")
-        # overlaps covers both subnets inside the reserved network and supernets that contain it.
-        for reserved in RESERVED_VM_NETWORKS:
-            if value.overlaps(reserved):
-                raise ValueError(
-                    f"DNN subnet must not overlap the VM network {reserved}; choose another private range."
-                )
-        return value
-
 
 class GnbSpec(ContractModel):
     id: Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=MAX_GNB_ID)]
@@ -160,6 +160,11 @@ class GnbSpec(ContractModel):
 class FixedIpsSpec(ContractModel):
     dnn_name: Identifier
     first_ip: IPv4Address = Field(description="Address of the group's first UE; the others get the next ones, in order.")
+
+
+class NetworkBehindSpec(ContractModel):
+    dnn_name: Identifier = Field(description="Connection of the UE that reaches this network.")
+    subnet: PrivateNetwork
 
 
 class UeGroupSpec(ContractModel):
@@ -182,6 +187,8 @@ class UeGroupSpec(ContractModel):
         default=None, description="Identity of the device, 15 digits; only in a group of 1 UE. null = UERANSIM's default.")
     hide_imsi: Annotated[bool, Field(strict=True)] = Field(
         default=False, description="UEs encrypt their IMSI when they register, so it can't be read on the radio side; false = sent in clear.")
+    networks_behind: list[NetworkBehindSpec] = Field(
+        default_factory=list, description="Networks the UE is the router of (devices behind it); only in a group of 1 UE.")
 
 
 class NetworkSpec(ContractModel):
@@ -390,6 +397,25 @@ class NetworkSpec(ContractModel):
             if group.imei[:14] in devices:  # the last digit is only a check digit
                 add_error(location, group.imei, f"Duplicate IMEI '{group.imei}'.")
             devices.add(group.imei[:14])
+        used = [(dnn.subnet, f"DNN '{dnn.name}'") for dnn in self.dnns]
+        for index, group in enumerate(self.ue_groups):
+            if group.networks_behind and group.count > 1:  # a network can only be behind one UE
+                add_error(("ue_groups", index, "networks_behind"), group.count,
+                          f"UE group '{group.id}' has a network behind it, so it must have 1 UE.")
+            for name, amount in Counter(network.dnn_name for network in group.networks_behind).items():
+                if amount > MAX_NETWORKS_BEHIND:
+                    add_error(("ue_groups", index, "networks_behind"), amount,
+                              f"UE group '{group.id}': at most {MAX_NETWORKS_BEHIND} networks behind it on DNN '{name}'.")
+            for network_index, network in enumerate(group.networks_behind):
+                location = ("ue_groups", index, "networks_behind", network_index)
+                if network.dnn_name not in group.dnn_names:
+                    add_error((*location, "dnn_name"), network.dnn_name,
+                              f"UE group '{group.id}' has a network behind it on DNN '{network.dnn_name}', which it doesn't use.")
+                for other, owner in used:
+                    if network.subnet.overlaps(other):
+                        add_error((*location, "subnet"), str(network.subnet),
+                                  f"Network {network.subnet} behind UE group '{group.id}' overlaps {other} of {owner}.")
+                used.append((network.subnet, f"UE group '{group.id}'"))
         if errors:  # the address checks need valid references
             raise ValidationError.from_exception_data(type(self).__name__, errors)
 

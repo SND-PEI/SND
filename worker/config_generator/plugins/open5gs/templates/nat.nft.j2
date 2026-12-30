@@ -10,6 +10,9 @@ table ip snd_nat {
         type nat hook postrouting priority srcnat; policy accept;
 {% for dnn in derived.dnns if dnn.nat %}
         ip saddr {{ dnn.subnet }} oifname != "{{ dnn.tun }}" masquerade
+{% for net in dnn.networks_behind %}
+        ip saddr {{ net.subnet }} oifname != "{{ dnn.tun }}" masquerade
+{% endfor %}
 {% endfor %}
     }
 }

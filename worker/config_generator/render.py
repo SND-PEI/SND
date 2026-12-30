@@ -21,6 +21,8 @@ SUBSCRIBERS = "/var/lib/snd/subscribers.json"
 DELAY_LOSS = "/var/lib/snd/delay-loss.sh"
 # Core's private key to read the hidden IMSIs; only made when a UE group hides them.
 HOME_KEY = "/etc/open5gs/hnet/snd.key"
+# Run by the deploy once the UEs are up; only made when a UE has a network behind it.
+UE_NETWORKS = "/var/lib/snd/ue-networks.sh"
 # What snd-check compares the running network against.
 EXPECTED = "/var/lib/snd/expected.json"
 
@@ -124,6 +126,7 @@ def _expected(spec, derived) -> str:
                     "tun": d.tun,
                     "delay_ms": d.delay_ms,
                     "loss_percent": d.loss_percent,
+                    "networks_behind": [{"subnet": n.subnet, "address": n.address} for n in d.networks_behind if n.imsi == ue.imsi],
                 }
                 for d in ue.dnns
             ],
@@ -206,6 +209,8 @@ def render(spec, addresses: dict[str, str] | None = None) -> dict[str, str]:
         files[_tun_path(dnn.tun, "network")] = r(f"{OPEN5GS}/tun.network.j2", dnn=dnn)
     if any(d.delay_ms or d.loss_percent for d in derived.dnns):
         files[DELAY_LOSS] = r(f"{OPEN5GS}/delay-loss.sh.j2")
+    if any(d.networks_behind for d in derived.dnns):
+        files[UE_NETWORKS] = r(f"{UERANSIM}/ue-networks.sh.j2")
     for gnb in derived.gnbs:
         files[f"/etc/ueransim/gnb-{gnb.id}.yaml"] = r(f"{UERANSIM}/gnb.yaml.j2", gnb=gnb)
     for group in _ue_groups(derived):

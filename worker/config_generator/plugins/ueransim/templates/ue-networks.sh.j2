@@ -1,0 +1,22 @@
+#!/bin/sh
+# Networks behind the UEs: an interface inside the UE's namespace, with the first address of each network.
+# The namespace appears when the UE connects. One that never does is left for snd-check to report.
+end=$(($(date +%s) + 30))
+add() {  # <namespace without its session number> <interface> <address>
+    while :; do
+        ns=$(ip netns list | awk '{print $1}' | grep -x "$1[0-9]*")
+        [ -n "$ns" ] && break
+        [ "$(date +%s)" -ge "$end" ] && { echo "$1 not up"; return; }
+        sleep 1
+    done
+    ip -n "$ns" link add "$2" type dummy
+    ip -n "$ns" addr add "$3" dev "$2"
+    ip -n "$ns" link set "$2" up
+}
+{% for ue in derived.ues %}
+{% for dnn in ue.dnns %}
+{% for net in dnn.networks_behind if net.imsi == ue.imsi %}
+add ueransim-{{ ue.imsi }}-{{ dnn.name }}-psi lan{{ loop.index }} {{ net.address }}/{{ net.prefix_len }}
+{% endfor %}
+{% endfor %}
+{% endfor %}

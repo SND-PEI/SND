@@ -227,3 +227,23 @@ def test_imei_identifies_one_device(plan):
         bad["ue_groups"][1] |= change
         with pytest.raises(ValidationError, match=message):
             NetworkSpec.model_validate(bad)
+
+
+def test_networks_behind_a_ue(plan):
+    group, name, subnet = plan["ue_groups"][0], plan["dnns"][0]["name"], plan["dnns"][0]["subnet"]
+    behind = lambda *subnets: [{"dnn_name": name, "subnet": s} for s in subnets]
+    eight = [f"10.99.{i}.0/24" for i in range(8)]
+    plan["ue_groups"] = [{**group, "count": 1, "networks_behind": behind(*eight)}, {**group, "id": "other", "count": 1}]
+    NetworkSpec.model_validate(plan)
+    for change, message in (
+        ({"count": 2, "networks_behind": behind("10.98.0.0/24")}, "must have 1 UE"),
+        ({"networks_behind": behind("10.99.3.0/28")}, "overlaps 10.99.3.0/24 of UE group"),
+        ({"networks_behind": behind(subnet)}, "overlaps .* of DNN"),
+        ({"networks_behind": behind("10.255.1.0/24")}, "VM network"),
+        ({"networks_behind": behind(*(f"10.98.{i}.0/24" for i in range(9)))}, "at most 8"),
+        ({"networks_behind": [{"dnn_name": "missing", "subnet": "10.98.0.0/24"}]}, "doesn't use"),
+    ):
+        bad = deepcopy(plan)
+        bad["ue_groups"][1] |= change
+        with pytest.raises(ValidationError, match=message):
+            NetworkSpec.model_validate(bad)

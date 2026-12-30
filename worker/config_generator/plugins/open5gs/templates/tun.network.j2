@@ -10,6 +10,12 @@ Address=2001:db8:cafe::1/48
 [Route]
 Gateway=0.0.0.0
 Destination={{ dnn.subnet }}
+{% for net in dnn.networks_behind %}
+
+[Route]
+Gateway=0.0.0.0
+Destination={{ net.subnet }}
+{% endfor %}
 {% if dnn.tun == "ogstun" %}
 
 [Route]

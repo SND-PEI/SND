@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from shared.models.network_spec import NetworkSpec, PlmnSpec
 from worker.config_generator.derive import DEFAULT_KEY, DEFAULT_OPC, derive, imsi
 from worker.config_generator.plugins.open5gs.subscribers import subscriber
-from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, render
+from worker.config_generator.render import DELAY_LOSS, SUBSCRIBERS, UE_NETWORKS, render
 
 
 def test_imsi_is_15_digits_with_3_digit_mnc():
@@ -349,3 +349,26 @@ def test_hidden_imsi_uses_our_own_key_pair(scenario):
     assert private.public_key().public_bytes_raw().hex() == hidden["homeNetworkPublicKey"]
     assert clear["protectionScheme"] == "0"
     assert [ue["hide_imsi"] for ue in json.loads(files["/var/lib/snd/expected.json"])["ues"]] == [True, True, False, False]
+
+
+def test_network_behind_a_ue(scenario):
+    data = scenario("s4").model_dump()
+    data["dnns"][1]["nat"] = False
+    for group, name, subnet in zip(data["ue_groups"], ("internet", "urllc"), ("10.99.0.0/24", "10.98.0.0/28"), strict=True):
+        group |= {"count": 1, "networks_behind": [{"dnn_name": name, "subnet": subnet}]}
+    files = render(NetworkSpec.model_validate(data))
+
+    # the core sends each network to its UE, through the tun of its DNN
+    sessions = [s["slice"][0]["session"][0] for s in json.loads(files[SUBSCRIBERS])]
+    assert [s["ipv4_framed_routes"] for s in sessions] == [["10.99.0.0/24"], ["10.98.0.0/28"]]
+    assert "Destination=10.99.0.0/24" in files["/etc/systemd/network/99-open5gs.network"]
+    assert "Destination=10.98.0.0/28" in files["/etc/systemd/network/99-open5gs-ogstun2.network"]
+    # it has internet only if its DNN does
+    nat = files["/etc/nftables.d/snd-nat.nft"]
+    assert 'ip saddr 10.99.0.0/24 oifname != "ogstun" masquerade' in nat and "10.98.0.0" not in nat
+    # the UE has the first address of its own network
+    assert [line for line in files[UE_NETWORKS].splitlines() if line.startswith("add ueransim")] == [
+        "add ueransim-001010000000001-internet-psi lan1 10.99.0.1/24", "add ueransim-001010000000002-urllc-psi lan1 10.98.0.1/28"]
+    expected = json.loads(files["/var/lib/snd/expected.json"])["ues"]
+    assert [u["dnns"][0]["networks_behind"] for u in expected] == [
+        [{"subnet": "10.99.0.0/24", "address": "10.99.0.1"}], [{"subnet": "10.98.0.0/28", "address": "10.98.0.1"}]]

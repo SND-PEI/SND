@@ -22,9 +22,9 @@ def _ambr(downlink_mbps: int | None = None, uplink_mbps: int | None = None) -> d
     }
 
 
-def _session(dnn: str, ue) -> dict:
+def _session(dnn, ue) -> dict:
     session = {
-        "name": dnn,
+        "name": dnn.name,
         "type": _int(3),  # IPv4v6
         "qos": {
             "index": _int(9),
@@ -37,8 +37,12 @@ def _session(dnn: str, ue) -> dict:
         "ambr": _ambr(ue.downlink_mbps, ue.uplink_mbps),
         "pcc_rule": [],
     }
-    if dnn in ue.fixed_ips:
-        session["ue"] = {"ipv4": ue.fixed_ips[dnn]}
+    if dnn.name in ue.fixed_ips:
+        session["ue"] = {"ipv4": ue.fixed_ips[dnn.name]}
+    # Without this the UPF drops the packets of the devices behind the UE.
+    behind = [n.subnet for n in dnn.networks_behind if n.imsi == ue.imsi]
+    if behind:
+        session["ipv4_framed_routes"] = behind
     return session
 
 
@@ -48,7 +52,7 @@ def subscriber(ue) -> dict:
         slice_ = {"sst": _int(sst), "default_indicator": True}
         if sd:
             slice_["sd"] = sd
-        slice_["session"] = [_session(d.name, ue) for d in dnns]
+        slice_["session"] = [_session(d, ue) for d in dnns]
         slices.append(slice_)
 
     # imeisv and security.sqn are left out: the core fills them on first registration.
