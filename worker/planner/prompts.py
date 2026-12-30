@@ -123,7 +123,7 @@ with count 1, at most 8 per DNN. They reach what that DNN reaches. Choose a free
 - integrity on the core: "NIA1", "NIA2" (AES) or "NIA3"; null = NIA2. It cannot be turned off: UEs refuse a network without integrity.
 - tls on the core: true = the core's programs (network functions) talk to each other over TLS (HTTPS). It does not cover the SMF-UPF link (PFCP), nor gNB-core or user data:
 if the user asks to encrypt one of those, say it is not possible. SND generates the certificates: never write or ask for one.
-- network_name on the core: the name a phone shows; up to 64 characters. Allowed: A-Z, a-z, 0-9, space, dot, dash
+- network_name on the core: the name a phone shows; up to 64 characters, starting with a letter or digit. Allowed: A-Z, a-z, 0-9, space, dot, dash
 and underscore ("Campus 5G" is valid); accents are not. It is not the name of the plan (name).
 - t3512_seconds on the core: the periodic registration timer, always in seconds. Only 30 to 930 in steps of 30, up to 1860 in steps of 60, up to 18600 (310 min)
 in steps of 600, up to 111600 (31 h) in steps of 3600. If the user asks for another value, do not round it silently: ask, giving the nearest valid ones.

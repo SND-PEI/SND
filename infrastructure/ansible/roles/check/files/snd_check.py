@@ -86,7 +86,7 @@ def namespace_for(imsi: str, dnn: str, *, timeout: float | None = None) -> str |
     prefix = f"ueransim-{imsi}-{dnn}-psi"
     for line in out.splitlines():
         name = line.split()[0] if line.strip() else ""
-        if name.startswith(prefix):
+        if name.startswith(prefix) and name[len(prefix):].isdigit():
             return name
     return None
 
