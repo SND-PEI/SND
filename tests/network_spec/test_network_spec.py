@@ -17,7 +17,7 @@ EXAMPLE_PATH = (
 
 @pytest.fixture
 def plan_data():
-    # Cada teste recebe dados novos, sem alterações de testes anteriores.
+    # Each test gets fresh data, without changes from earlier tests.
     return json.loads(EXAMPLE_PATH.read_text(encoding="utf-8"))
 
 
@@ -101,7 +101,7 @@ def test_private_subnet_boundaries(plan, subnet):
 
 @pytest.mark.parametrize("subnet", [
     "10.255.32.0/24", "192.168.122.0/24",
-    # supernets que contêm a rede reservada
+    # supernets that contain the reserved network
     "10.0.0.0/8", "192.168.0.0/16",
 ])
 def test_dnn_subnet_rejects_vm_networks(plan, subnet):
@@ -191,7 +191,7 @@ def test_committed_schema_matches_current_model():
     expected = NetworkSpec.model_json_schema(mode="validation")
     expected["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     assert json.loads(SCHEMA_PATH.read_text(encoding="utf-8")) == expected, (
-        "Schema desatualizado. Executa: python -m shared.generate_schemas"
+        "Outdated schema. Run: python -m shared.generate_schemas"
     )
 
 

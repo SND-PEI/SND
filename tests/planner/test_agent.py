@@ -16,8 +16,8 @@ from worker.planner.conversation import PlannerConversation
 
 def test_complete_tool_loop_and_followup_protocol():
     agent, requests, read, write = build_agent([
-        completion(calls=[call()]), completion(content='O nó tem 32 CPUs lógicos.')])
-    assert asyncio.run(agent.run('Consulta recursos')) == 'O nó tem 32 CPUs lógicos.'
+        completion(calls=[call()]), completion(content='The node has 32 logical CPUs.')])
+    assert asyncio.run(agent.run('Check the resources')) == 'The node has 32 logical CPUs.'
     read.assert_awaited_once()
     write.assert_not_awaited()
     assert requests[0]['stream'] is False
@@ -37,17 +37,17 @@ def test_complete_tool_loop_and_followup_protocol():
     call(name='proxmox__delete_vm'),
 ])
 def test_invalid_calls_never_reach_handlers(tool_call):
-    agent, requests, read, write = build_agent([completion(calls=[tool_call]), completion(content='Não consegui consultar.')])
-    asyncio.run(agent.run('Consulta'))
+    agent, requests, read, write = build_agent([completion(calls=[tool_call]), completion(content='I could not check.')])
+    asyncio.run(agent.run('Check'))
     assert json.loads(requests[1]['messages'][-1]['content'])['ok'] is False
     read.assert_not_awaited()
     write.assert_not_awaited()
 
 
 def test_tool_failure_is_reported_without_private_details():
-    agent, requests, read, _ = build_agent([completion(calls=[call()]), completion(content='Consulta indisponível.')])
+    agent, requests, read, _ = build_agent([completion(calls=[call()]), completion(content='Check unavailable.')])
     read.side_effect = RuntimeError('private-password')
-    asyncio.run(agent.run('Consulta'))
+    asyncio.run(agent.run('Check'))
     assert 'private-password' not in json.dumps(requests)
     assert json.loads(requests[1]['messages'][-1]['content'])['ok'] is False
 
@@ -84,11 +84,11 @@ def test_history_cannot_supply_system_instructions():
 def test_service_resumes_owned_conversation_and_saves_complete_turn():
     repo, agent = AsyncMock(), AsyncMock()
     user, conversation = uuid4(), uuid4()
-    repo.load.return_value = [HistoryMessage(role='user', content='Uma rede 5G')]
-    agent.run.return_value = 'Quantos UEs?'
-    result = asyncio.run(PlannerConversation(agent, repo).run(user, 'Continuar', conversation))
+    repo.load.return_value = [HistoryMessage(role='user', content='A 5G network')]
+    agent.run.return_value = 'How many UEs?'
+    result = asyncio.run(PlannerConversation(agent, repo).run(user, 'Continue', conversation))
     repo.create.assert_not_awaited()
     repo.load.assert_awaited_once_with(user, conversation)
-    agent.run.assert_awaited_once_with('Continuar', history=repo.load.return_value)
-    repo.append_turn.assert_awaited_once_with(user, conversation, 'Continuar', 'Quantos UEs?')
+    agent.run.assert_awaited_once_with('Continue', history=repo.load.return_value)
+    repo.append_turn.assert_awaited_once_with(user, conversation, 'Continue', 'How many UEs?')
     assert result.conversation_id == conversation

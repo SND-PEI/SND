@@ -66,8 +66,8 @@ def evidence():
 
 def result(request,items=None):
     return DiagnosisResult(deployment_id=request.deployment_id,job_id=request.job_id,spec_id=request.spec_id,
-        spec_version=1,health='unhealthy',outcome='diagnosed',summary='Observação de rede; password=private-value',
-        cause='Falha observada',evidence=evidence() if items is None else items,cause_evidence_ids=['e1'])
+        spec_version=1,health='unhealthy',outcome='diagnosed',summary='Network observation; password=private-value',
+        cause='Observed failure',evidence=evidence() if items is None else items,cause_evidence_ids=['e1'])
 
 
 async def running(db, repo, owner, request):

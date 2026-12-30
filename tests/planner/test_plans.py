@@ -17,7 +17,7 @@ from worker.planner.results import ClarificationRequest, PlanProposal, RESULT_AD
 def test_four_existing_scenarios_validate_after_real_tool_protocol():
     filename = 's4.json'
     agent, requests, read, write = build_planner([completion(calls=[call()]), final(proposal(filename))])
-    result = asyncio.run(agent.plan('Planeia a rede com os requisitos indicados.'))
+    result = asyncio.run(agent.plan('Plan the network with the given requirements.'))
     assert isinstance(result, PlanProposal)
     assert result.network_spec.model_dump(mode='json')['plmn'] == {'mcc': '001', 'mnc': '01'}
     assert result.network_spec.dnns[0].subnet.version == 4
@@ -33,7 +33,7 @@ def test_invalid_networkspec_is_corrected_with_field_locations():
     bad['network_spec']['core']['vm_id'] = 'missing-vm'
     bad['network_spec']['ue_groups'][0]['dnn_names'] = ['missing-dnn']
     agent, requests, _, _ = build_planner([completion(calls=[call()]), final(bad), final(proposal())])
-    result = asyncio.run(agent.plan('Rede 5G'))
+    result = asyncio.run(agent.plan('5G network'))
     assert isinstance(result, PlanProposal)
     feedback = json.loads(requests[2]['messages'][-1]['content'])['validation_errors']
     locations = [item['loc'] for item in feedback]
@@ -48,29 +48,29 @@ def test_tool_failure_cannot_produce_proposal():
                                       max_corrections=0)
     read.side_effect = [read.return_value, RuntimeError('private')]
     with pytest.raises(PlannerError, match='correction limit'):
-        asyncio.run(agent.plan('Rede'))
+        asyncio.run(agent.plan('Network'))
 
 
 def test_correction_budget_and_round_budget_are_bounded():
     agent, requests, _, _ = build_planner([completion(content='invalid')]*3, max_corrections=2)
     with pytest.raises(PlannerError, match='correction limit'):
-        asyncio.run(agent.plan('Rede'))
+        asyncio.run(agent.plan('Network'))
     assert len(requests) == 3
     agent, requests, _, _ = build_planner([completion(content='invalid')], max_rounds=1)
     with pytest.raises(PlannerError, match='conversation limit'):
-        asyncio.run(agent.plan('Rede'))
+        asyncio.run(agent.plan('Network'))
     assert len(requests) == 1
 
 
 def test_clarification_uses_history_without_inventing_spec():
     questions = {'status':'clarification','questions':['Qual o PLMN e TAC?']}
     agent, requests, read, _ = build_planner([final(questions)])
-    history = [HistoryMessage(role='user',content='Quero 10 UEs.'),
-               HistoryMessage(role='assistant',content='Quantas slices?')]
-    result = asyncio.run(agent.plan('Duas', history=history))
+    history = [HistoryMessage(role='user',content='I want 10 UEs.'),
+               HistoryMessage(role='assistant',content='How many slices?')]
+    result = asyncio.run(agent.plan('Two', history=history))
     assert isinstance(result, ClarificationRequest)
     assert not hasattr(result,'network_spec')
-    assert requests[0]['messages'][1]['content'] == 'Quero 10 UEs.'
+    assert requests[0]['messages'][1]['content'] == 'I want 10 UEs.'
     read.assert_not_awaited()
 
 
@@ -93,7 +93,7 @@ def test_truncated_json_is_corrected_with_server_schema_and_without_tools():
     # Seen live on Skynet: the final "}" missing from a long proposal.
     truncated = json.dumps(proposal())[:-1]
     agent, requests, read, _ = build_planner([completion(calls=[call()]), completion(content=truncated), final(proposal())])
-    assert isinstance(asyncio.run(agent.plan('Rede 5G com 2 UEs')), PlanProposal)
+    assert isinstance(asyncio.run(agent.plan('5G network with 2 UEs')), PlanProposal)
     assert 'tools' in requests[0] and 'response_format' not in requests[0]
     correction = requests[2]
     assert 'tools' not in correction and 'tool_choice' not in correction

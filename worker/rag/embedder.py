@@ -10,36 +10,6 @@ from typing import Protocol
 import unicodedata
 from urllib import error, request
 
-# Portuguese -> English technical synonyms, so the TfidfEmbedder (offline mode)
-# understands requests in Portuguese although the official documentation is in English.
-PT_TO_EN_SYNONYMS: dict[str, list[str]] = {
-    "rede": ["network"],
-    "unica": ["single"],
-    "maquina": ["vm", "virtual", "machine"],
-    "maquinas": ["vm", "virtual", "machines"],
-    "fatia": ["slice", "slices", "s_nssai", "sst"],
-    "fatias": ["slice", "slices", "s_nssai", "sst"],
-    "antena": ["gnb", "gnbs", "ueransim"],
-    "antenas": ["gnb", "gnbs", "ueransim"],
-    "estacao": ["gnb", "gnbs"],
-    "telemovel": ["ue", "ues", "ue_groups", "ueransim"],
-    "telemoveis": ["ue", "ues", "ue_groups", "ueransim"],
-    "utilizador": ["ue", "ues", "ue_groups"],
-    "utilizadores": ["ue", "ues", "ue_groups"],
-    "equipamento": ["ue", "ues"],
-    "equipamentos": ["ue", "ues"],
-    "privada": ["private"],
-    "privado": ["private"],
-    "isolamento": ["namespace", "usenamespace"],
-    "isolado": ["namespace", "usenamespace"],
-    "falha": ["fail", "failure", "troubleshooting"],
-    "erro": ["fail", "failure", "troubleshooting"],
-    "reservado": ["reserved"],
-    "reservados": ["reserved"],
-    "valido": ["valid"],
-    "validos": ["valid"],
-}
-
 
 class Embedder(Protocol):
     """Contract (interface) every embedder must follow.
@@ -111,20 +81,13 @@ class TfidfEmbedder:
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
-        """Removes accents, extracts alphanumeric tokens and expands PT -> EN technical synonyms."""
+        """Removes accents and extracts alphanumeric tokens."""
         ascii_text = (
             unicodedata.normalize("NFKD", text.lower())
             .encode("ascii", "ignore")
             .decode("ascii")
         )
-        base_tokens = re.findall(r"[a-z0-9_]+", ascii_text)
-        expanded_tokens: list[str] = []
-        for token in base_tokens:
-            expanded_tokens.append(token)
-            synonyms = PT_TO_EN_SYNONYMS.get(token)
-            if synonyms:
-                expanded_tokens.extend(synonyms)
-        return expanded_tokens
+        return re.findall(r"[a-z0-9_]+", ascii_text)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Turns each text into a normalized TF-IDF vector, one dimension per vocabulary term."""

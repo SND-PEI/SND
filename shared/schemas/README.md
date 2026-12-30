@@ -1,51 +1,49 @@
 # JSON Schemas
 
-`network_spec.schema.json` descreve a estrutura dos dados aceites pelo
-`NetworkSpec`: campos obrigatórios, tipos, limites e modelos auxiliares.
-É um JSON Schema Draft 2020-12, não um plano de rede nem um programa que
-executa validação por si só.
+`network_spec.schema.json` describes the structure of the data `NetworkSpec`
+accepts: required fields, types, limits and helper models.
+It is a JSON Schema Draft 2020-12, not a network plan or a program that
+validates anything by itself.
 
-## Gerar ou atualizar
+## Generate or update
 
-Na raiz do repositório, com as dependências Python instaladas:
+From the repository root, with the Python dependencies installed:
 
 ```bash
 source .venv/bin/activate
 python -m shared.generate_schemas
 ```
 
-O script `shared/generate_schemas.py` importa o modelo Pydantic e grava o
-schema nesta pasta. Volta a executar o comando quando alterares os modelos.
-Não edites o JSON Schema manualmente; inclui o ficheiro regenerado no mesmo
-commit que altera o contrato. A geração não precisa de acesso à rede.
+The `shared/generate_schemas.py` script imports the Pydantic model and writes the
+schema to this folder. Run it again whenever you change the models.
+Do not edit the JSON Schema by hand; include the regenerated file in the same
+commit that changes the contract. Generating it needs no network access.
 
-Os testes verificam que o ficheiro guardado corresponde ao modelo atual:
+The tests check that the saved file matches the current model:
 
 ```bash
 python -m pytest -q
 ```
 
-## Utilização e limites
+## Use and limits
 
-Ferramentas fora de Python podem usar este ficheiro com um validador
-compatível com Draft 2020-12. O exemplo de dados está em
-`shared/examples/network_spec.json`.
+Tools outside Python can use this file with a validator compatible with
+Draft 2020-12. The example data is in `shared/examples/network_spec.json`.
 
-O schema não inclui as verificações Python de IDs únicos dentro de cada
-lista, referências a VMs/slices/DNNs, sobreposição de subnets, unicidade de
-SST + SD, limites de slices e DNNs por UE ou cobertura por gNB. Também não
-exporta a exclusão do TAC reservado `0xFFFFFE` e do SD `FFFFFF`, nem a
-restrição das subnets aos três intervalos privados com prefixo até `/30`.
-O formato IPv4, os limites do SST e o padrão dos nomes dos DNNs aparecem no
-schema. As regras Python adicionais continuam
-a exigir a validação do `NetworkSpec`. Também não reproduz necessariamente
-as conversões de tipos ou o comportamento estrito do Pydantic.
+The schema does not include the Python checks for unique IDs within each
+list, references to VMs/slices/DNNs, overlapping subnets, unique SST + SD,
+fixed IPs and address ranges, slice and DNN limits per UE or coverage by the gNB.
+It also does not export the exclusion of the reserved TAC `0xFFFFFE` and SD `FFFFFF`,
+or the restriction of subnets to the three private ranges with a prefix up to `/30`.
+The IPv4 format, the SST limits and the DNN name pattern do appear in the
+schema. The extra Python rules still require validating with `NetworkSpec`. The schema
+also does not necessarily reproduce Pydantic's type conversions or strict behavior.
 
-Gerar este ficheiro não o liga automaticamente ao Frontend ou ao Planner;
-essa integração deve ser feita pelo componente que o vai consumir.
+Generating this file does not connect it to the Frontend or the Planner;
+the component that uses it must do that.
 
-O contrato atual é a versão `3.0`. A migração dos campos `network_functions`
-e `ues` está descrita em [models/README.md](../models/README.md).
+The current contract is version `3.0`. The migration of the `network_functions`
+and `ues` fields is described in [models/README.md](../models/README.md).
 
-O contrato atual é v3: memory_mib e disk_mib substituem memory_mb e disk_gb.
-Payloads v2 são rejeitados; ver a migração de unidades no README dos modelos.
+In v3, memory_mib and disk_mib replace memory_mb and disk_gb.
+v2 payloads are rejected; see the unit migration in the models README.

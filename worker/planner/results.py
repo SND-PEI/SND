@@ -1,4 +1,4 @@
-"""Saídas de planeamento validadas localmente; nunca autorizam deployment."""
+"""Planning outputs validated locally; they never authorize a deployment."""
 import json
 from typing import Annotated, Literal
 
@@ -46,7 +46,7 @@ class SoftwareVersions(ResultModel):
 
 
 def documentary_software_versions() -> SoftwareVersions:
-    """Références locales uniquement; aucune version d'installation approuvée."""
+    """Local references only; no installation version is approved."""
     return SoftwareVersions(references=(
         SoftwareReference(software='open5gs', documentation_version='2.8.0',
                           source='worker/rag/knowledge/open5gs_5g_sa_core.md'),
@@ -58,7 +58,7 @@ def documentary_software_versions() -> SoftwareVersions:
 
 
 class ObservedPlanProposal(PlanProposal):
-    """Enriquecimento local; este campo nunca é solicitado ao modelo."""
+    """Added locally; the model is never asked for this field."""
 
     observed_resources: NodeResources
     software_versions: SoftwareVersions = Field(default_factory=documentary_software_versions)
@@ -85,7 +85,7 @@ RESULT_RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {
 
 
 class ResultFormatError(ValueError):
-    """Mensagem segura: não inclui excertos nem nomes de chaves recebidos."""
+    """Safe message: no excerpts or key names from the received text."""
 
 
 def _unique_object(pairs):
@@ -102,7 +102,7 @@ def _invalid_constant(value):
 
 
 def parse_result(content: str) -> PlannerResult:
-    # Rejeitar NaN/Infinity e duplicados antes de Pydantic normalizar o JSON.
+    # Reject NaN/Infinity and duplicates before Pydantic normalizes the JSON.
     if not content.strip():
         raise ResultFormatError('Empty response.')
     if content.lstrip().startswith('```'):
@@ -110,8 +110,8 @@ def parse_result(content: str) -> PlannerResult:
     try:
         json.loads(content, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
     except json.JSONDecodeError as error:
-        # msg vem do parser JSON, nunca do texto recebido.
+        # msg comes from the JSON parser, never from the received text.
         raise ResultFormatError(
             f'JSON syntax: {error.msg} at line {error.lineno}, column {error.colno}.') from None
-    # O modo JSON aceita subnet como string mas preserva validação estrita de números/bools.
+    # JSON mode accepts subnet as a string but keeps strict validation of numbers/bools.
     return RESULT_ADAPTER.validate_json(content, strict=True)

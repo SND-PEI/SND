@@ -1,4 +1,4 @@
-"""Diagnóstico local opt-in: apenas conteúdo final inválido, sem contexto/tools."""
+"""Opt-in local diagnosis: only invalid final content, no context/tools."""
 import os
 import re
 import tempfile
@@ -6,12 +6,12 @@ from pathlib import Path
 
 
 DEFAULT_DEBUG_DIR = Path(__file__).resolve().parents[2] / '.planner-debug'
-MIN_SHORT_SECRET = 4   # abaixo disto, valores como "1" ou "on" corromperiam o conteúdo
-MIN_LONG_SECRET = 8    # a partir daqui substitui-se em qualquer posição
+MIN_SHORT_SECRET = 4   # below this, values like "1" or "on" would corrupt the content
+MIN_LONG_SECRET = 8    # from here on, replaced in any position
 
 
 def save_invalid_response(content: str, directory: Path) -> Path:
-    # Remover segredos conhecidos do ambiente, caso tenham sido repetidos pelo modelo.
+    # Remove known secrets from the environment, in case the model repeated them.
     secrets = [value for name, value in os.environ.items()
                if len(value) >= MIN_SHORT_SECRET and any(word in name.upper() for word in
                                 ('KEY', 'TOKEN', 'PASSWORD', 'SECRET', 'DATABASE_URL'))]
@@ -19,11 +19,11 @@ def save_invalid_response(content: str, directory: Path) -> Path:
         if len(value) >= MIN_LONG_SECRET:
             content = content.replace(value, '[REDACTED]')
         else:
-            # Segredos curtos só como palavra inteira, para não corromper números como "1".
+            # Short secrets only as whole words, not to corrupt numbers like "1".
             content = re.sub(rf'(?<!\w){re.escape(value)}(?!\w)', '[REDACTED]', content)
     content = re.sub(r"-----BEGIN ([A-Z ]*PRIVATE KEY)-----.*?(?:-----END \1-----|$)",
                      "[REDACTED PRIVATE KEY]", content, flags=re.DOTALL)
-    # Aceita "PVEAPIToken=user@realm!id=SECRET" e "Authorization: PVEAPIToken user@realm!id=SECRET".
+    # Accepts "PVEAPIToken=user@realm!id=SECRET" and "Authorization: PVEAPIToken user@realm!id=SECRET".
     content = re.sub(r'(?i)PVEAPIToken(\s*[=:]\s*|\s+)[^\s"\']+', r'PVEAPIToken\1[REDACTED]', content)
     content = re.sub(r'(?i)\bBearer\s+[^\s"\']+', 'Bearer [REDACTED]', content)
     content = re.sub(

@@ -1,4 +1,4 @@
-"""Pedido manual: python -m infrastructure.proxmox."""
+"""Manual request: python -m infrastructure.proxmox."""
 import asyncio
 from pathlib import Path
 

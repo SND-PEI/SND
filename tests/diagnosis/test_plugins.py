@@ -108,7 +108,7 @@ def iperf_report(protocol='tcp'):
 
 
 def final(outcome='inconclusive',**kwargs):
-    return AssistantMessage(role='assistant',content=json.dumps(dict(outcome=outcome,summary='Observações recolhidas',**kwargs)))
+    return AssistantMessage(role='assistant',content=json.dumps(dict(outcome=outcome,summary='Observations collected',**kwargs)))
 
 
 def call(name,arguments=None,id='c1'):
@@ -177,7 +177,7 @@ def test_skynet_discovers_and_executes_iperf_and_logs(request_data,transport,inv
             message=answer.model_dump(exclude_none=True))]))
     client=SkynetClient(SkynetSettings(api_key='test'),transport=httpx.MockTransport(handler))
     result=asyncio.run(DiagnosisAgent(client,allow_active_probes=True).run(request_data))
-    assert result.health=='healthy' and result.summary=='Observações recolhidas'
+    assert result.health=='healthy' and result.summary=='Observations collected'
     assert [e.tool for e in result.evidence]==['deployment_result','get_checks','get_checks','iperf','read_logs']
     assert len(transport)==4 and all(host=='10.0.0.5' for host,_ in transport)
     assert 'proposal' not in result.model_dump()

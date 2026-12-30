@@ -16,8 +16,8 @@ def test_load_checks_owner_locks_and_orders_history():
     owner, conversation = uuid4(), uuid4()
     session.scalar.return_value = SimpleNamespace(id=conversation)
     result = MagicMock()
-    result.all.return_value = [SimpleNamespace(sender='assistant', text='Quantos UEs?'),
-                               SimpleNamespace(sender='user', text='Rede 5G')]
+    result.all.return_value = [SimpleNamespace(sender='assistant', text='How many UEs?'),
+                               SimpleNamespace(sender='user', text='5G network')]
     session.scalars.return_value = result
     history = asyncio.run(SQLAlchemyConversationRepository(session).load(owner, conversation))
     ownership = session.scalar.await_args.args[0]
@@ -26,7 +26,7 @@ def test_load_checks_owner_locks_and_orders_history():
     assert 'FOR UPDATE NOWAIT' in str(compiled)
     query = str(session.scalars.await_args.args[0])
     assert 'messages.conversation_id' in query and 'ORDER BY' in query and 'LIMIT' in query
-    assert [(m.role,m.content) for m in history] == [('user','Rede 5G'),('assistant','Quantos UEs?')]
+    assert [(m.role,m.content) for m in history] == [('user','5G network'),('assistant','How many UEs?')]
     session.commit.assert_not_awaited()
 
 

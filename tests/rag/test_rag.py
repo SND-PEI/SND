@@ -130,7 +130,7 @@ def test_query_via_registry_is_json_and_never_reindexes(prepared):
     assert len(requests) == 1  # Only the preparation called the model; load is a local read.
     registry = registry_for(index)
     assert registry.list_tools()[0]['name'] == 'rag__search'
-    result = asyncio.run(registry.execute('rag__search', {'query':'Como configurar slices?', 'top_k':1}))
+    result = asyncio.run(registry.execute('rag__search', {'query':'How to configure slices?', 'top_k':1}))
     assert len(requests) == 2
     assert result['sections'][0]['source'] == 'open5gs.md'
     assert 'SST' in result['context']

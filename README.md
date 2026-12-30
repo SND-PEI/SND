@@ -97,9 +97,9 @@ catalog (no database), but the Proxmox and model calls are real.
 
 ```bash
 # Ask about the current CPU, RAM and storage
-python -m worker.planner --demo-proxmox "Consulta os recursos atuais de CPU, RAM e armazenamento."
+python -m worker.planner --demo-proxmox "Show the current CPU, RAM and storage."
 
-# Chat with session-only history (/sair to quit), optionally with RAG
+# Chat with session-only history (/exit to quit), optionally with RAG
 python -m worker.planner --demo-proxmox --with-rag --chat
 
 # Generate validated NetworkSpec proposals (or clarification requests)
@@ -109,7 +109,7 @@ python -m worker.planner --demo-proxmox --with-rag --plan --chat
 python -m worker.planner --demo-proxmox --with-rag --plan --chat --debug
 
 # One request, no chat
-python -m worker.planner --demo-proxmox --with-rag --plan "Quero uma rede 5G de laboratório com 10 UEs. Escolhe os restantes parâmetros."
+python -m worker.planner --demo-proxmox --with-rag --plan "I want a lab 5G network with 10 UEs. Choose the other parameters."
 
 # All options
 python -m worker.planner --help

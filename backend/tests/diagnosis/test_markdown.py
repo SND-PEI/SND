@@ -16,7 +16,7 @@ def record():
     return DiagnosisRecord(id=uuid4(), deployment_id=deployment, job_id=job, spec_id=spec,
         spec_version=1, status='succeeded', created_at=datetime.now(timezone.utc), evidence=[],
         result=dict(deployment_id=deployment, job_id=job, spec_id=spec, spec_version=1,
-                    outcome='inconclusive', health='unknown', summary='Detailed observation: ação <b>literal</b> & values.\n' + 'Long evidence description. ' * 2000))
+                    outcome='inconclusive', health='unknown', summary='Detailed observation: café <b>literal</b> & values.\n' + 'Long evidence description. ' * 2000))
 
 
 def test_report_requires_auth_and_preserves_owner_lookup(monkeypatch):

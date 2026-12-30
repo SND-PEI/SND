@@ -1,4 +1,4 @@
-"""Consulta de recursos observados, sem reservas ou operações sobre VMs."""
+"""Reads observed resources; no reservations or VM operations."""
 import ssl
 from datetime import datetime, timezone
 from typing import Annotated
@@ -12,7 +12,7 @@ NonNegativeInt = Annotated[int, Field(strict=True, ge=0)]
 
 
 class ProxmoxError(RuntimeError):
-    """Erro público sem credenciais, tickets ou corpo da resposta."""
+    """Public error without credentials, tickets or the response body."""
     public_message = True
 
 
@@ -31,7 +31,7 @@ def configured_settings() -> ProxmoxSettings:
 
 
 class StorageResources(BaseModel):
-    """Storage visível no nó; pode ser partilhado com outros nós/projetos."""
+    """Storage visible on the node; may be shared with other nodes/projects."""
     model_config = ConfigDict(frozen=True)
 
     name: str
@@ -45,7 +45,7 @@ class StorageResources(BaseModel):
 
 
 class NodeResources(BaseModel):
-    """Uma observação atual; não representa capacidade reservável pelo SND."""
+    """A current observation; not capacity SND can reserve."""
     model_config = ConfigDict(frozen=True)
 
     node: str
@@ -114,7 +114,7 @@ def _response_data(
 async def get_node_resources(
     settings: ProxmoxSettings, *, transport: httpx.AsyncBaseTransport | None = None,
 ) -> NodeResources:
-    """Uma autenticação, duas consultas: nó e storage. Sem reservas ou escritas."""
+    """One authentication, two reads: node and storage. No reservations or writes."""
     try:
         async with httpx.AsyncClient(
             base_url=str(settings.host), verify=(ssl.create_default_context(cafile=str(settings.ca_file))
@@ -135,7 +135,7 @@ async def get_node_resources(
                 if (not isinstance(ticket, str) or not ticket.startswith("PVE:")
                         or ticket.startswith("PVE:tfa!") or auth.get("NeedTFA")):
                     raise ProxmoxAuthenticationError("Expected a complete password-authenticated Proxmox ticket.")
-                # Uma sessão nova por consulta: o ticket nunca é persistido ou devolvido.
+                # A new session per request: the ticket is never saved or returned.
                 client.cookies.set("PVEAuthCookie", ticket)
             response = await client.get(f"/api2/json/nodes/{quote(settings.node, safe='')}/status")
             data = _response_data(response)
@@ -157,7 +157,7 @@ async def get_node_resources(
     except (ValidationError, ValueError):
         raise ProxmoxError("Proxmox returned invalid node resource values.") from None
 
-    # A API pode devolver [] quando o utilizador não tem visibilidade do storage.
+    # The API may return [] when the user can't see the storage.
     matches = [item for item in storage_data if isinstance(item, dict) and item.get("storage") == settings.storage]
     if len(matches) != 1:
         raise ProxmoxError("Configured storage is missing, inaccessible or ambiguous.")

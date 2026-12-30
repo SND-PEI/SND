@@ -1,4 +1,4 @@
-"""Ciclo limitado modelo → ferramentas do Registry → modelo."""
+"""Bounded loop: model → Registry tools → model."""
 import json
 from pathlib import Path
 from collections.abc import Sequence
@@ -22,7 +22,7 @@ def _reject_constant(value: str):
 
 
 def _validation_diagnostic(feedback: list[dict]) -> str:
-    """Diagnóstico sem valores, texto gerado ou mensagens de exceções externas."""
+    """Diagnosis without values, generated text or external exception messages."""
     allowed = {'proposal', 'clarification', 'blocked', 'observed_resources', 'software_versions'}
 
     def collect(schema):
@@ -75,13 +75,13 @@ class PlannerAgent:
                    planning: bool) -> str | PlannerResult:
         if not request.strip():
             raise PlannerError("The request cannot be empty.")
-        # Contexto explícito, nunca uma lista global partilhada entre utilizadores.
+        # Explicit context, never a global list shared between users.
         previous = [HistoryMessage.model_validate(item) for item in history][-40:]
         while previous and previous[0].role != "user":
             previous.pop(0)
         if sum(len(item.content) for item in previous) + len(request) > 64000:
             raise PlannerError("Conversation context is too large; start a new conversation.")
-        # O chamador carrega o Registry.
+        # The caller loads the Registry.
         tools = [{"type": "function", "function": {
             "name": item["name"], "description": item["description"],
             "parameters": item["input_schema"],
@@ -160,12 +160,12 @@ class PlannerAgent:
             if executed + len(calls) > self.max_tool_calls:
                 raise PlannerError("Planner tool-call limit reached.")
             used_ids.update(ids)
-            # Não transporta reasoning_content nem outros campos privados do fornecedor.
+            # Leaves out reasoning_content and other private provider fields.
             messages.append(answer.model_dump(exclude_none=True))
             for call in calls:
                 executed += 1
                 if planning and call.function.name == "proxmox__get_resources":
-                    # Uma nova tentativa falhada não pode reutilizar a medição anterior.
+                    # A new failed attempt must not reuse the previous measurement.
                     observed_resources = None
                     successful_tools.discard(call.function.name)
                 try:

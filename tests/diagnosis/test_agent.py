@@ -44,7 +44,7 @@ class FakeClient:
 
 
 def final(**overrides):
-    data = dict(outcome='diagnosed', summary='Falha de configuração', cause='Configuração inválida',
+    data = dict(outcome='diagnosed', summary='Configuration failure', cause='Invalid configuration',
                 cause_evidence_ids=['e1'])
     data.update(overrides)
     return AssistantMessage(role='assistant', content=json.dumps(data))

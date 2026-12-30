@@ -28,7 +28,7 @@ def run(monkeypatch):
     monkeypatch.setattr("worker.deployment.proxmox.delete_vm", delete_vm)
     monkeypatch.setattr(pipeline, "load_dotenv", lambda *a, **k: None)
 
-    def go(argv, answer="s", result=None):
+    def go(argv, answer="y", result=None):
         monkeypatch.setattr(sys, "argv", ["pipeline", *argv])
         monkeypatch.setattr("builtins.input", lambda _: answer)
         monkeypatch.setattr(pipeline, "plan", AsyncMock(return_value=result or proposal()))
@@ -38,7 +38,7 @@ def run(monkeypatch):
 
 def test_approved_proposal_is_deployed_and_vms_kept(run):
     go, run_deployment, delete_vm = run
-    assert go(["Rede 5G"]) == 0
+    assert go(["5G network"]) == 0
     spec, deployment_id = run_deployment.call_args.args
     assert spec.name == proposal().network_spec.name
     assert deployment_id.startswith("e2e-")
@@ -47,12 +47,12 @@ def test_approved_proposal_is_deployed_and_vms_kept(run):
 
 def test_declined_proposal_creates_nothing(run):
     go, run_deployment, _ = run
-    assert go(["Rede 5G"], answer="n") == 0
+    assert go(["5G network"], answer="n") == 0
     run_deployment.assert_not_called()
 
 
 def test_delete_after_removes_each_vm_with_its_deployment_id(run):
     go, run_deployment, delete_vm = run
-    assert go(["Rede 5G", "--yes", "--delete-after"]) == 0
+    assert go(["5G network", "--yes", "--delete-after"]) == 0
     deployment_id = run_deployment.call_args.args[1]
     delete_vm.assert_called_once_with(900, deployment_id)

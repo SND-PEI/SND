@@ -1,4 +1,4 @@
-"""API pública do Plugin Registry do Planner."""
+"""Public API of the Planner's Plugin Registry."""
 from .contracts import Plugin, PluginRepository, PluginTool
 from .registry import PluginRegistry, RegistryError
 from .repository import InMemoryPluginRepository

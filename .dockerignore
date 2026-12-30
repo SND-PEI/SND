@@ -1,4 +1,4 @@
-# Lista positiva: só estes caminhos entram no contexto/imagem.
+# Allow list: only these paths enter the build context/image.
 **
 !requirements.txt
 !alembic.ini
@@ -18,7 +18,7 @@
 !infrastructure/proxmox/
 !infrastructure/proxmox/**
 
-# Excluir segredos e artefactos mesmo dentro dos caminhos permitidos.
+# Leave out secrets and build artifacts even inside the allowed paths.
 **/.env
 **/.env.*
 **/.venv

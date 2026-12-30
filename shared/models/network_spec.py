@@ -15,30 +15,30 @@ from pydantic import (
 
 Identifier = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]*$")]
 MAX_UES = 1024
-# Limites do Open5GS 2.8.0: com 5 DNNs no mesmo slice de um UE, ou 9 slices num UE, o UDR vai abaixo;
-# com 16 DNNs na rede o SMF não arranca.
+# Open5GS 2.8.0 limits: with 5 DNNs on the same slice of a UE, or 9 slices on a UE, the UDR crashes;
+# with 16 DNNs in the network the SMF doesn't start.
 MAX_DNNS_PER_UE_SLICE = 4
 MAX_SLICES_PER_UE = 8
 MAX_DNNS = 15
-# Os mesmos limites que o render(): DNN = rótulo DNS (3GPP); o id do grupo vai para nomes de ficheiros e units.
+# Same limits as render(): DNN = DNS label (3GPP); the group id goes into file and unit names.
 MAX_DNN_NAME = 63
 MAX_UE_GROUP_ID = 32
 MAX_GNB_ID = 32
-# Cada gNB pode ter o seu operador e o NRF do Open5GS 2.8.0 não arranca com 12 ou mais.
+# Each gNB can have its own operator and the Open5GS 2.8.0 NRF doesn't start with 12 or more.
 MAX_GNBS = 11
-# O Open5GS aceita 16 intervalos de IPs por DNN; cada bloco de IPs fixos pode partir um em dois.
+# Open5GS accepts 16 address ranges per DNN; each block of fixed IPs can split one in two.
 MAX_FIXED_IP_GROUPS = 15
-# Acima disto os próprios pings do snd-check deixam de ser fiáveis.
+# Above this snd-check's own pings stop being reliable.
 MAX_DELAY_MS = 1000
 MAX_LOSS_PERCENT = 20
-# Sem limite pedido, cada ligação já leva 1 Gbit/s.
+# Without a limit each connection already gets 1 Gbit/s.
 MAX_SPEED_MBPS = 1000
 PositiveInteger = Annotated[int, Field(strict=True, gt=0)]
 PRIVATE_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
 ))
-# Redes usadas pelas próprias VMs (rede ATNoG e libvirt default). Uma subnet de DNN
-# que se sobreponha a estas quebra o routing da VM sem deixar erros nos logs.
+# Networks used by the VMs themselves (ATNoG network and libvirt default). A DNN subnet
+# that overlaps them breaks the VM's routing without leaving errors in the logs.
 RESERVED_VM_NETWORKS = tuple(IPv4Network(cidr) for cidr in (
     "10.255.0.0/16", "192.168.122.0/24",
 ))
@@ -74,7 +74,7 @@ class VirtualMachineSpec(ContractModel):
 
     @property
     def memory_bytes(self) -> int:
-        """Normalização para comparar com observações da infraestrutura."""
+        """Normalized to compare with what the infrastructure reports."""
         return self.memory_mib * 2**20
 
     @property
@@ -83,7 +83,7 @@ class VirtualMachineSpec(ContractModel):
 
 
 class CoreSpec(ContractModel):
-    # O perfil representa o core completo; as funções não são escolhidas pelo LLM.
+    # The profile is the whole core; the LLM doesn't choose its functions.
     profile: Literal["open5gs-5g-sa"]
     vm_id: Identifier
 
@@ -128,18 +128,18 @@ class DnnSpec(ContractModel):
 
     @property
     def ue_addresses(self) -> tuple[IPv4Address, IPv4Address]:
-        """Primeiro e último IP que um UE pode ter: sem rede, gateway (o primeiro) e broadcast."""
+        """First and last IP a UE can have: not the network, the gateway (the first one) or the broadcast."""
         return self.subnet.network_address + 2, self.subnet.broadcast_address - 1
 
     @field_validator("subnet")
     @classmethod
     def validate_private_subnet(cls, value: IPv4Network) -> IPv4Network:
-        # is_private também inclui intervalos especiais fora dos três permitidos.
+        # is_private also includes special ranges outside the three allowed ones.
         if not any(value.subnet_of(network) for network in PRIVATE_NETWORKS):
             raise ValueError("DNN subnet must be within 10/8, 172.16/12 or 192.168/16.")
         if value.prefixlen > 30:
             raise ValueError("DNN subnet must have prefix length <= 30 (/30 or larger).")
-        # overlaps cobre tanto subnets dentro da rede reservada como supernets que a contêm.
+        # overlaps covers both subnets inside the reserved network and supernets that contain it.
         for reserved in RESERVED_VM_NETWORKS:
             if value.overlaps(reserved):
                 raise ValueError(
@@ -194,19 +194,19 @@ class NetworkSpec(ContractModel):
     ue_groups: Annotated[list[UeGroupSpec], Field(min_length=1)]
 
     def gnb_of(self, group: UeGroupSpec) -> GnbSpec | None:
-        """O gNB do grupo: o indicado, ou o único da rede. None = não existe ou falta indicar."""
+        """The group's gNB: the one it names, or the only one. None = doesn't exist or isn't named."""
         if group.gnb_id is None:
             return self.gnbs[0] if len(self.gnbs) == 1 else None
         return next((gnb for gnb in self.gnbs if gnb.id == group.gnb_id), None)
 
     def fixed_blocks(self, dnn: DnnSpec) -> list[tuple[int, IPv4Address, IPv4Address]]:
-        """(índice do grupo, primeiro IP, último IP) de cada grupo com IPs fixos neste DNN."""
+        """(group index, first IP, last IP) of each group with fixed IPs on this DNN."""
         return [(index, fixed.first_ip, fixed.first_ip + group.count - 1)
                 for index, group in enumerate(self.ue_groups) for fixed in group.fixed_ips
                 if fixed.dnn_name == dnn.name]
 
     def automatic_ranges(self, dnn: DnnSpec) -> list[tuple[IPv4Address, IPv4Address]]:
-        """IPs dados automaticamente: o ip_range (ou a subnet toda) sem os fixos, que o SMF não reserva sozinho."""
+        """Addresses given automatically: the ip_range (or whole subnet) minus the fixed ones, which the SMF doesn't reserve."""
         start, end = (dnn.ip_range.first_ip, dnn.ip_range.last_ip) if dnn.ip_range else dnn.ue_addresses
         ranges = []
         for _, first, last in sorted(self.fixed_blocks(dnn), key=lambda block: block[1]):
@@ -220,14 +220,14 @@ class NetworkSpec(ContractModel):
         return ranges
 
     def automatic_room(self, dnn: DnnSpec) -> int:
-        """Quantos UEs podem ter IP automático. Com IPs fixos sobra sempre um: sem IPs automáticos livres
-        o SMF recusa também os fixos."""
+        """How many UEs can have an automatic IP. With fixed IPs one is always left over: with no automatic
+        IP free the SMF refuses the fixed ones too."""
         free = sum(int(last) - int(first) + 1 for first, last in self.automatic_ranges(dnn))
         return max(0, free - 1) if self.fixed_blocks(dnn) else free
 
     @model_validator(mode="after")
     def validate_identifiers_and_references(self) -> Self:
-        # Acumular erros com os caminhos dos campos para o Planner os corrigir.
+        # Collect the errors with their field paths, so the Planner can fix them.
         errors = []
 
         def add_error(location: tuple, value: object, message: str) -> None:
@@ -305,7 +305,7 @@ class NetworkSpec(ContractModel):
                     ("dnns", index, "slice_id"), dnn.slice_id,
                     f"DNN '{dnn.name}' references unknown slice '{dnn.slice_id}'.",
                 )
-            # Subnets de DNNs não podem sobrepor-se, mesmo em slices diferentes.
+            # DNN subnets can't overlap, even on different slices.
             for previous in self.dnns[:index]:
                 if (
                     dnn.subnet.version == previous.subnet.version
@@ -330,7 +330,7 @@ class NetworkSpec(ContractModel):
                     add_error(location, dnn_name, f"Duplicate DNN reference '{dnn_name}'.")
                 seen_dnns.add(dnn_name)
 
-            # O slice de cada ligação é o do seu DNN; um grupo pode usar vários.
+            # The slice of each connection is its DNN's; a group can use several.
             dnns_per_slice = Counter(
                 dnns_by_name[name].slice_id for name in group.dnn_names
                 if name in dnns_by_name
@@ -374,7 +374,7 @@ class NetworkSpec(ContractModel):
                     add_error(location, name, f"UE group '{group.id}' has fixed IPs on DNN '{name}', which it doesn't use.")
                 if name in names[:fixed_index]:
                     add_error(location, name, f"Duplicate fixed IPs on DNN '{name}'.")
-        if errors:  # as contas dos IPs só fazem sentido com referências certas
+        if errors:  # the address checks need valid references
             raise ValidationError.from_exception_data(type(self).__name__, errors)
 
         for index, dnn in enumerate(self.dnns):

@@ -1,4 +1,4 @@
-"""Implementação em memória do contrato partilhado, para testes e desenvolvimento."""
+"""In-memory implementation of the shared contract, for tests and development."""
 from collections.abc import Iterable
 
 from shared.models.plugin import PluginMetadata

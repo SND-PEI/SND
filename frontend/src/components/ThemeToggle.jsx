@@ -17,7 +17,7 @@ function ThemeToggle() {
     try {
       localStorage.setItem('snd-theme', theme)
     } catch {
-      // O tema continua a funcionar quando o armazenamento está bloqueado.
+      // The theme still works when storage is blocked.
     }
   }, [theme])
 

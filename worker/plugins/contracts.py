@@ -1,4 +1,4 @@
-"""Interfaces independentes da base de dados e do fornecedor de modelos."""
+"""Interfaces independent of the database and the model provider."""
 from dataclasses import dataclass
 from typing import Callable, Literal, Protocol, Sequence
 
@@ -24,5 +24,5 @@ class Plugin(Protocol):
     version: str
 
     def get_tools(self) -> Sequence[PluginTool]:
-        """Definições e handlers locais, nunca código proveniente da persistência."""
+        """Local definitions and handlers, never code that comes from the database."""
         ...

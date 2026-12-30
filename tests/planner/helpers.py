@@ -77,8 +77,8 @@ SCENARIOS = Path(__file__).resolve().parents[2] / 'shared/examples/scenarios'
 
 
 def proposal(name='s1.json'):
-    return {'status': 'proposal', 'summary': 'Proposta para revisão do utilizador.',
-            'assumptions': ['Dimensionamento proposto, sem reserva de recursos.'],
+    return {'status': 'proposal', 'summary': 'Proposal for the user to review.',
+            'assumptions': ['Proposed sizes, no resources reserved.'],
             'network_spec': json.loads((SCENARIOS / name).read_text())}
 
 

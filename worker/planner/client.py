@@ -1,4 +1,4 @@
-"""Cliente assíncrono do Skynet, sem dependência do SDK OpenAI."""
+"""Async Skynet client, without the OpenAI SDK."""
 import os
 import asyncio
 from typing import Literal
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, f
 
 
 class PlannerError(RuntimeError):
-    """Erro público sem corpo HTTP, chave ou mensagens internas do fornecedor."""
+    """Public error without the HTTP body, the key or internal provider messages."""
 
 
 class SkynetSettings(BaseModel):
