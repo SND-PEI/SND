@@ -147,7 +147,7 @@ def parse_slices(amf_log: str) -> dict[tuple[str, str], tuple[int, int]]:
 
 def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> float | None:
     """Mbit/s received in 3 s of TCP between a UE and this VM, trying to send twice the limit; None = no measurement."""
-    server = subprocess.Popen(["timeout", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
+    server = subprocess.Popen(["timeout", "--kill-after=1", "15", "iperf3", "-s", "-1", "-B", host, "-p", str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         cmd = ["ip", "netns", "exec", ns, "timeout", "8", "iperf3", "-c", host, "-p", str(port), "-J",
@@ -161,7 +161,7 @@ def measure_speed(ns: str, host: str, port: int, downlink: bool, mbps: int) -> f
     except (ValueError, KeyError):
         return None
     finally:
-        server.terminate()  # timeout passes it on to iperf3
+        server.terminate()  # timeout passes it on to iperf3, and kills it 1 s later if it hangs
         server.wait()
 
 
