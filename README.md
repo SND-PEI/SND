@@ -95,7 +95,7 @@ The API documentation is at http://127.0.0.1:8000/docs.
 | `shared/` | NetworkSpec and the other models used by both the backend and the worker |
 | `infrastructure/` | Ansible roles, Docker Compose and the reader of the free Proxmox resources |
 | `docs/` | Guides |
-| `tests/` | Tests, one folder per component |
+| `tests/` | Python tests |
 
 ## Documentation
 
