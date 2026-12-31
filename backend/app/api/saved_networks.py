@@ -5,6 +5,7 @@ from app.models.conversation import Message
 from app.models.job import Job
 from app.models.saved_network import SavedNetwork, saved_network_config_generations
 from app.models.configuration import ConfigGeneration, GeneratedConfig
+from app.models.network_spec import NetworkSpecModel
 from app.repositories.network_specs import get_version
 from app.schemas.saved_networks import SaveNetworkRequest, SavedNetworkResponse, UpdateSavedNetworkRequest
 
@@ -15,7 +16,9 @@ async def saved_response(db, row):
     configs = await db.scalars(select(GeneratedConfig).join(saved_network_config_generations,
         saved_network_config_generations.c.generation_id == GeneratedConfig.generation_id)
         .where(saved_network_config_generations.c.saved_network_id == row.id).order_by(GeneratedConfig.path))
+    conversation_id = await db.scalar(select(NetworkSpecModel.conversation_id).where(NetworkSpecModel.id == row.spec_id))
     return {"id": str(row.id), "name": row.name, "savedAt": row.saved_at,
+        "conversation_id": str(conversation_id) if conversation_id else None,
         "spec_id": str(row.spec_id), "version": row.version, "user_request": row.user_request,
         "configurations": [{"path": c.path, "content": c.content or "", "template": c.template, "version": c.version} for c in configs]}
 

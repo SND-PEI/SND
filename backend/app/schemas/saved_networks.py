@@ -21,5 +21,6 @@ class SavedNetworkResponse(BaseModel):
     savedAt: datetime
     spec_id: str
     version: int = Field(gt=0)
+    conversation_id: str | None
     user_request: str
     configurations: list[GeneratedConfigResponse]

@@ -1,16 +1,19 @@
 import Icon from './Icon.jsx'
 import './ProposalView.css'
 
-function ProposalView({ proposal, accent = false, level = 3, status }) {
+function ProposalView({ proposal, accent = false, level = 3, status, action }) {
   const Title = `h${level}`
   const SectionTitle = `h${level + 1}`
 
   return (
     <div className={`proposal-view${accent ? ' proposal-view--accent' : ''}`}>
-      <Title className="proposal-title">
-        {status && <span className="sr-only">{status}: </span>}
-        {proposal.title}
-      </Title>
+      <div className="proposal-header">
+        <Title className="proposal-title">
+          {status && <span className="sr-only">{status}: </span>}
+          {proposal.title}
+        </Title>
+        {action}
+      </div>
       <p>{proposal.summary}</p>
       {proposal.changes !== undefined && (
         <section className="proposal-changes">
