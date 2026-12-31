@@ -13,6 +13,7 @@ import { approveNetworkSpec } from '../../api/networkSpecs.js'
 import { createDeployment, listDeployments } from '../../api/deployments.js'
 import { ConfirmDialog } from '../Modal.jsx'
 import DeploymentView from '../deployment/DeploymentView.jsx'
+import { planChanges } from '../../utils/planChanges.js'
 
 const steps = ['Describe', 'Review & confirm', 'Save your network']
 
@@ -101,7 +102,18 @@ function getCoreSection(spec) {
   }
 }
 
-function networkSpecToProposal(response) {
+// From the specs the chat already loaded; null = the previous version could not be loaded.
+function getChanges(response, networkSpecs) {
+  const { spec } = response
+  if (spec.revision === 1) return undefined
+
+  const previous = Object.values(networkSpecs).find(
+    (item) => item?.id === response.id && item.spec.revision === spec.revision - 1
+  )
+  return previous ? planChanges(previous.spec, spec) : null
+}
+
+function networkSpecToProposal(response, changes) {
   const spec = response.spec
   const slicesById = new Map(spec.slices.map((slice) => [slice.id, slice]))
   const gnbPlmn = (gnb) => plmnText(gnb.plmn ?? spec.plmn)
@@ -114,6 +126,7 @@ function networkSpecToProposal(response) {
 
   return {
     title: spec.name,
+    changes,
     summary: [
       `Revision ${spec.revision}`,
       plural(spec.gnbs.length, 'gNB'),
@@ -767,7 +780,7 @@ function ChatPage() {
                       networkSpecs[m.id] ? (
                         <article className="proposal">
                           <ProposalView
-                            proposal={networkSpecToProposal(networkSpecs[m.id])}
+                            proposal={networkSpecToProposal(networkSpecs[m.id], getChanges(networkSpecs[m.id], networkSpecs))}
                             level={2}
                           />
                           <hr />
