@@ -836,10 +836,11 @@ function Composer({ onSend, disabled, initialText = '', placeholder = 'Describe 
   const textareaRef = useRef(null)
   const canSend = text.trim() && !disabled
 
-  // autoFocus is lost: the box starts disabled, until the chat knows that no request is running.
+  // autoFocus is lost: the box is disabled until the chat knows that no request is running.
+  // Only while the text is still there: once sent, the cursor stays where the user put it.
   useEffect(() => {
     const end = initialText.length
-    if (end && !disabled) {
+    if (end && !disabled && textareaRef.current.value === initialText) {
       textareaRef.current.focus()
       textareaRef.current.setSelectionRange(end, end)
     }

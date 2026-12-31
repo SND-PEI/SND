@@ -17,7 +17,8 @@ function SavedNetworks({ formatDate }) {
   const { saved, refreshSavedNetworks, networks, refreshDeployments } = useOutletContext()
   // { type: 'plan' | 'deploy' | 'deployment' | 'delete', network, ... }
   const [dialog, setDialog] = useState(null)
-  const [busyId, setBusyId] = useState(null)
+  // One action at a time: a late answer must not replace the dialog or the list of a newer one.
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   function getActiveStatus(network) {
@@ -28,7 +29,7 @@ function SavedNetworks({ formatDate }) {
   }
 
   async function run(network, action, failure) {
-    setBusyId(network.id)
+    setBusy(true)
     setError('')
 
     try {
@@ -37,7 +38,7 @@ function SavedNetworks({ formatDate }) {
       setDialog(null)
       setError(`${failure} "${network.name}" (HTTP ${error.status ?? 'unknown'}).`)
     } finally {
-      setBusyId(null)
+      setBusy(false)
     }
   }
 
@@ -81,7 +82,7 @@ function SavedNetworks({ formatDate }) {
         type="button"
         className="pill-btn pill-btn--deploy"
         onClick={() => setDialog({ type: 'deploy', network })}
-        disabled={Boolean(active) || busyId === network.id}
+        disabled={Boolean(active) || busy}
       >
         {active ?? 'Deploy'}
       </button>
@@ -115,7 +116,7 @@ function SavedNetworks({ formatDate }) {
                   type="button"
                   className="icon-btn impl-delete"
                   onClick={() => setDialog({ type: 'delete', network })}
-                  disabled={busyId === network.id}
+                  disabled={busy}
                   aria-label={`Delete ${network.name}`}
                 >
                   <Icon name="trash" size={16} />
@@ -130,7 +131,7 @@ function SavedNetworks({ formatDate }) {
                   type="button"
                   className="pill-btn pill-btn--soft"
                   onClick={() => openPlan(network)}
-                  disabled={busyId === network.id}
+                  disabled={busy}
                 >
                   Open
                 </button>
