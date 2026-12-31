@@ -51,7 +51,7 @@ function ProposalView({ proposal, accent = false, level = 3, status, action }) {
   )
 }
 
-function ProposalRows({ rows }) {
+export function ProposalRows({ rows }) {
   return (
     <dl className="proposal-rows">
       {rows.map(({ name, text, tags = [], warning, heading }) => (

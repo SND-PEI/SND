@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
+import NetworkDiagram from '../NetworkDiagram.jsx'
 import ProposalView from '../ProposalView.jsx'
 import DeploymentView from '../deployment/DeploymentView.jsx'
 import { createDeployment } from '../../api/deployments.js'
@@ -45,7 +46,7 @@ function SavedNetworks({ formatDate }) {
   function openPlan(network) {
     return run(network, async () => {
       const response = await getNetworkSpecVersion(network.spec_id, network.version)
-      setDialog({ type: 'plan', network, proposal: networkSpecToProposal(response) })
+      setDialog({ type: 'plan', network, spec: response.spec, proposal: networkSpecToProposal(response) })
     }, 'Could not open')
   }
 
@@ -146,7 +147,8 @@ function SavedNetworks({ formatDate }) {
       )}
 
       {dialog?.type === 'plan' && (
-        <Modal title={dialog.network.name} onClose={() => setDialog(null)} size="lg">
+        <Modal title={dialog.network.name} onClose={() => setDialog(null)} size="xl">
+          <NetworkDiagram spec={dialog.spec} />
           <ProposalView proposal={dialog.proposal} />
           <div className="modal-footer">
             {dialog.network.conversation_id && (

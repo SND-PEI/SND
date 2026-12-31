@@ -4,12 +4,12 @@ function plural(count, name) {
   return `${count} ${name}${count === 1 ? '' : 's'}`
 }
 
-function plmnText(plmn) {
+export function plmnText(plmn) {
   return `${plmn.mcc}/${plmn.mnc}`
 }
 
 // The tags show only what the plan chose; defaults are left out.
-function getDnnTags(dnn) {
+export function getDnnTags(dnn) {
   return [
     dnn.ip_range && `Automatic IPs: ${dnn.ip_range.first_ip} to ${dnn.ip_range.last_ip}`,
     dnn.delay_ms && `${dnn.delay_ms} ms delay`,
@@ -28,7 +28,7 @@ function getLimitTags({ downlink_mbps: down, uplink_mbps: up }) {
   ].filter(Boolean)
 }
 
-function getGroupTags(group) {
+export function getGroupTags(group) {
   const where = (name) => (group.dnn_names.length > 1 ? ` on ${name}` : '')
 
   return [
