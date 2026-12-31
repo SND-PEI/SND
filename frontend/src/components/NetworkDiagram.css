@@ -196,7 +196,7 @@
   color: var(--text-muted);
 }
 
-.diagram-box--dnn .diagram-note:nth-of-type(1) {
+.diagram-box--dnn strong + .diagram-note {
   font-weight: 600;
   color: var(--slice);
 }
