@@ -9,9 +9,9 @@ export function plmnText(plmn) {
 }
 
 // The tags show only what the plan chose; defaults are left out.
-export function getDnnTags(dnn) {
+export function getDnnTags(dnn, exceptFixed = '') {
   return [
-    dnn.ip_range && `Automatic IPs: ${dnn.ip_range.first_ip} to ${dnn.ip_range.last_ip}`,
+    dnn.ip_range && `Automatic IPs: ${dnn.ip_range.first_ip} to ${dnn.ip_range.last_ip}${exceptFixed}`,
     dnn.delay_ms && `${dnn.delay_ms} ms delay`,
     dnn.loss_percent && `${dnn.loss_percent}% loss`,
     dnn.smf && `SMF: ${dnn.smf}`,

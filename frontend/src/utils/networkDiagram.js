@@ -50,11 +50,16 @@ function getReachable(spec, name) {
   return others.join(', ') || 'none'
 }
 
+// The core never gives a fixed IP to another UE, also when it is inside the automatic range.
+function getExceptFixed(spec, dnn) {
+  const hasFixed = spec.ue_groups.some((group) => group.fixed_ips?.some((ips) => ips.dnn_name === dnn.name))
+  return hasFixed ? ', except the fixed ones' : ''
+}
+
 function getAddresses(spec, group, dnn) {
   const fixed = group.fixed_ips?.find((item) => item.dnn_name === dnn.name)
   if (fixed) return range(fixed.first_ip, addToIp(fixed.first_ip, group.count - 1))
-  const others = spec.ue_groups.some((item) => item.fixed_ips?.some((ips) => ips.dnn_name === dnn.name))
-  return `automatic, ${dnn.ip_range ? range(dnn.ip_range.first_ip, dnn.ip_range.last_ip) : dnn.subnet}${others ? ', except the fixed ones' : ''}`
+  return `automatic, ${dnn.ip_range ? range(dnn.ip_range.first_ip, dnn.ip_range.last_ip) : dnn.subnet}${getExceptFixed(spec, dnn)}`
 }
 
 function getGnb(spec, group) {
@@ -270,7 +275,7 @@ export function networkDiagram(spec) {
           ...(dnns.length > 1 ? [['May talk to', getReachable(spec, dnn.name)]] : []),
           ['UE groups', names(groups.filter((group) => group.dnn_names.includes(dnn.name)).map((group) => group.id))],
         ],
-        tags: getDnnTags(dnn),
+        tags: getDnnTags(dnn, getExceptFixed(spec, dnn)),
       })
     }
   }
