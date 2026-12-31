@@ -36,39 +36,11 @@ The network is real 5G software: [Open5GS](https://open5gs.org) is the core, and
 
 More about the project on our [website](https://mariosantoslp.github.io/SND-microsite/).
 
-## What you can ask for
-
-| Part | Options |
-|---|---|
-| **Radio** | Up to 11 gNBs, each with its own area (TAC) and operator (PLMN) |
-| **UEs** | Up to 1024, in groups with their own slices, speed limit, fixed IPs, SIM key, IMEI or hidden IMSI |
-| **Data networks** | Up to 15 DNNs, with or without internet, with simulated delay and loss, and rules for which ones can talk |
-| **Core** | Several AMFs, SMFs and UPFs, encryption and integrity algorithms, TLS between the core programs |
-| **Machines** | One VM with everything, or three: core, gNB and UEs. Several gNBs, AMFs or UPFs need the single VM |
-
 ## Architecture
 
-```mermaid
-flowchart LR
-    user([User]) --> frontend
+![Architecture of SND](docs/images/architecture.png)
 
-    subgraph docker [Docker Compose]
-        frontend[Frontend<br/>React + Nginx] --> backend[Backend<br/>FastAPI]
-        backend <--> db[(PostgreSQL)]
-        db <--> worker
-        subgraph worker [Worker]
-            planner[Planner agent]
-            deployment[Deployment<br/>Jinja2 + Ansible]
-            diagnosis[Diagnosis agent]
-        end
-    end
-
-    planner & diagnosis <--> llm[Skynet<br/>language model]
-    deployment -->|creates VMs| proxmox[Proxmox]
-    deployment -->|configures and checks| vms[Network VMs<br/>Open5GS + UERANSIM]
-    diagnosis -->|reads logs| vms
-    proxmox --> vms
-```
+This is the full design of the project, and some parts are not built yet.
 
 The agents never write configuration files or change the network. The Planner only proposes a plan
 (the [NetworkSpec](shared/models/README.md)), and the deployment code turns the approved plan into the configurations.
