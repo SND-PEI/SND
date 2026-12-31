@@ -222,6 +222,7 @@ def tls_problem(name: str, ca: str) -> str:
     """Why the core program with this name isn't talking TLS with a certificate of our CA; "" = it is."""
     try:
         context = ssl.create_default_context(cafile=ca)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.set_alpn_protocols(["h2"])
         with socket.create_connection((name, 7777), timeout=3) as plain, context.wrap_socket(plain, server_hostname=name):
             return ""
