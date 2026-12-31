@@ -1,116 +1,167 @@
-# SND — Self Network Deployer
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/snd-logo-light.png">
+    <img src="docs/images/snd-logo.png" alt="SND" height="130">
+  </picture>
+</p>
 
-Describe a 5G laboratory network in plain language and SND plans it, deploys it on
-Proxmox and checks that it works:
+<h1 align="center">SND: Self Network Deployer</h1>
 
-1. **Chat:** the Planner agent (Skynet LLM, Proxmox resources and RAG) turns the
-   request into a validated `NetworkSpec` proposal.
-2. **Deploy:** after the user approves it, the worker clones the VMs on Proxmox and
-   configures Open5GS 2.8 and UERANSIM 3.3 with Ansible.
-3. **Checks:** `snd-check` validates the network (NFs, registration, PDU sessions,
-   slices, ping and optional iperf3).
-4. **Diagnostic:** on demand, the Diagnosis agent explains failures from the
-   recorded checks and logs.
-5. **Stop:** deletes the deployment's VMs.
+<p align="center">Describe a 5G network in plain language. SND plans it, deploys it and checks that it works.</p>
 
-Two layouts are supported: **one VM** with everything (the default), or **three VMs**
-with the core, the gNB and the UEs each on their own VM.
+<p align="center">
+  <img src="docs/images/atnog.png" alt="ATNoG" height="42">
+  &nbsp;&nbsp;
+  <img src="docs/images/it.png" alt="Instituto de Telecomunicações" height="42">
+  &nbsp;&nbsp;
+  <img src="docs/images/ua.png" alt="Universidade de Aveiro" height="42">
+</p>
 
-## Run the whole stack
+## Overview
 
-Requirements: Docker with Compose, access to the Proxmox cluster (VPN) and to the
-university Skynet/embedding APIs, and an SSH key pair for the SND VMs.
+Setting up a 5G lab network by hand means writing many configuration files that must all agree with each other.
+SND does it from a request in a chat, such as:
+
+> *Create a 5G network with 10 phones and two slices, one for video and one for sensors.*
+
+1. **Plan:** an AI agent turns the request into a network plan, and code validates it.
+2. **Approve:** you see the plan and decide. Nothing is deployed before that.
+3. **Deploy:** SND creates the virtual machines on Proxmox and configures the network on them.
+4. **Check:** it tests the running network: phones registered, data connections, slices and ping.
+5. **Diagnose:** if something fails, a second agent reads the checks and logs and explains why.
+6. **Stop:** one click deletes the virtual machines.
+
+The network is real 5G software: [Open5GS](https://open5gs.org) is the core, and
+[UERANSIM](https://github.com/aligungr/UERANSIM) simulates the antennas (gNBs) and the phones (UEs).
+
+More about the project on our [website](https://mariosantoslp.github.io/SND-microsite/).
+
+## What you can ask for
+
+| Part | Options |
+|---|---|
+| **Radio** | Up to 11 gNBs, each with its own area (TAC) and operator (PLMN) |
+| **UEs** | Up to 1024, in groups with their own slices, speed limit, fixed IPs, SIM key, IMEI or hidden IMSI |
+| **Data networks** | Up to 15 DNNs, with or without internet, with simulated delay and loss, and rules for which ones can talk |
+| **Core** | Several AMFs, SMFs and UPFs, encryption and integrity algorithms, TLS between the core programs |
+| **Machines** | One VM with everything, or three: core, gNB and UEs. Several gNBs, AMFs or UPFs need the single VM |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([User]) --> frontend
+
+    subgraph docker [Docker Compose]
+        frontend[Frontend<br/>React + Nginx] --> backend[Backend<br/>FastAPI]
+        backend <--> db[(PostgreSQL)]
+        db <--> worker
+        subgraph worker [Worker]
+            planner[Planner agent]
+            deployment[Deployment<br/>Jinja2 + Ansible]
+            diagnosis[Diagnosis agent]
+        end
+    end
+
+    planner & diagnosis <--> llm[Skynet<br/>language model]
+    deployment -->|creates VMs| proxmox[Proxmox]
+    deployment -->|configures and checks| vms[Network VMs<br/>Open5GS + UERANSIM]
+    diagnosis -->|reads logs| vms
+    proxmox --> vms
+```
+
+The agents never write configuration files or change the network. The Planner only proposes a plan
+(the [NetworkSpec](shared/models/README.md)), and the deployment code turns the approved plan into the configurations.
+
+## Quick start
+
+### Prerequisites
+
+- Docker with Compose
+- Access to the Proxmox cluster (through the VPN) and to the Skynet API
+- An SSH key pair for the network VMs
+
+### Configure
 
 ```bash
-cp .env.example .env      # fill in Proxmox, Skynet, embeddings and SND_SSH_KEY; never commit it
+git clone https://github.com/SND-PEI/SND.git
+cd SND
+cp .env.example .env
+```
+
+Fill in these values in `.env` and never commit it. The others already have defaults.
+
+| Variable | Value |
+|---|---|
+| `PROXMOX_HOST` | Address of the Proxmox server, with `https://` and the port |
+| `PROXMOX_USERNAME`, `PROXMOX_PASSWORD` | Proxmox account ([an API token](docs/proxmox.md) also works) |
+| `SKYNET_API_KEY` | Key of the Skynet API |
+| `SND_SSH_KEY` | Full path to the private SSH key, with its `.pub` next to it |
+
+### Run
+
+```bash
 docker compose up -d --build
 ```
 
-| Service | What it does | Address |
-|---|---|---|
-| `frontend` | React app served by Nginx; `/api/` goes to the backend | http://127.0.0.1:5173 |
-| `backend` | FastAPI; runs `alembic upgrade head` before starting | http://127.0.0.1:8000/docs |
-| `worker` | builds the RAG index, then runs planning, deployment, stop and diagnosis jobs | — |
-| `db` | PostgreSQL (users, conversations, jobs, specs, deployments, diagnoses) | internal only |
+Open http://127.0.0.1:5173, create an account and describe your network.
+The API documentation is at http://127.0.0.1:8000/docs.
 
-Open the frontend, create an account, describe the network in the chat
-(for example *"Create a 5G lab network with 10 UEs"*), then **Deploy**, follow the
-steps and checks, run **Diagnostic** if needed and **Stop** to delete the VMs.
+| To | Run |
+|---|---|
+| Update after pulling new code | `docker compose up -d --build` |
+| See what the worker is doing | `docker compose logs -f worker` |
+| Stop SND (it does not delete the network VMs) | `docker compose down` |
 
-After pulling new code, rebuild with `docker compose up -d --build`. The RAG index is
-rebuilt automatically when the documents in `worker/rag/knowledge/` change; to force
-it: `docker compose exec worker python -m worker.rag.index --force`.
+## Repository
 
-Proxmox settings: [docs/proxmox.md](docs/proxmox.md).
+| Folder | What it has |
+|---|---|
+| [`frontend/`](frontend/README.md) | Web app |
+| `backend/` | REST API and database migrations |
+| `worker/` | Agents, document search (RAG), configuration generator and deployment |
+| `shared/` | NetworkSpec and the other models used by both the backend and the worker |
+| `infrastructure/` | Ansible roles, Docker Compose and the reader of the free Proxmox resources |
+| `docs/` | Guides |
+| `tests/` | Tests, one folder per component |
 
 ## Documentation
 
-| Topic | Where |
+| Topic | Guide |
 |---|---|
-| REST API | [docs/api-contract.md](docs/api-contract.md) and Swagger at `/docs` |
-| NetworkSpec v3 contract | [shared/models/README.md](shared/models/README.md), [shared/schemas/README.md](shared/schemas/README.md) |
-| Planner agent | [worker/planner/README.md](worker/planner/README.md) |
-| Plugins | [worker/planner/plugins/README.md](worker/planner/plugins/README.md) |
-| RAG | [worker/rag/README.md](worker/rag/README.md) |
-| Diagnosis | [docs/diagnosis.md](docs/diagnosis.md) |
-| Proxmox | [docs/proxmox.md](docs/proxmox.md), [infrastructure/proxmox/README.md](infrastructure/proxmox/README.md) |
-| Manual Open5GS/UERANSIM setup (reference) | [docs/runbook.md](docs/runbook.md) |
-| Frontend development | [frontend/README.md](frontend/README.md) |
+| NetworkSpec, the network plan | [Models](shared/models/README.md), [JSON schema](shared/schemas/README.md) |
+| Planner agent | [Planner](worker/planner/README.md), [plugins](worker/planner/plugins/README.md), [RAG](worker/rag/README.md) |
+| Diagnosis agent | [Diagnosis](docs/diagnosis.md) |
+| REST API | [API contract](docs/api-contract.md) |
+| Proxmox | [Settings](docs/proxmox.md), [resource reader](infrastructure/proxmox/README.md) |
+| Open5GS and UERANSIM by hand | [Runbook](docs/runbook.md) |
 
-## Development without Docker
+## Tests
 
-Python 3.12 or later, from the repository root. Fill in `.env` as above,
-including the embedding settings, and use a PostgreSQL database reachable from the host:
+The tests run outside Docker and need Python 3.12 and Node 22:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
-alembic upgrade head
-python -m worker.rag.index                               # required before planning; rebuild after knowledge changes
-python -m uvicorn app.main:app --app-dir backend --reload   # API
+pip install -r requirements.txt
+python -m pytest -q
+
+cd frontend
+npm ci
+npm run lint
+node --test tests/*.test.js
 ```
 
-In another terminal, from the repository root, activate the same environment and
-set the same database URL before starting the worker:
+## Team
 
-```bash
-source .venv/bin/activate
-export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
-PYTHONPATH=.:backend python -m worker.jobs
-```
+| Name | GitHub |
+|---|---|
+| Filipe Nogueira | [@FilipeNogue1ra](https://github.com/FilipeNogue1ra) |
+| Francisco Santos | [@Kikokikolas](https://github.com/Kikokikolas) |
+| João Morais | [@Bruhlin](https://github.com/Bruhlin) |
+| Mario Santos | [@MarioSantosLP](https://github.com/MarioSantosLP) |
+| Samuel Ramos | [@samuelmarcosramos](https://github.com/samuelmarcosramos) |
 
-Tests, from the repository root:
+Supervisor: [Daniel Corujo](https://www.it.pt/Members/Index/1953)
 
-```bash
-python -m pytest -q tests backend/tests
-(cd frontend && npm ci && npm run lint && node --test tests/*.test.js && npm run build)
-```
-
-## Planner from the command line
-
-Useful to test the Planner without the web app. Run from the repository root with the
-virtual environment active and `.env` filled in, as described in the
-[Planner README](worker/planner/README.md). `--demo-proxmox` uses an in-memory plugin
-catalog (no database), but the Proxmox and model calls are real.
-
-```bash
-# Ask about the current CPU, RAM and storage
-python -m worker.planner --demo-proxmox "Consulta os recursos atuais de CPU, RAM e armazenamento."
-
-# Chat with session-only history (/sair to quit), optionally with RAG
-python -m worker.planner --demo-proxmox --with-rag --chat
-
-# Generate validated NetworkSpec proposals (or clarification requests)
-python -m worker.planner --demo-proxmox --with-rag --plan --chat
-
-# Same, saving invalid model answers to .planner-debug/
-python -m worker.planner --demo-proxmox --with-rag --plan --chat --debug
-
-# One request, no chat
-python -m worker.planner --demo-proxmox --with-rag --plan "Quero uma rede 5G de laboratório com 10 UEs. Escolhe os restantes parâmetros."
-
-# All options
-python -m worker.planner --help
-```
+Developed in the PEI course (Informatics Engineering Project) at the University of Aveiro, with ATNoG.

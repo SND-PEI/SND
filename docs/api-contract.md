@@ -1,13 +1,6 @@
 # Backend API
 
-Normally started by `docker compose up -d --build` (see the main README). To run it alone, from the project root:
-
-```sh
-pip install -r requirements.txt
-export DATABASE_URL='postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE'
-alembic upgrade head
-uvicorn app.main:app --app-dir backend --reload
-```
+Started by `docker compose up -d --build` (see the main README).
 
 Swagger: http://127.0.0.1:8000/docs. Database configuration is required when using persisted routes, not when importing the API or opening Swagger.
 
