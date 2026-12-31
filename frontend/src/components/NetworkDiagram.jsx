@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { BaseEdge, Controls, EdgeLabelRenderer, Handle, Position, ReactFlow, getBezierPath, useNodesState } from '@xyflow/react'
 import '@xyflow/react/dist/base.css'
+import Icon from './Icon.jsx'
 import { ProposalRows } from './ProposalView.jsx'
-import { getLit, networkDiagram } from '../utils/networkDiagram.js'
+import { getCheckResults, getLit, networkDiagram } from '../utils/networkDiagram.js'
 import './NetworkDiagram.css'
 
 const LABELS = { n2: 'N2 · SCTP', n3: 'N3 · GTP-U', n4: 'N4 · PFCP', n6: 'N6', nat: 'NAT', sbi: 'SBI' }
@@ -20,9 +21,20 @@ function Ports({ ports }) {
   ))
 }
 
-function BoxNode({ data: { box, ports } }) {
+function BoxNode({ data: { box, ports, result } }) {
+  const state = result && (result.failed.length ? 'failed' : 'passed')
+
   return (
-    <div className={`diagram-box diagram-box--${box.kind}${box.refused ? ' diagram-box--refused' : ''}`} data-slice={box.color}>
+    <div
+      className={`diagram-box diagram-box--${box.kind}${box.refused ? ' diagram-box--refused' : ''}${state ? ` diagram-box--${state}` : ''}`}
+      data-slice={box.color}
+    >
+      {state && (
+        <span className="diagram-result">
+          <Icon name={state === 'failed' ? 'close' : 'check'} size={14} />
+          <span className="sr-only">Checks {state}</span>
+        </span>
+      )}
       <Ports ports={ports} />
       {box.kind !== 'functions' && (
         <strong title={box.title}>
@@ -121,7 +133,7 @@ function toEdges({ lines }, lit) {
   }))
 }
 
-function Legend({ slices, boxes }) {
+function Legend({ slices, boxes, results }) {
   return (
     <>
       <strong>Slices</strong>
@@ -134,15 +146,34 @@ function Legend({ slices, boxes }) {
         <li><i className="diagram-legend-control" />Control</li>
         {boxes.some((box) => box.refused) && <li><i className="diagram-legend-refused" />Refused by the core</li>}
       </ul>
+      {results.size > 0 && (
+        <>
+          <strong>Checks at the end of the deployment</strong>
+          <ul className="diagram-legend">
+            <li><span className="diagram-legend-passed"><Icon name="check" size={14} /></span>All passed</li>
+            <li><span className="diagram-legend-failed"><Icon name="close" size={14} /></span>At least one failed</li>
+          </ul>
+        </>
+      )}
       <p>Click a box to see its details and light up its path.</p>
     </>
   )
 }
 
-function Details({ box }) {
+function Details({ box, result }) {
   return (
     <>
       <strong>{[box.label, box.title].filter(Boolean).join(' ')}</strong>
+      {result && (
+        <div className={`diagram-checks diagram-checks--${result.failed.length ? 'failed' : 'passed'}`}>
+          <p>{result.total - result.failed.length}/{result.total} checks passed</p>
+          <ul>
+            {result.failed.map((check, index) => (
+              <li key={index}><strong>{check.name}</strong> {check.target} <span>{check.detail}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
       <ProposalRows
         rows={[
           ...box.rows.map(([name, text]) => ({ name, text })),
@@ -153,8 +184,10 @@ function Details({ box }) {
   )
 }
 
-function NetworkDiagram({ spec }) {
+// checks: the ones of a deployment; without them (a saved plan) the boxes have no result.
+function NetworkDiagram({ spec, checks }) {
   const diagram = useMemo(() => networkDiagram(spec), [spec])
+  const results = useMemo(() => getCheckResults(spec, checks ?? []), [spec, checks])
   const [nodes, , onNodesChange] = useNodesState(toNodes(diagram))
   const [selectedId, setSelectedId] = useState(null)
   const selected = diagram.boxes.find((box) => box.id === selectedId)
@@ -166,7 +199,7 @@ function NetworkDiagram({ spec }) {
     <figure className="diagram" aria-label="Network diagram">
       <div className="diagram-canvas">
         <ReactFlow
-          nodes={nodes.map(fade)}
+          nodes={nodes.map((node) => fade({ ...node, data: { ...node.data, result: results.get(node.id) } }))}
           edges={edges.map(fade)}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
@@ -186,7 +219,7 @@ function NetworkDiagram({ spec }) {
         </ReactFlow>
       </div>
       <figcaption aria-live="polite">
-        {selected ? <Details box={selected} /> : <Legend {...diagram} />}
+        {selected ? <Details box={selected} result={results.get(selectedId)} /> : <Legend {...diagram} results={results} />}
       </figcaption>
     </figure>
   )

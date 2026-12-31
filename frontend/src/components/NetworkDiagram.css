@@ -103,6 +103,67 @@
   border-radius: 12px;
 }
 
+.diagram-box--passed {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface-raised));
+}
+
+.diagram-box--failed {
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface-raised));
+}
+
+.diagram-result,
+.diagram-legend-passed,
+.diagram-legend-failed {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--bg-deep);
+  background: var(--success);
+  border-radius: 50%;
+}
+
+.diagram-result {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+
+.diagram-box--failed .diagram-result,
+.diagram-legend-failed {
+  background: var(--danger);
+}
+
+.diagram-checks p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.diagram figcaption .diagram-checks--passed p {
+  color: var(--success);
+}
+
+.diagram figcaption .diagram-checks--failed p {
+  color: var(--danger);
+}
+
+.diagram-checks ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.diagram-checks li {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+
+.diagram-checks li span {
+  display: block;
+  color: var(--text-muted);
+}
+
 .diagram-box--ue {
   border-color: var(--border-input, var(--border));
 }
@@ -164,6 +225,10 @@
 
 .diagram .react-flow {
   background: none;
+}
+
+.diagram .diagram-box--failed {
+  border: 2px solid var(--danger);
 }
 
 .diagram .react-flow__node {

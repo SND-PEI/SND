@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from '../Icon.jsx'
 import { ConfirmDialog } from '../Modal.jsx'
+import NetworkDiagram from '../NetworkDiagram.jsx'
 import { KeyValueTable } from '../ProposalView.jsx'
 import { getDeployment, getDeploymentChecks, stopDeployment } from '../../api/deployments.js'
 import { getJobSteps } from '../../api/jobs.js'
@@ -98,7 +99,8 @@ function Checks({ checks }) {
 
 // Progress and result of one deployment: used in the chat card and in the Implementations details.
 // onDeployAgain: shown after a failure (chat only).
-function DeploymentView({ deploymentId, onDeployAgain, diagnostic = false }) {
+// spec: its plan, to show the diagram with the result of the checks (Implementations only).
+function DeploymentView({ deploymentId, spec, onDeployAgain, diagnostic = false }) {
   const [data, setData] = useState({ id: null, deployment: null, steps: [], checks: [], error: null })
   const [confirmStop, setConfirmStop] = useState(false)
   const [stopError, setStopError] = useState('')
@@ -156,6 +158,7 @@ function DeploymentView({ deploymentId, onDeployAgain, diagnostic = false }) {
 
   return (
     <div className="deployment-view">
+      {spec && <NetworkDiagram spec={spec} checks={checks} />}
       {status === 'stopped' ? (
         <>
           <p className="deploy-title" role="status">

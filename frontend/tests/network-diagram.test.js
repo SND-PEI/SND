@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getLit, networkDiagram } from '../src/utils/networkDiagram.js'
+import { getCheckResults, getLit, networkDiagram } from '../src/utils/networkDiagram.js'
 
 // Two gNBs, the second one of another operator; the factory slice has its own AMF, SMF and UPF.
 function makeSpec(core = {}) {
@@ -56,4 +56,32 @@ test('the control lines join only the programs that talk to each other', () => {
 
   assert.deepEqual(linesOf('n2'), ['gnb:main amf:', 'gnb:main amf:plant', 'gnb:partner amf:'])
   assert.deepEqual(linesOf('n4'), ['smf: upf:', 'smf:plant upf:plant'])
+})
+
+test('a failed check marks only the boxes that its target names', () => {
+  const results = getCheckResults(makeSpec(), [
+    { name: 'nf_running', target: 'amf', passed: true },
+    { name: 'nf_running', target: 'amf:plant', passed: true },
+    { name: 'nf_running', target: 'upf:plant', passed: false },
+    { name: 'nf_running', target: 'ausf', passed: true },
+    { name: 'tls', target: 'amf-plant', passed: false },
+    { name: 'gnb_connected', target: 'main', passed: true },
+    { name: 'ue_registered', target: '001010000000006', passed: true },
+    { name: 'isolated', target: '001010000000006/control', passed: false },
+    { name: 'ping', target: '001010000000005/internet', passed: true },
+    { name: 'dnn_rule', target: 'internet->control', passed: true },
+  ])
+  const found = Object.fromEntries([...results].map(([id, { total, failed }]) => [id, `${failed.length} of ${total}`]))
+
+  assert.deepEqual(found, {
+    'amf:': '0 of 1',
+    'amf:plant': '1 of 2',
+    'upf:plant': '1 of 1',
+    functions: '0 of 1',
+    'gnb:main': '0 of 1',
+    'ue:robots': '1 of 2',
+    'dnn:control': '1 of 2',
+    'ue:phones': '0 of 1',
+    'dnn:internet': '0 of 2',
+  })
 })

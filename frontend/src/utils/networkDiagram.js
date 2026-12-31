@@ -39,7 +39,7 @@ function getImsis(spec, gnbOf) {
     const imsi = (n) => `${mcc}${mnc}${String(n).padStart(15 - mcc.length - mnc.length, '0')}`
     const first = number
     number += group.count
-    return [group.id, range(imsi(first), imsi(number - 1))]
+    return [group.id, [imsi(first), imsi(number - 1)]]
   }))
 }
 
@@ -57,9 +57,13 @@ function getAddresses(spec, group, dnn) {
   return `automatic, ${dnn.ip_range ? range(dnn.ip_range.first_ip, dnn.ip_range.last_ip) : dnn.subnet}${others ? ', except the fixed ones' : ''}`
 }
 
+function getGnb(spec, group) {
+  return spec.gnbs.find((gnb) => gnb.id === group.gnb_id) ?? spec.gnbs[0]
+}
+
 export function networkDiagram(spec) {
   const slices = new Map(spec.slices.map((slice, index) => [slice.id, { ...slice, color: (index % 8) + 1 }]))
-  const gnbOf = (group) => spec.gnbs.find((gnb) => gnb.id === group.gnb_id) ?? spec.gnbs[0]
+  const gnbOf = (group) => getGnb(spec, group)
   const plmnOf = (gnb) => plmnText(gnb.plmn ?? spec.plmn)
   const refusedOperators = new Set((spec.core.refused_operators ?? []).map(plmnText))
   const isRefused = (group) => refusedOperators.has(plmnOf(gnbOf(group)))
@@ -200,7 +204,7 @@ export function networkDiagram(spec) {
         refused: isRefused(group),
         rows: [
           ['UEs', String(group.count)],
-          [group.count === 1 ? 'IMSI' : 'IMSIs', imsis.get(group.id)],
+          [group.count === 1 ? 'IMSI' : 'IMSIs', range(...imsis.get(group.id))],
           ...(isRefused(group) ? [['DNNs', names(group.dnn_names)]] : used.map((dnn) => [`IP on ${dnn.name}`, getAddresses(spec, group, dnn)])),
           ['Slices', names(used.map((dnn) => slices.get(dnn.slice_id).name))],
           ['gNB', gnb.id],
@@ -319,6 +323,43 @@ function addPorts(boxes, lines) {
     line.sourcePort = ['top', box.width / 2]
     line.targetPort = ['bottom', box.x + box.width / 2 - strip.x]
   }
+}
+
+// The boxes that a check of a deployment (snd-check) is about: the ones its target names.
+function getCheckedBoxes({ name, target }, spec, groupOf) {
+  if (name === 'nf_running' || name === 'tls') {
+    const [, kind, extra] = target.match(/^(amf|smf|upf)(?:[:-](.+))?$/) ?? []
+    return [kind ? nfId(kind, extra) : 'functions']
+  }
+  if (name === 'gnb_connected') return [`gnb:${target}`]
+  if (name === 'subscribers') return ['functions']
+  if (name === 'vm_internet') return ['internet']
+  // The UPFs are the ones that need it.
+  if (name === 'forwarding') return spec.dnns.map((dnn) => nfId('upf', dnn.upf))
+
+  // An IMSI, a DNN, IMSI/DNN, or two of them: a->b.
+  return (target ?? '').split('->').flatMap((end) => {
+    const [first, second] = end.split('/')
+    const group = groupOf(first)
+    return [group && `ue:${group}`, ...(group ? [second] : [first]).filter(Boolean).map((dnn) => `dnn:${dnn}`)].filter(Boolean)
+  })
+}
+
+// Box id -> { total, failed: the checks that failed }. The boxes that no check names are not there.
+export function getCheckResults(spec, checks) {
+  const imsis = [...getImsis(spec, (group) => getGnb(spec, group))]
+  const groupOf = (imsi) => imsis.find(([, [first, last]]) => imsi.length === 15 && imsi >= first && imsi <= last)?.[0]
+  const results = new Map()
+
+  for (const check of checks) {
+    for (const id of unique(getCheckedBoxes(check, spec, groupOf))) {
+      if (!results.has(id)) results.set(id, { total: 0, failed: [] })
+      const result = results.get(id)
+      result.total += 1
+      if (!check.passed) result.failed.push(check)
+    }
+  }
+  return results
 }
 
 // What stays lit when a box is selected: the traffic that goes through it, and the control lines that touch it.

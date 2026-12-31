@@ -5,7 +5,6 @@ import Modal, { ConfirmDialog } from '../Modal.jsx'
 import { stopDeployment } from '../../api/deployments.js'
 import { getNetworkSpecVersion } from '../../api/networkSpecs.js'
 import SavedNetworks from './SavedNetworks.jsx'
-import NetworkDiagram from '../NetworkDiagram.jsx'
 import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
 
@@ -17,7 +16,7 @@ function formatDate(timestamp) {
   })
 }
 
-function DeploymentDiagram({ specId, version }) {
+function DeploymentDetails({ deployment: { id, spec_id: specId, version } }) {
   const [spec, setSpec] = useState(null)
   const [error, setError] = useState('')
 
@@ -33,8 +32,12 @@ function DeploymentDiagram({ specId, version }) {
     }
   }, [specId, version])
 
-  if (error) return <p role="alert">{error}</p>
-  return spec ? <NetworkDiagram spec={spec} /> : <p role="status">Loading diagram…</p>
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <DeploymentView deploymentId={id} spec={spec} />
+    </>
+  )
 }
 
 function ImplementationsPage() {
@@ -205,8 +208,7 @@ function ImplementationsPage() {
           onClose={() => setDialog(null)}
           size="xl"
         >
-          <DeploymentDiagram specId={dialog.deployment.spec_id} version={dialog.deployment.version} />
-          <DeploymentView deploymentId={dialog.deployment.id} />
+          <DeploymentDetails deployment={dialog.deployment} />
         </Modal>
       )}
     </div>
