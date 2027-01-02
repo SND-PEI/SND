@@ -6,6 +6,7 @@ import logo from '../../assets/logo.png'
 import { getCurrentUser } from '../../api/users.js'
 import { useConversations } from '../../utils/useConversations.js'
 import { listDeployments } from '../../api/deployments.js'
+import { listSavedNetworks } from '../../api/savedNetworks.js'
 import { logoutUser } from '../../api/auth.js'
 import './layout.css'
 
@@ -17,6 +18,8 @@ function AppLayout() {
   const [profileError, setProfileError] = useState(null)
   // The user's deployments, polled here once for the sidebar count and the Implementations page.
   const [deployments, setDeployments] = useState({ items: [], loading: true, error: '' })
+  // Networks the user saved: the chat shows which plans are saved, the Implementations page lists them.
+  const [saved, setSaved] = useState({ items: [], loading: true, error: '' })
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -75,6 +78,23 @@ function AppLayout() {
       clearTimeout(timerId)
     }
   }, [refreshDeployments])
+
+  const refreshSavedNetworks = useCallback(async () => {
+    try {
+      const items = await listSavedNetworks()
+      setSaved({ items, loading: false, error: '' })
+    } catch (error) {
+      setSaved((current) => ({
+        ...current,
+        loading: false,
+        error: `Failed to load saved networks (HTTP ${error.status ?? 'unknown'}).`,
+      }))
+    }
+  }, [])
+
+  useEffect(() => {
+    refreshSavedNetworks()
+  }, [refreshSavedNetworks])
 
   // A deployment that failed before making any VM is not a network: not listed.
   const networks = deployments.items.filter((d) => !(d.status === 'failed' && d.nodes.length === 0))
@@ -241,6 +261,8 @@ function AppLayout() {
               deploymentsLoading: deployments.loading,
               deploymentsError: deployments.error,
               refreshDeployments,
+              saved,
+              refreshSavedNetworks,
             }}
           />
         </main>

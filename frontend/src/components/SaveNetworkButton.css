@@ -1,0 +1,47 @@
+.save-network {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  color: var(--text);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+button.save-network {
+  cursor: pointer;
+}
+
+button.save-network:hover {
+  background: var(--surface-raised);
+}
+
+button.save-network:focus-visible,
+.save-network-field input:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.save-network--done {
+  color: var(--success);
+}
+
+.save-network-field {
+  display: grid;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.save-network-field input {
+  padding: 12px 14px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}

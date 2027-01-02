@@ -1,17 +1,35 @@
 import Icon from './Icon.jsx'
 import './ProposalView.css'
 
-function ProposalView({ proposal, accent = false, level = 3, status }) {
+function ProposalView({ proposal, accent = false, level = 3, status, action }) {
   const Title = `h${level}`
   const SectionTitle = `h${level + 1}`
 
   return (
     <div className={`proposal-view${accent ? ' proposal-view--accent' : ''}`}>
-      <Title className="proposal-title">
-        {status && <span className="sr-only">{status}: </span>}
-        {proposal.title}
-      </Title>
+      <div className="proposal-header">
+        <Title className="proposal-title">
+          {status && <span className="sr-only">{status}: </span>}
+          {proposal.title}
+        </Title>
+        {action}
+      </div>
       <p>{proposal.summary}</p>
+      {proposal.changes !== undefined && (
+        <section className="proposal-changes">
+          <SectionTitle className="proposal-section-title">What changed</SectionTitle>
+          {proposal.changes === null && <p>Could not load the previous plan to compare. Reload the page.</p>}
+          {proposal.changes?.length === 0 && <p>Nothing: this plan is equal to the previous one.</p>}
+          <ul>
+            {proposal.changes?.map(({ name, before, after }, index) => (
+              <li key={index}>
+                <span>{name}</span>
+                <span>{before && `${before} → `}<strong>{after}</strong></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {proposal.sections.map((section) =>
         section.alwaysOpen ? (
           <section key={section.title}>

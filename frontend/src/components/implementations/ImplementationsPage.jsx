@@ -3,6 +3,7 @@ import { useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
 import { stopDeployment } from '../../api/deployments.js'
+import SavedNetworks from './SavedNetworks.jsx'
 import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
 
@@ -50,7 +51,7 @@ function ImplementationsPage() {
         <div>
           <p className="impl-eyebrow">Your network library</p>
           <h1>Implementations</h1>
-          <p className="impl-subtitle">View and manage your saved 5G networks.</p>
+          <p className="impl-subtitle">Your saved networks and the ones you deployed.</p>
         </div>
         <button type="button" className="impl-create" onClick={createNetwork}>
           <Icon name="plus" />
@@ -58,10 +59,11 @@ function ImplementationsPage() {
         </button>
       </div>
 
+      <SavedNetworks formatDate={formatDate} />
 
       <div className="impl-toolbar">
         <h2>
-          Your networks <span className="impl-count">{count}</span>
+          Deployments <span className="impl-count">{count}</span>
         </h2>
         <span className="impl-storage">Stored in SND backend</span>
       </div>

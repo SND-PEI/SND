@@ -160,6 +160,16 @@
   border-radius: 6px;
 }
 
+.impl-delete {
+  margin-left: auto;
+}
+
+.impl-actions .pill-btn:disabled,
+.modal-footer .pill-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .impl-status--deployed {
   color: var(--success);
 }

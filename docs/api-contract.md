@@ -21,7 +21,7 @@ Swagger: http://127.0.0.1:8000/docs. Database configuration is required when usi
 - Configuration generation: POST with `{"version": 1}` returns `202` and `job_id`. Poll `/jobs/{job_id}` for status and `generation_id`, then retrieve `/config-generations/{generation_id}` or its `/download` ZIP. Downloads use stored contents; they never regenerate the plan.
 - `/deployments`: `POST` queues a deployment job for an approved version (409 if it is not approved or already has a pending/running deployment). The worker creates the VMs (one VM, or core/gNB/UE VMs), runs Ansible and `snd-check`, and stores each VM as a node. `GET /deployments/{id}` returns status, error lines and nodes; `/checks` returns the runtime checks. `POST /deployments/{id}/stop` queues a stop job that deletes every VM of a running or failed deployment.
 - Diagnosis: `POST /deployments/{id}/diagnoses` starts an on-demand Diagnosis job; `GET /deployments/{id}/diagnoses`, `GET /diagnoses/{id}` and `POST /diagnoses/{id}/cancel`. See [diagnosis.md](diagnosis.md).
-- `/saved-networks`: create/list/read/rename/delete. Preserve the exact revision, originating request and latest successful configuration generation available when saved. Deleting a saved network only removes its bookmark and associations.
+- `/saved-networks`: create/list/read/rename/delete. Preserve the exact revision, its conversation, originating request and latest successful configuration generation available when saved. Deleting a saved network only removes its bookmark and associations.
 
 Still `501 Not Implemented`: correction proposals (`/fix-proposals/...`; Diagnosis is informative only and never applies fixes) and `POST /admin/knowledge/documents` (the RAG index is built from `worker/rag/knowledge/` by the worker).
 
