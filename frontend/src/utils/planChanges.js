@@ -25,6 +25,7 @@ const LABELS = {
   fixed_ips: 'Fixed IPs from',
   own_key: 'Own SIM key',
   imei: 'IMEI',
+  imsis: 'IMSIs',
   hide_imsi: 'IMSI hidden',
   networks_behind: 'Networks behind',
   subnet: 'Subnet',
@@ -93,8 +94,21 @@ function valueText(field, value) {
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
+// As derive.py numbers them: in the order of the groups, so a change in one group can move the next ones.
+function withImsis(spec) {
+  let next = 1
+  return spec.ue_groups.map((group) => {
+    const { mcc, mnc } = spec.gnbs.find((gnb) => gnb.id === group.gnb_id)?.plmn ?? spec.plmn
+    const imsi = (number) => `${mcc}${mnc}${String(number).padStart(15 - mcc.length - mnc.length, '0')}`
+    const first = next
+    next += group.count
+    return { ...group, imsis: group.count > 1 ? `${imsi(first)} to ${imsi(next - 1)}` : imsi(first) }
+  })
+}
+
 // Slice names instead of ids, and the value a gNB or UE group really uses when it has none of its own.
 function readable(spec, sliceNames) {
+  const groups = spec.ue_groups.map((group) => ({ ...group, gnb_id: group.gnb_id ?? spec.gnbs[0].id }))
   return {
     ...spec,
     dnns: spec.dnns.map((dnn) => ({ ...dnn, slice_id: sliceNames.get(dnn.slice_id) })),
@@ -104,7 +118,7 @@ function readable(spec, sliceNames) {
       plmn: gnb.plmn ?? spec.plmn,
       tac: gnb.tac ?? spec.tac,
     })),
-    ue_groups: spec.ue_groups.map((group) => ({ ...group, gnb_id: group.gnb_id ?? spec.gnbs[0].id })),
+    ue_groups: withImsis({ ...spec, ue_groups: groups }),
   }
 }
 
