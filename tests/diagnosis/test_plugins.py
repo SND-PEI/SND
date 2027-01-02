@@ -15,6 +15,7 @@ from shared.models.plugin import PluginMetadata
 from worker.deployment import agent_tools
 from worker.diagnosis.agent import DiagnosisAgent
 from worker.diagnosis.plugins import InMemoryPluginRepository, RegistryError, create_registry
+from worker.diagnosis.session import DiagnosisSession
 from worker.planner.client import AssistantMessage, SkynetClient, SkynetSettings
 from worker.planner.plugins import PluginRegistry as PlannerRegistry
 from worker.plugins import PluginRegistry, PluginTool
@@ -214,6 +215,30 @@ def test_timeout_during_probe_cannot_return_healthy(request_data,transport,monke
         finally:release.set()
     result=asyncio.run(scenario())
     assert len(result.evidence)==3
+
+
+def test_interrupted_probe_stays_unresolved_until_the_same_probe_completes(request_data, transport, monkeypatch):
+    request_data.spec.ue_groups[0].count = 3
+    interrupted = True
+    def run(*args, **kwargs):
+        if interrupted:
+            raise RuntimeError('interrupted')
+        return iperf_report(kwargs['protocol']) | {'destination_imsi': kwargs['destination_imsi']}
+    monkeypatch.setattr(agent_tools, 'run_ue_iperf', run)
+    async def scenario():
+        nonlocal interrupted
+        session = DiagnosisSession(request_data, allow_active_probes=True)
+        await session.start()
+        assert session.health == 'healthy'
+        with pytest.raises(RegistryError):
+            await session.execute('iperf__run', PAIR)
+        interrupted = False
+        for other in ({'protocol': 'udp'}, {'destination_imsi': '001010000000003'}):
+            await session.execute('iperf__run', PAIR | other)
+            assert session.health == 'unknown'
+        await session.execute('iperf__run', PAIR)
+        assert session.health == 'healthy'
+    asyncio.run(scenario())
 
 
 def test_three_vm_agent_routes_probes_to_ue_and_logs_to_core(request_data,transport,investigation):
