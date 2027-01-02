@@ -33,7 +33,7 @@ def observed_health(request: DiagnosisRequest, evidence) -> str:
         return 'unknown'
     if any(p.result is None or p.result.status not in ('pass', 'not_applicable') for p in probes.values()):
         return 'unknown'
-    dnns = {d for group in request.spec.ue_groups for d in group.dnn_names}
+    dnns = {d for group in request.spec.ue_groups if not request.spec.is_refused(group) for d in group.dnn_names}
     coverage = {c.get('target') for report in reports for c in report['checks']
                 if c.get('name') == 'ue_peer_coverage' and c.get('passed') is True}
     if coverage != dnns:

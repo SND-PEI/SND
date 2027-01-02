@@ -4,7 +4,7 @@ A local stand-in for the backend flow (planning job -> approval -> deployment jo
 runs the Planner and the deployment worker. The Planner stays read-only; only run_deployment
 creates VMs, and only after the user approves the proposal.
 
-    python -m worker.pipeline "Rede 5G com 2 UEs" [--with-rag] [--yes] [--delete-after]
+    python -m worker.pipeline "5G network with 2 UEs" [--with-rag] [--yes] [--delete-after]
     python -m worker.pipeline --spec shared/examples/scenarios/s1.json   # skip the Planner
 """
 
@@ -35,7 +35,7 @@ async def plan(request: str, with_rag: bool):
 
 def _approved(prompt: str) -> bool:
     try:
-        return input(f"{prompt} [s/N] ").strip().lower() in {"s", "sim", "y", "yes"}
+        return input(f"{prompt} [y/N] ").strip().lower() in {"y", "yes"}
     except EOFError:
         return False
 
@@ -81,14 +81,14 @@ def deploy(spec: NetworkSpec, delete_after: bool) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="SND end to end: request -> Planner -> approval -> deploy")
-    parser.add_argument("request", nargs="?", help="Pedido em linguagem natural")
+    parser.add_argument("request", nargs="?", help="Request in natural language")
     parser.add_argument("--spec", type=Path, help="Deploy this NetworkSpec JSON instead of asking the Planner")
     parser.add_argument("--with-rag", action="store_true", help="Give the Planner the RAG plugin")
     parser.add_argument("--yes", action="store_true", help="Approve the proposal without asking")
     parser.add_argument("--delete-after", action="store_true", help="Delete the VMs when the deploy ends")
     args = parser.parse_args()
     if bool(args.request) == bool(args.spec):
-        parser.error("indica um pedido ou --spec (só um)")
+        parser.error("give a request or --spec (only one)")
     load_dotenv(ROOT / ".env", override=False)
 
     if args.spec:
@@ -104,15 +104,15 @@ def main() -> int:
         if result.status != "proposal":
             print(result.model_dump_json(indent=2))
             return 2
-        print(f"Proposta: {result.summary}")
+        print(f"Proposal: {result.summary}")
         for assumption in result.assumptions:
             print(f"  - {assumption}")
         spec = result.network_spec
 
     print("\nNetworkSpec:")
     print(spec.model_dump_json(indent=2))
-    if not args.yes and not _approved("\nCriar a(s) VM(s) no Proxmox e fazer o deploy?"):
-        print("Cancelado; nada foi criado.")
+    if not args.yes and not _approved("\nCreate the VM(s) on Proxmox and deploy?"):
+        print("Cancelled; nothing was created.")
         return 0
     return deploy(spec, args.delete_after)
 

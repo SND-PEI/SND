@@ -1,76 +1,75 @@
-# Plugin Registry do Planner
+# Planner Plugin Registry
 
-O Registry carrega os plugins ativos usando o contrato partilhado
-`shared.interfaces.plugin_repository.PluginRepository` e o modelo
-`shared.models.plugin.PluginMetadata`. Não cria tabelas nem duplica os modelos da BD.
+The Registry loads the enabled plugins using the shared contract
+`shared.interfaces.plugin_repository.PluginRepository` and the model
+`shared.models.plugin.PluginMetadata`. It creates no tables and does not duplicate the DB models.
 
-## Ligação à base de dados
+## Connecting to the database
 
-A aplicação fornece uma sessão SQLAlchemy e as implementações locais autorizadas:
+The application provides a SQLAlchemy session and the allowed local implementations:
 
 ```python
 from app.repositories.plugin_repository import SQLAlchemyPluginRepository
 from worker.planner.plugins import create_registry
 
-# session: AsyncSession fornecida pela aplicação.
+# session: AsyncSession provided by the application.
 registry = create_registry(SQLAlchemyPluginRepository(session))
 await registry.load()
 tools = registry.list_tools()
 result = await registry.execute("proxmox__get_resources", {})
 ```
 
-Executar com a raiz e `backend/` no PYTHONPATH. As factories recebem um
-`PluginMetadata`, incluindo `config`, e devolvem um objeto com `plugin_id`,
-`version` e `get_tools()`. O ID e a versão devem corresponder ao registo.
-A factory deve validar a configuração específica do plugin. Credenciais ficam
-em variáveis de ambiente/configuração protegida, não nos descritores do Planner.
+Run with the root and `backend/` in PYTHONPATH. The factories receive a
+`PluginMetadata`, including `config`, and return an object with `plugin_id`,
+`version` and `get_tools()`. The ID and the version must match the record.
+The factory must validate the plugin's own configuration. Credentials stay
+in environment variables/protected configuration, not in the Planner's descriptors.
 
-A BD guarda metadados e configuração; o código Python e as definições das tools
-continuam no projeto. Um registo não instala código. Apenas as factories
-explicitamente fornecidas podem ser usadas; não há imports indicados pela BD.
+The DB stores metadata and configuration; the Python code and the tool definitions
+stay in the project. A record does not install code. Only the factories
+explicitly provided can be used; the DB cannot name imports.
 
-## Execução
+## Execution
 
-- `await load()` consulta `list_enabled()` sem escrever na BD.
-- `list_tools()` devolve nome, descrição, JSON Schema de entrada e `read_only`.
-- `await execute(name, arguments)` valida argumentos e executa a ferramenta.
-- Handlers `async def` são aguardados. Handlers síncronos correm numa thread;
-  não devem partilhar uma AsyncSession nem outros objetos presos a um event loop.
-- Resultados devem ser compatíveis com JSON. Para modelos Pydantic, o handler
-  deve devolver `model_dump(mode="json")`.
-- Só tools com `read_only=True` são expostas. Esta declaração não é uma sandbox:
-  os handlers devem ser revistos e usar credenciais com permissões de leitura.
-- Falhas de carregamento invalidam o catálogo anterior; falhas de execução e
-  persistência não expõem as mensagens internas dos fornecedores.
+- `await load()` reads `list_enabled()` without writing to the DB.
+- `list_tools()` returns name, description, input JSON Schema and `read_only`.
+- `await execute(name, arguments)` validates arguments and runs the tool.
+- `async def` handlers are awaited. Synchronous handlers run in a thread;
+  they must not share an AsyncSession or other objects tied to an event loop.
+- Results must be JSON compatible. For Pydantic models, the handler
+  must return `model_dump(mode="json")`.
+- Only tools with `read_only=True` are exposed. This declaration is not a sandbox:
+  the handlers must be reviewed and use credentials with read permissions.
+- Load failures invalidate the previous catalog; execution and
+  persistence failures do not expose the providers' internal messages.
 
-O catálogo é uma fotografia do último carregamento. Após ativar/desativar um
-plugin na administração, chamar `await load()` antes de iniciar um novo ciclo
-do Planner. Não existe atualização automática ou revogação de chamadas já em curso.
-Carregar fora da execução concorrente das tools; a sessão pertence à aplicação.
+The catalog is a snapshot of the last load. After enabling/disabling a
+plugin in the administration, call `await load()` before starting a new Planner
+cycle. There is no automatic update or revocation of calls already running.
+Load it outside concurrent tool execution; the session belongs to the application.
 
-`InMemoryPluginRepository` implementa o mesmo contrato assíncrono para testes,
-incluindo `get_plugin`, `list_enabled` e `set_enabled`. O Registry só usa leitura.
+`InMemoryPluginRepository` implements the same async contract for tests,
+including `get_plugin`, `list_enabled` and `set_enabled`. The Registry only reads.
 
-## Testes e próximos passos
+## Tests
 
 ```bash
-PYTHONPATH=backend:. python -m pytest tests/test_plugin_registry.py backend/tests/test_plugin_registry_repository.py backend/tests/test_plugin_repository.py -q
+python -m pytest tests/plugins -q
 ```
 
-Os testes usam metadados em memória e sessões SQLAlchemy simuladas, sem Proxmox
-ou PostgreSQL reais. O plugin Proxmox já envolve o cliente existente. Falta
-registar os seus metadados na BD e ligar o Registry ao ciclo do Planner.
+The tests use in-memory metadata and simulated services, without a real Proxmox
+or PostgreSQL.
 
 
-## Plugin Proxmox
+## Proxmox plugin
 
-`create_registry(repository)` associa explicitamente `proxmox` a `ProxmoxPlugin`.
-O plugin disponibiliza apenas `proxmox__get_resources`, com argumentos `{}`.
-O Planner não pode escolher outro servidor, node, storage ou credenciais.
-O carregamento valida a configuração, mas não contacta o Proxmox; cada execução
-faz a autenticação por ticket e as duas consultas de leitura do cliente existente.
+`create_registry(repository)` explicitly maps `proxmox` to `ProxmoxPlugin`.
+The plugin only offers `proxmox__get_resources`, with arguments `{}`.
+The Planner cannot choose another server, node, storage or credentials.
+Loading validates the configuration but does not contact Proxmox; each execution
+authenticates and makes the two read queries of the existing client.
 
-Metadados esperados na tabela `plugins` (não são inseridos automaticamente):
+Metadata expected in the `plugins` table (not inserted automatically):
 
 ```json
 {
@@ -83,25 +82,25 @@ Metadados esperados na tabela `plugins` (não são inseridos automaticamente):
 }
 ```
 
-A administração ou um seed controlado deve criar esse registo usando o modelo
-ORM existente. O Registry não escreve na BD nem ativa plugins por iniciativa própria.
+An administrator or a controlled seed must create this record using the existing
+ORM model. The Registry does not write to the DB or enable plugins on its own.
 
-A configuração aceita apenas `node` e `storage`, opcionais; quando presentes,
-substituem os valores do ambiente. As restantes opções vêm de `shared/config/proxmox.py`, com `PROXMOX_*`,
-a mesma configuração do Deployer. Suporta token e password, CA privada e timeout.
-Ver [configuração Proxmox](../../../docs/proxmox.md).
-O processo deve receber estas variáveis; o plugin não carrega `.env` automaticamente.
+The configuration accepts only `node` and `storage`, both optional; when present,
+they replace the environment values. The other options come from `shared/config/proxmox.py`, with `PROXMOX_*`,
+the same configuration as the Deployer. It supports token and password, a private CA and a timeout.
+See [Proxmox configuration](../../../docs/proxmox.md).
+The process must receive these variables; the plugin does not load `.env` automatically.
 
-Para testar o percurso Registry → plugin → cliente HTTP sem acesso real:
+To test the Registry → plugin → HTTP client path without real access:
 
 ```bash
-python -m pytest tests/test_proxmox_plugin.py tests/test_proxmox.py -q
+python -m pytest tests/plugins/test_proxmox_plugin.py -q
 ```
 
 
-## Plugin RAG
+## RAG plugin
 
-`create_registry` também autoriza `rag` → `RagPlugin`, versão `1.0.0`.
-A tool `rag__search(query, top_k=6)` consulta um índice já preparado, sem escrever.
-A factory recebe config vazio; modelo, endpoint e caminho do índice vêm do ambiente.
-Ver [README RAG](../../rag/README.md). Não ativar na BD antes de preparar o índice.
+`create_registry` also allows `rag` → `RagPlugin`, version `1.0.0`.
+The tool `rag__search(query, top_k=6)` searches an index already prepared, without writing.
+The factory receives an empty config; the model, endpoint and index path come from the environment.
+See the [RAG README](../../rag/README.md). Do not enable it in the DB before preparing the index.

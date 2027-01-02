@@ -57,8 +57,8 @@ measurements or overwrite earlier observations. A recognized connection error ca
 be a communication `fail` only when owned listener/session prerequisites remain
 valid. Timeout, interruption and SSH loss do not certify packet loss or cleanup.
 SND bounds owned processes using watchdogs and cleans only its process groups.
-Implementation and fixtures: `snd_check.iperf_ues`, `iperf_connection_error`,
-`tests/check/test_snd_iperf.py`, `tests/check/fixtures/iperf/README.md`.
+Implementation and tests: `snd_check.iperf_ues`, `iperf_connection_error`,
+`tests/check/test_snd_iperf.py`.
 
 For ambiguous failures, align tool detail/exit information, live session identity,
 protocol and process ownership. The model has no socket-capture or CPU probe to

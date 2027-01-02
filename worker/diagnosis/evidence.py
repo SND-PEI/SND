@@ -1,7 +1,6 @@
 """Bounded, read-only evidence session for one trusted deployment snapshot."""
 
 import json
-import re
 import subprocess
 from typing import Annotated
 
@@ -15,7 +14,14 @@ from infrastructure.ansible.roles.check.files.snd_logs import NFS, validate_sinc
 MAX_CALLS = 12
 from shared.diagnosis_safety import MAX_OUTPUT_BYTES, scrub as _scrub, bounded as _bounded
 MAX_ITEMS = 100
-CORE_SOURCES = frozenset(NFS)
+SINGLE_SOURCES = frozenset(NFS) - {'amf', 'smf', 'upf'}  # the others come from the plan
+
+
+def log_sources(spec) -> frozenset[str]:
+    """Every log of this deployment the model may read."""
+    return SINGLE_SOURCES | set(spec.programs()) | {f'gnb:{g.id}' for g in spec.gnbs} | {f'ue:{g.id}' for g in spec.ue_groups}
+
+
 def _compact_logs(lines):
     """Prefer the newest complete entries, returning them oldest first."""
     lines = _scrub(lines)
@@ -203,10 +209,10 @@ class EvidenceCollector:
 
     def logs(self, query: LogQuery) -> DiagnosisEvidence:
         query = LogQuery.model_validate(query.model_dump())
-        allowed = CORE_SOURCES | {'gnb'} | {f'ue:{g.id}' for g in self._request.spec.ue_groups}
-        if query.source not in allowed:
+        if query.source not in log_sources(self._request.spec):
             raise ValueError('log source is not part of this deployment')
-        role = 'gnb' if query.source == 'gnb' else 'ue' if query.source.startswith('ue:') else 'core'
+        kind = query.source.partition(':')[0]
+        role = kind if kind in ('gnb', 'ue') else 'core'
         vm = agent_tools._vm_for(self._vms, query.source)
         self._consume()
         if vm is None or vm['ip'] is None:

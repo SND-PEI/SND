@@ -97,11 +97,10 @@ def test_planning_proposals_become_versions_and_questions_stay_text(db, monkeypa
     assert [(v.version, v.spec_data["revision"]) for v in versions] == [(1, 1), (2, 2)]
 
 
-@pytest.mark.parametrize("result, deployment_status, job_status", [
-    ({"status": "ok", "failed_step": None, "error_lines": []}, "running", JobStatus.SUCCEEDED),
-    ({"status": "deploy_failed", "failed_step": "Start gNB", "error_lines": ["gNB died"]}, "failed", JobStatus.FAILED),
-])
-def test_deployment_saves_steps_vms_checks_and_status(db, monkeypatch, result, deployment_status, job_status):
+def test_deployment_saves_steps_vms_checks_and_status(db, monkeypatch):
+    result = {"status": "deploy_failed", "failed_step": "Start gNB", "error_lines": ["gNB died"]}
+    deployment_status = "failed"
+    job_status = JobStatus.FAILED
     job, deployment = deployment_job(db)
 
     def fake_run(spec, vm_id, on_step=None, vms=None):

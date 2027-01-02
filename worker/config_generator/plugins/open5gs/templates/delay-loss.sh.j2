@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# Simulated delay / loss, on the traffic each DNN sends to its UEs.
+# limit = packets waiting for their delay; the default (1000) would drop fast traffic.
+{% for d in derived.dnns if d.delay_ms or d.loss_percent %}
+tc qdisc replace dev {{ d.tun }} root netem limit 100000{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }}
+{% endfor %}

@@ -1,6 +1,4 @@
-import io
 import logging
-import zipfile
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -17,7 +15,7 @@ from app.schemas.configurations import ConfigGenerationResponse, CreateConfigGen
 from app.schemas.jobs import JobAcceptedResponse
 from shared.models.network_spec import NetworkSpec
 from worker.config_generator.render import render, EXPECTED
-from worker.config_generator.package import readme
+from worker.config_generator.package import make_zip, readme
 
 router = APIRouter(tags=["Configurations"])
 logger = logging.getLogger(__name__)
@@ -104,9 +102,6 @@ async def get_config_generation(generation_id: str, db: DB, user: CurrentUser):
     summary="Download generated configuration files", description="Download stored file contents as a ZIP, preserving the VM directory layout plus README.md.")
 async def download_configurations(generation_id: str, db: DB, user: CurrentUser):
     row = await generation_for_user(db, generation_id, user.id)
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        for config in await generated_files(db, row.id):
-            archive.writestr(config.path.lstrip("/"), config.content)
-    return Response(output.getvalue(), media_type="application/zip",
+    files = {config.path: config.content for config in await generated_files(db, row.id)}
+    return Response(make_zip(files), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="snd-{row.id}.zip"'})

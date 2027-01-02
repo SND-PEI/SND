@@ -1,10 +1,10 @@
-"""Pedido manual: python -m infrastructure.proxmox."""
+"""Manual request: python -m infrastructure.proxmox."""
 import asyncio
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from .client import configured_settings, ProxmoxError, ProxmoxSettings, get_node_resources
+from .client import configured_settings, ProxmoxError, get_node_resources
 
 
 def main() -> int:

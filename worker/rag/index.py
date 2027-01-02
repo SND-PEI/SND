@@ -1,7 +1,7 @@
-"""Construção explícita: python -m worker.rag.index [--force].
+"""Explicit build: python -m worker.rag.index [--force].
 
-Sem --force, um índice atualizado (mesmos documentos e mesmo modelo de embeddings) é mantido
-sem contactar a API, por isso o comando pode correr em cada arranque do worker.
+Without --force, an up-to-date index (same documents and same embedding model) is kept
+without calling the API, so the command can run every time the worker starts.
 """
 from pathlib import Path
 import sys

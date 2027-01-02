@@ -1,0 +1,13 @@
+# One instance per UE group: snd-ue@ues-embb reads ue-ues-embb.yaml and .env
+[Unit]
+Description=SND UEs %i (UERANSIM)
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/ueransim/ue-%i.env
+# -t 20: one UE every 20 ms. Hundreds of first logins at the same instant are too much for the core and most fail.
+ExecStart=/usr/local/bin/nr-ue -c /etc/ueransim/ue-%i.yaml -n ${UE_COUNT} -t 20
+# snd-check reads this log: without this the journal drops lines when hundreds of UEs start.
+LogRateLimitIntervalSec=0
+# SIGINT lets nr-ue remove its network namespaces on exit.
+KillSignal=SIGINT

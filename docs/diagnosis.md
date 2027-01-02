@@ -58,7 +58,7 @@ model or running optional probes. Explicit operator iPerf tests remain available
 through checks-only CLI/session execution. When initial observations require an
 investigation, the discovered registry tools drive the model loop. All fixed
 agent summaries are English. The discovered logs description enumerates the
-actual valid sources: core NFs, `gnb` and `ue:<group-id>` from this deployment.
+actual valid sources: core NFs, extra AMFs, SMFs and UPFs (`upf:<name>`), `gnb:<gnb-id>` and `ue:<group-id>` from this deployment.
 
 `outcome` describes the agent's interpretation: `healthy`, `diagnosed` or
 `inconclusive`. Model outages, invalid responses, context/round/call limits and model
@@ -200,8 +200,7 @@ traffic traverses the data plane. Operator-approved captures can confirm that pa
 
 Fault injection belongs only on designated disposable clones with an independent
 cleanup path. Restore each controlled fault and attach actual captures/results to
-the relevant PRs, distinguishing executed from untested cases. Upstream-derived
-fixtures in `tests/check/fixtures/iperf` are not laboratory observations.
+the relevant PRs, distinguishing executed from untested cases.
 
 
 ### Recorded Flux validation

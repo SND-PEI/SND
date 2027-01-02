@@ -1,0 +1,7 @@
+# One instance per gNB: snd-gnb@gnb-1 reads gnb-gnb-1.yaml
+[Unit]
+Description=SND gNB %i (UERANSIM)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/nr-gnb -c /etc/ueransim/gnb-%i.yaml

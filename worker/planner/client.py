@@ -1,4 +1,4 @@
-"""Cliente assíncrono do Skynet, sem dependência do SDK OpenAI."""
+"""Async Skynet client, without the OpenAI SDK."""
 import os
 import asyncio
 from typing import Literal
@@ -9,14 +9,14 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, f
 
 
 class PlannerError(RuntimeError):
-    """Erro público sem corpo HTTP, chave ou mensagens internas do fornecedor."""
+    """Public error without the HTTP body, the key or internal provider messages."""
 
 
 class SkynetSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     api_url: str = "https://skynet.av.it.pt/api/chat/completions"
     api_key: SecretStr
-    model: str = Field(default="qwen3.8-27b", min_length=1)
+    model: str = Field(default="qwen4-35b-a3b", min_length=1)
     timeout_seconds: float = Field(default=180, gt=0, le=600)
 
     http_attempts: int = Field(default=3, ge=1, le=5)
@@ -44,7 +44,7 @@ class SkynetSettings(BaseModel):
             return cls(
                 api_url=os.getenv("SKYNET_API_URL", cls.model_fields["api_url"].default),
                 api_key=os.environ["SKYNET_API_KEY"],
-                model=os.getenv("PLANNER_MODEL", "qwen3.8-27b"),
+                model=os.getenv("PLANNER_MODEL", cls.model_fields["model"].default),
                 http_attempts=os.getenv("SKYNET_HTTP_ATTEMPTS", "3"),
                 timeout_seconds=os.getenv("SKYNET_TIMEOUT_SECONDS", "180"),
             )

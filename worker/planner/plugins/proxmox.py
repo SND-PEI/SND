@@ -1,4 +1,4 @@
-"""Adaptador de leitura entre o Registry e o cliente Proxmox existente."""
+"""Read-only adapter between the Registry and the existing Proxmox client."""
 import os
 
 import httpx
@@ -42,7 +42,7 @@ class ProxmoxPluginConfig(BaseModel):
 
 
 class ResourceArguments(BaseModel):
-    # O Planner consulta o alvo configurado; não escolhe endpoints ou credenciais.
+    # The Planner reads the configured target; it doesn't choose endpoints or credentials.
     model_config = ConfigDict(extra="forbid")
 
 

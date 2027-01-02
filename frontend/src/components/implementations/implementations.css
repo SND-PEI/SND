@@ -168,23 +168,6 @@
   color: var(--text-accent);
 }
 
-.impl-delete {
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  padding: 6px;
-  color: var(--text-muted);
-  background: none;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.impl-delete:hover {
-  color: var(--danger);
-  background: var(--surface-raised);
-}
-
 .impl-card h3 {
   margin: 26px 0 0;
   font-size: 1.15rem;
@@ -229,41 +212,6 @@
   margin-top: 22px;
 }
 
-.impl-btn {
-  padding: 12px 18px;
-  font-weight: 500;
-  color: var(--text);
-  background: var(--bg-deep);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: background 0.15s, filter 0.15s;
-}
-
-.impl-btn:hover {
-  background: var(--surface-raised);
-}
-
-.impl-btn--deploy {
-  padding: 12px 24px;
-  font-weight: 700;
-  color: #0f2a1a;
-  background: var(--success-bg);
-  border-color: transparent;
-  border-radius: 999px;
-}
-
-.impl-btn--deploy:hover {
-  background: var(--success-bg);
-  filter: brightness(1.08);
-}
-
-.impl-btn:disabled {
-  cursor: default;
-  opacity: 0.6;
-  filter: none;
-}
-
 .impl-card-footer {
   display: flex;
   align-items: center;
@@ -298,8 +246,6 @@
 }
 
 .impl-create:focus-visible,
-.impl-delete:focus-visible,
-.impl-btn:focus-visible,
 .impl-details:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
@@ -329,9 +275,4 @@ button.impl-details {
   background: none;
   border: none;
   cursor: pointer;
-}
-
-.impl-details--modal {
-  margin-top: 24px;
-  font-size: 0.8rem;
 }

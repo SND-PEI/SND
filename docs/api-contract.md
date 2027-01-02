@@ -58,7 +58,7 @@ The API uses the exact shared v3 model from the Planner branch. OpenAPI,
 JSON Schema and examples use `schema_version: "3.0"`, `memory_mib` and
 `disk_mib` (integer MiB). Frontend integrations must consume and submit this
 contract; renaming v2 resource fields alone does not convert their units.
-The model also enforces one gNB, safe identifiers, at most 1024 UEs, subnet
+The model also enforces 1 to 11 gNBs (several only on one VM), safe identifiers, at most 512 UEs per group and 1024 in total, subnet
 capacity and exclusion of reserved VM networks. The deployment accepts one VM
 or three VMs (core / gNB / UEs).
 

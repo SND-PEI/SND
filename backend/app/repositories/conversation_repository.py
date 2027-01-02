@@ -1,4 +1,4 @@
-"""Histórico do Planner nas tabelas existentes, com isolamento por proprietário."""
+"""Planner history in the existing tables, isolated by owner."""
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -27,7 +27,7 @@ class SQLAlchemyConversationRepository:
         return conversation.id
 
     async def _owned(self, user_id: UUID, conversation_id: UUID) -> Conversation:
-        # NOWAIT rejeita um segundo pedido concorrente em vez de manter workers à espera.
+        # NOWAIT refuses a second concurrent request instead of keeping workers waiting.
         conversation = await self.db.scalar(select(Conversation).where(
             Conversation.id == conversation_id, Conversation.user_id == user_id,
         ).with_for_update(nowait=True))
@@ -42,7 +42,7 @@ class SQLAlchemyConversationRepository:
             Message.sender.in_(("user", "assistant")),
         ).order_by(Message.sent_at.desc(), Message.id.desc()).limit(self.history_limit))
         rows = list(reversed(result.all()))
-        # Não começar o contexto cortado com uma resposta sem a pergunta correspondente.
+        # Don't start the cut context with an answer whose question is missing.
         while rows and rows[0].sender != "user":
             rows.pop(0)
         return [HistoryMessage(role=row.sender, content=row.text) for row in rows]
@@ -50,7 +50,7 @@ class SQLAlchemyConversationRepository:
     async def append_turn(self, user_id: UUID, conversation_id: UUID,
                           request: str, answer: str) -> None:
         await self._owned(user_id, conversation_id)
-        # sent_at tem default now() na BD, constante na transação: atribuir ordem explícita.
+        # sent_at defaults to now() in the DB, constant within the transaction: set an explicit order.
         latest = await self.db.scalar(select(Message.sent_at).where(
             Message.conversation_id == conversation_id,
         ).order_by(Message.sent_at.desc()).limit(1))

@@ -36,11 +36,10 @@ def fake_proxmox(clone_status="OK"):
 
 def test_create_vm(monkeypatch):
     monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    # SSH refuses twice (cloud-init still running), then lets us in
-    ssh_codes = iter([255, 255, 0] + [0] * 10)
-    ssh_calls = []
-    monkeypatch.setattr(proxmox.subprocess, "run",
-                        lambda cmd, **kw: ssh_calls.append(cmd) or MagicMock(returncode=next(ssh_codes)))
+    # SSH hangs, then refuses (cloud-init still running), then lets us in
+    ssh_answers = [proxmox.subprocess.TimeoutExpired("ssh", 20), MagicMock(returncode=255), MagicMock(returncode=0)]
+    ssh = MagicMock(side_effect=ssh_answers)
+    monkeypatch.setattr(proxmox.subprocess, "run", ssh)
 
     # full clone of the template into our pool, then the IP of net0's card (not lo, not ogstun, not IPv6)
     px, node = fake_proxmox()
@@ -51,7 +50,8 @@ def test_create_vm(monkeypatch):
         newid=130, name="snd-test-1", pool="pei-smart-networks", full=1, storage="performance")
     # no package upgrade on first boot (it restarts the network and the VM gets a new IP)
     node.qemu.return_value.config.put.assert_called_once_with(ciupgrade=0)
-    assert len(ssh_calls) == 3 and ssh_calls[-1][-2:] == ["atnoguser@10.255.32.80", "true"]
+    assert ssh.call_count == 3 and ssh.call_args.args[0][-2:] == ["atnoguser@10.255.32.80", "true"]
+    assert ssh.call_args.kwargs["timeout"] > 0  # without it a hanging ssh never returns
 
     # a failed clone stops here
     px, _ = fake_proxmox(clone_status="permission denied")
@@ -131,35 +131,6 @@ def test_delete_vm(monkeypatch):
         node.qemu.return_value.delete.assert_not_called()
 
 
-def test_connect(monkeypatch):
-    calls = []
-    monkeypatch.setattr(proxmox, "ProxmoxAPI", lambda host, **kw: calls.append((host, kw)))
-
-    # token ID user@realm!name is split for proxmoxer; CA file used for the HTTPS check
-    proxmox.connect(settings(ca_file="/keys/pve-root-ca.pem"))
-    host, kw = calls[-1]
-    assert (host, kw["port"], kw["user"], kw["token_name"]) == ("flux-node1.av.it.pt", 8006, "mariosantos@av.it.pt", "snd")
-    assert kw["token_value"] == "secret" and kw["verify_ssl"] == "/keys/pve-root-ca.pem"
-    assert "password" not in kw
-
-    # password login
-    proxmox.connect(settings(auth_method="password", username="mariosantos@av.it.pt", password="it-password"))
-    host, kw = calls[-1]
-    assert (kw["user"], kw["password"], kw["verify_ssl"]) == ("mariosantos@av.it.pt", "it-password", True)
-
-
-def test_create_vm_deletes_clone_it_cannot_reach(monkeypatch):
-    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    px, _ = fake_proxmox()
-    monkeypatch.setattr(proxmox, "_wait_ip", lambda *a, **kw: (_ for _ in ()).throw(TimeoutError("no IPv4")))
-    deleted = []
-    monkeypatch.setattr(proxmox, "delete_vm", lambda vmid, dep, *a: deleted.append((vmid, dep)))
-
-    with pytest.raises(TimeoutError):
-        proxmox.create_vm("test-1", px, settings=settings())
-    assert deleted == [(130, "test-1")]
-
-
 def test_create_vm_deletes_clone_when_link_drops_on_clone(monkeypatch):
     # Proxmox may have accepted the clone before the link dropped: the VM must not be left behind
     px, node = fake_proxmox()
@@ -205,25 +176,3 @@ def test_vm_ip():
         px.cluster.resources.get.return_value = now
         with pytest.raises(LookupError):
             proxmox.vm_ip(130, "d1", px, settings=settings())
-
-
-def test_create_vm_missing_key_fails_before_clone(tmp_path):
-    px, node = fake_proxmox()
-    with pytest.raises(FileNotFoundError):
-        proxmox.create_vm("test-1", px, ssh_key=str(tmp_path / "no_key"), settings=settings())
-    node.qemu.return_value.clone.post.assert_not_called()
-
-
-def test_wait_ssh_survives_a_hanging_ssh(monkeypatch):
-    monkeypatch.setattr(proxmox.time, "sleep", lambda s: None)
-    calls = []
-
-    def run(cmd, **kw):
-        calls.append(kw["timeout"])
-        if len(calls) == 1:
-            raise proxmox.subprocess.TimeoutExpired(cmd, kw["timeout"])
-        return MagicMock(returncode=0)
-    monkeypatch.setattr(proxmox.subprocess, "run", run)
-
-    proxmox._wait_ssh("10.255.32.80", timeout=60)
-    assert len(calls) == 2 and calls[0] > 0

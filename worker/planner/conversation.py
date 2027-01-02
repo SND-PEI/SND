@@ -1,4 +1,4 @@
-"""Continuação de conversas persistidas sem acoplar o agente ao SQLAlchemy."""
+"""Continues saved conversations without tying the agent to SQLAlchemy."""
 from dataclasses import dataclass
 from uuid import UUID
 

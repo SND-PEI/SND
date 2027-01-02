@@ -10,7 +10,9 @@ Open5GS 2.8.0 implements a 3GPP Release 17 compliant 5G Standalone (SA) Core usi
 - **AUSF (`127.0.0.11:7777`), UDM (`127.0.0.12:7777`), UDR (`127.0.0.20:7777`)**: Mutual 5G-AKA authentication and subscriber data management backed by MongoDB 8.0 (`127.0.0.1:27017`, database `open5gs`).
 - **PCF (`127.0.0.13:7777`), NSSF (`127.0.0.14:7777`), BSF (`127.0.0.15:7777`)**: Policy and charging rules, network slice selection (`nsi`), and PDU session binding.
 
-When the gNB runs on the same VM as the Core, `127.0.0.5` (AMF NGAP) and `127.0.0.7` (UPF GTP-U) can be used directly. When the gNB runs on a separate VM, `amf.ngap.server.address` in `/etc/open5gs/amf.yaml` and `upf.gtpu.server.address` in `/etc/open5gs/upf.yaml` MUST bind to the Core VM's reachable IP address.
+In an SND plan with extra AMFs, SMFs or UPFs (`amf` on a slice, `smf` and `upf` on a DNN), each one is a service `snd-amf@<name>`, `snd-smf@<name>` or `snd-upf@<name>` with its own `/etc/open5gs/<amf|smf|upf>-<name>.yaml` and address (`127.0.2.x`, `127.0.3.x`, `127.0.4.x`). The AMF finds the right SMF by the slice and DNN in `smf.info`, and the SMF picks the UPF by the `dnn` list of `smf.pfcp.client.upf`.
+
+When the gNB runs on the same VM as the Core, `127.0.0.5` (AMF NGAP) and `127.0.0.7` (UPF GTP-U) can be used directly. When the gNB runs on a separate VM, `amf.ngap.server.address` in `/etc/open5gs/amf.yaml` and `upf.gtpu.server.address` in `/etc/open5gs/upf.yaml` (`amf-<name>.yaml` and `upf-<name>.yaml` if the plan names them) MUST bind to the Core VM's reachable IP address.
 
 ## PLMN Identity (`mcc`, `mnc`), Tracking Area Code (`tac`), and Official `amf.yaml` / `nrf.yaml`
 In Open5GS, the Public Land Mobile Network (PLMN) identity consists of `mcc` (3 digits, default `"001"`) and `mnc` (2 or 3 digits, default `"01"`). The PLMN and Tracking Area Code (`tac`) configured in `/etc/open5gs/nrf.yaml` and `/etc/open5gs/amf.yaml` (`guami`, `tai`, and `plmn_support`) MUST match the gNB (`gnb.yaml`) and UE (`ue.yaml`) configurations:

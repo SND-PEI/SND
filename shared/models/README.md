@@ -1,96 +1,101 @@
-# Modelos partilhados
+# Shared models
 
-`network_spec.py` define os contratos Pydantic v2 trocados entre Planner,
-Backend, Config Generator e Deployment. Não são entidades ORM.
+`network_spec.py` defines the Pydantic v2 contracts exchanged between the Planner,
+Backend, Config Generator and Deployment. They are not ORM entities.
 
-## Modelos
+## Models
 
-| Modelo | Responsabilidade |
+| Model | Responsibility |
 | --- | --- |
-| `ContractModel` | Rejeita campos desconhecidos com `extra="forbid"`. |
-| `PlmnSpec` | PLMN único: MCC com três algarismos e MNC com dois ou três, como strings para preservar zeros. |
-| `VirtualMachineSpec` | ID, nome, vCPUs, memória em MB e disco em GB da VM planeada. Os tamanhos continuam explícitos no plano. |
-| `CoreSpec` | Perfil de core completo `open5gs-5g-sa` e referência à VM que o aloja. |
-| `SliceSpec` | ID, nome, SST entre 1 e 255 e SD opcional com seis caracteres hexadecimais, exceto `FFFFFF`. |
-| `DnnSpec` | Nome único no plano (letras minúsculas, números e hífen), subnet IPv4 privada, booleano NAT obrigatório e referência a um slice. |
-| `GnbSpec` | ID, implementação UERANSIM, VM e referências aos slices suportados. |
-| `UeGroupSpec` | ID, implementação UERANSIM, quantidade positiva (`count`), VM e lista de nomes de DNNs. |
-| `NetworkSpec` | Agrega PLMN, TAC, core, 1–3 VMs e listas não vazias de slices, DNNs, gNBs e grupos de UEs. |
+| `ContractModel` | Rejects unknown fields with `extra="forbid"`. |
+| `PlmnSpec` | Operator: three-digit MCC and two or three-digit MNC, as strings to keep zeros. |
+| `VirtualMachineSpec` | ID, name, vCPUs, memory and disk in MiB of the planned VM. The sizes stay explicit in the plan. |
+| `CoreSpec` | Complete core profile `open5gs-5g-sa` and a reference to the VM that hosts it. |
+| `SliceSpec` | ID, name, SST between 1 and 255 and an optional SD of six hexadecimal characters, except `FFFFFF`. |
+| `DnnSpec` | Name unique in the plan (lowercase letters, digits and dashes), private IPv4 subnet, required NAT boolean and a reference to a slice. Optional: address range, simulated delay and loss. |
+| `GnbSpec` | ID, UERANSIM implementation, VM and references to the slices it supports. Optional: its own TAC and PLMN. |
+| `UeGroupSpec` | ID, UERANSIM implementation, positive quantity (`count`), VM and list of DNN names. Optional: gNB, speed limits and fixed IPs. |
+| `NetworkSpec` | Joins PLMN, TAC, core, 1–3 VMs and non-empty lists of slices, DNNs, gNBs and UE groups. |
 
-`Identifier` exige texto não vazio; não implica unicidade por si só.
-`PositiveInteger` exige inteiros positivos, rejeitando texto, floats e booleanos.
+`Identifier` requires lowercase letters, digits and dashes; it does not imply uniqueness by itself.
+`PositiveInteger` requires positive integers and rejects text, floats and booleans.
 
-## Configuração global e perfil do core
+## Global settings and core profile
 
-Um único `plmn` e um único `tac` aplicam-se a todos os componentes, mesmo
-quando distribuídos por três VMs. O Config Generator deve reutilizar esses
-valores nas configurações relevantes e usar o PLMN na geração dos IMSIs.
+The global `plmn` and `tac` apply to every gNB that does not give its own, even
+when spread over three VMs. The Config Generator must reuse those
+values in the relevant configurations and use the PLMN to generate the IMSIs.
 
-O TAC é um inteiro de 24 bits. Os valores reservados `0x000000` e `0xFFFFFE`
-são rejeitados. Referência: secção 28.6 de
+The TAC is a 24-bit integer. The reserved values `0x000000` and `0xFFFFFE`
+are rejected. Reference: section 28.6 of
 [3GPP TS 23.003 / ETSI](https://www.etsi.org/deliver/etsi_ts/123000_123099/123003/16.06.00_60/ts_123003v160600p.pdf).
-O formato do PLMN é validado, não a atribuição oficial nem a autorização de uso.
+The format of the PLMN is validated, not its official assignment or the right to use it.
 
-`core.profile = "open5gs-5g-sa"` identifica o perfil completo de core 5G SA
-escolhido para este contrato. Neste MVP, o core fica numa única VM; gNBs e
-UEs podem partilhar essa VM ou usar as restantes. O Planner não escolhe nomes
-ou subconjuntos de funções, evitando planos com apenas uma AMF ou com funções
-arbitrárias. O Config Generator/Deployment deve implementar o perfil completo,
-incluindo as funções e dependências necessárias, e rejeitar perfis não
-implementados. O identificador do perfil não instala nem configura software.
-A receita de deployment e as versões do software continuam a ser definidas
-pela equipa de infraestrutura; não são inventadas pelo contrato.
+`core.profile = "open5gs-5g-sa"` identifies the complete 5G SA core profile
+chosen for this contract. In this MVP the core stays on a single VM; gNBs and
+UEs can share that VM or use the others. The Planner does not choose function
+names or subsets, which avoids plans with only an AMF or with arbitrary
+functions. The Config Generator/Deployment must implement the complete profile,
+including the functions and dependencies it needs, and reject profiles that are not
+implemented. The profile identifier does not install or configure software.
+The deployment recipe and the software versions are still defined
+by the infrastructure team; the contract does not invent them.
 
-## DNNs e grupos de UEs
+## DNNs and UE groups
 
-Cada DNN tem um nome único em todo o plano e pertence a um slice. Cada grupo
-de UEs referencia uma lista de nomes de DNNs. A associação ao slice é obtida
-pelo DNN, evitando repetir uma segunda associação que possa contradizê-lo.
-Todos os DNNs de um grupo devem pertencer ao mesmo slice, servido por pelo
-menos um gNB. Slices não usados por grupos não precisam de cobertura nesta regra.
-`nat` é obrigatório e aceita apenas `true` ou `false`, não strings ou números.
+Each DNN has a name unique in the whole plan and belongs to one slice. Each UE
+group references a list of DNN names. The slice comes from the
+DNN, which avoids a second association that could contradict it.
+A group can use DNNs of several slices (up to 8 per UE, with up to 4 DNNs on each); the group's
+gNB (`gnb_id`, required with several gNBs) must serve them all. Slices no group uses need no coverage in this rule.
+`nat` is required and accepts only `true` or `false`, not strings or numbers.
 
-Uma subnet deve ser uma rede válida em notação CIDR, sem bits de host
-(por exemplo, `10.45.0.0/16`, não `10.45.0.1/16`). Subnets de DNNs não podem sobrepor-se, mesmo em slices diferentes.
-Só são aceites redes IPv4 inteiramente contidas em `10.0.0.0/8`,
-`172.16.0.0/12` ou `192.168.0.0/16`, com prefixo até `/30`. Assim, `/24`
-é permitido e `/31` e `/32` são rejeitados. IPv6, loopback, link-local e
-outros intervalos especiais não são aceites.
+A subnet must be a valid network in CIDR notation, without host bits
+(for example `10.45.0.0/16`, not `10.45.0.1/16`). DNN subnets cannot overlap, even on different slices.
+Only IPv4 networks entirely inside `10.0.0.0/8`,
+`172.16.0.0/12` or `192.168.0.0/16` are accepted, with a prefix up to `/30`. So `/24`
+is allowed and `/31` and `/32` are rejected. IPv6, loopback, link-local and
+other special ranges are not accepted.
 
-A combinação SST + SD deve ser única entre slices, mesmo com IDs distintos.
-O SD é comparado sem distinguir maiúsculas/minúsculas; dois slices com o mesmo
-SST e sem SD também são duplicados. Para ausência de SD, omitir o campo ou
-usar `null`, nunca `FFFFFF` (em qualquer capitalização).
+The SST + SD combination must be unique among slices, even with different IDs.
+The SD is compared without distinguishing upper and lower case; two slices with the same
+SST and no SD are also duplicates. For no SD, leave the field out or
+use `null`, never `FFFFFF` (in any capitalization).
 
-Um grupo com `count: 10` representa dez UEs que partilham a VM e os DNNs.
-O número total de UEs é `sum(group.count for group in spec.ue_groups)`.
-O Config Generator é responsável por gerar IMSIs únicos e credenciais de
-cada UE e usá-los consistentemente nos ficheiros UERANSIM e nos subscritores
-do core. Estas credenciais não são campos preenchidos pelo Planner.
-Os valores `count` não são uma lista de subscritores já provisionados.
+A group with `count: 10` represents ten UEs that share the VM and the DNNs.
+The total number of UEs is `sum(group.count for group in spec.ue_groups)`.
+The Config Generator generates unique IMSIs and credentials for
+each UE and uses them consistently in the UERANSIM files and in the core's
+subscribers. The Planner does not fill in these credentials: `own_key`,
+`hide_imsi` and the core's `tls` only ask for generated ones.
+The `count` values are not a list of subscribers already provisioned.
 
-## Validação e erros
+## Validation and errors
 
 ```python
 from shared.models.network_spec import NetworkSpec
 
-spec = NetworkSpec.model_validate(data)          # Dicionário Python
-spec = NetworkSpec.model_validate_json(text)    # Texto JSON
+spec = NetworkSpec.model_validate(data)          # Python dictionary
+spec = NetworkSpec.model_validate_json(text)    # JSON text
 ```
 
-Após os campos passarem a validação estrutural, o validador do plano verifica:
+Once the fields pass structural validation, the plan validator checks:
 
-- IDs únicos dentro de cada lista e nomes de DNN únicos no plano.
-- Referências do core, gNBs e grupos de UEs a VMs existentes.
-- Referências de gNBs e DNNs a slices existentes.
-- Referências de grupos a DNNs existentes.
-- Referências repetidas nas listas de slices de gNBs ou DNNs de grupos.
-- Sobreposição de subnets dos DNNs.
-- Unicidade da combinação SST + SD.
-- DNNs de cada grupo no mesmo slice e cobertura desse slice por algum gNB.
+- Unique IDs within each list and unique DNN names in the plan.
+- References from the core, gNBs and UE groups to existing VMs.
+- References from gNBs and DNNs to existing slices.
+- References from groups to existing DNNs.
+- Repeated references in the slice lists of gNBs or the DNNs of groups.
+- Overlapping DNN subnets.
+- Pairs in `dnn_links` made of two different existing DNNs, without repetitions.
+- Unique SST + SD combination.
+- Up to 8 slices per UE and 4 DNNs per slice, and those slices served by the group's gNB.
+- Address ranges and fixed IPs inside the subnet, without overlaps and with room for every UE.
+- Refused operators that are the operator of some gNB, without repetitions, leaving at least one UE group accepted.
+- An IMEI or a network behind a UE only in groups of 1 UE; no repeated IMEI, and no overlap between those networks and the DNNs.
 
-Os problemas de consistência são acumulados e devolvidos num único
-`ValidationError`, com uma localização por campo. Por exemplo:
+Consistency problems are collected and returned in a single
+`ValidationError`, with one location per field. For example:
 
 ```python
 from pydantic import ValidationError
@@ -98,59 +103,59 @@ from pydantic import ValidationError
 try:
     spec = NetworkSpec.model_validate(data)
 except ValidationError as error:
-    print(error.json())  # Lista JSON dos problemas para o Planner corrigir.
+    print(error.json())  # JSON list of the problems, for the Planner to fix.
 ```
 
-`error.errors()` devolve a lista Python; o contexto pode conter objetos
-`ValueError`. Para enviar JSON, usa `error.json()` ou constrói um contrato de
-erros com os campos pretendidos. Não se deve passar diretamente a lista a
-`json.dumps` sem tratar esse contexto.
+`error.errors()` returns the Python list; the context may contain
+`ValueError` objects. To send JSON, use `error.json()` or build an error
+contract with the fields you want. Do not pass the list directly to
+`json.dumps` without handling that context.
 
-O validador usa `mode="after"`: se os campos tiverem erros estruturais,
-o Pydantic comunica esses erros primeiro e o validador de consistência não
-corre. Esta implementação não promete reunir, na mesma execução, erros de
-referências de objetos que nem chegaram a ser construídos.
+The validator uses `mode="after"`: if the fields have structural errors,
+Pydantic reports those first and the consistency validator does not
+run. This implementation does not promise to collect, in the same run, reference
+errors of objects that were never built.
 
-## Versões e migração
+## Versions and migration
 
-`schema_version` é `"3.0"`: esta revisão altera o formato de forma incompatível.
-`revision` continua a representar a revisão de um plano, com valor inicial 1.
-Nenhuma das duas é incrementada automaticamente.
+`schema_version` is `"3.0"`: this revision changes the format in an incompatible way.
+`revision` still stands for the revision of a plan, starting at 1.
+Neither is incremented automatically.
 
-Para migrar um plano v1:
+To migrate a v1 plan:
 
-1. Definir `schema_version: "3.0"`, `plmn` e `tac`.
-2. Substituir `network_functions` por `core` com o perfil e a VM.
-3. Definir os DNNs com subnet, NAT e slice.
-4. Substituir `ues` por `ue_groups`, agrupando configurações iguais e
-   associando os nomes de DNNs. UEs com configurações diferentes ficam em grupos diferentes.
-5. Validar novamente o plano antes de o usar ou aprovar.
+1. Set `schema_version: "3.0"`, `plmn` and `tac`.
+2. Replace `network_functions` with `core`, with the profile and the VM.
+3. Define the DNNs with subnet, NAT and slice.
+4. Replace `ues` with `ue_groups`, grouping equal configurations and
+   giving the DNN names. UEs with different configurations go in different groups.
+5. Validate the plan again before using or approving it.
 
-Os campos antigos são rejeitados; não há migração silenciosa.
+The old fields are rejected; there is no silent migration.
 
-## Limites e JSON Schema
+## Limits and JSON Schema
 
-O contrato ainda não comprova recursos disponíveis, compatibilidade dos
-plugins, conectividade, endereços de interfaces ou uma rede executável.
-O estado de aprovação continua fora deste contrato. A configuração real do
-perfil, endereços e credenciais exige integração com Config Generator e Deployment.
+The contract does not yet prove that resources are available, that the
+plugins are compatible, or connectivity, interface addresses or a network that runs.
+The approval state stays outside this contract. The real configuration of the
+profile, addresses and credentials needs the Config Generator and Deployment.
 
-O JSON Schema é gerado com `python -m shared.generate_schemas` a partir da
-raiz. Não deve ser editado manualmente. Regras Python entre objetos e a
-exclusão do TAC/SD reservado e os limites privados/prefixo das subnets não
-são exportados automaticamente. Um consumidor
-deve respeitar também as limitações descritas em
+The JSON Schema is generated with `python -m shared.generate_schemas` from the
+root. Do not edit it by hand. Python rules between objects, the
+exclusion of the reserved TAC/SD and the private range/prefix limits of the subnets are
+not exported automatically. A consumer
+must also respect the limitations described in
 [shared/schemas/README.md](../schemas/README.md).
 
-### Unidades dos tamanhos de VM — contrato v3
+### Units of the VM sizes — v3 contract
 
-`memory_mib` e `disk_mib` são inteiros em MiB (1 MiB = 1 048 576 bytes).
-As propriedades Python `memory_bytes` e `disk_bytes` não acrescentam campos ao JSON.
-O Planner MVP propõe uma VM (ou três, core / gNB / UEs, quando pedido) do
-template 136 (`snd-template-v2`), cada uma com 2 vCPUs, 4096 MiB de RAM e
-41472 MiB de disco. Não redimensiona o clone.
+`memory_mib` and `disk_mib` are integers in MiB (1 MiB = 1,048,576 bytes).
+The Python properties `memory_bytes` and `disk_bytes` add no fields to the JSON.
+The MVP Planner proposes one VM (or three, core / gNB / UEs, when asked) from
+template 136 (`snd-template-v2`), each with 2 vCPUs, 4096 MiB of RAM and
+41472 MiB of disk. It does not resize the clone.
 
-A versão 3 substitui `memory_mb`/`disk_gb`; payloads v2 são rejeitados, não
-reinterpretados. Para dados antigos, confirmar primeiro as unidades reais:
-MB/GB decimais devem ser convertidos para MiB com uma política explícita de
-arredondamento. Não basta mudar os nomes. JSONB existente não é migrado automaticamente.
+Version 3 replaces `memory_mb`/`disk_gb`; v2 payloads are rejected, not
+reinterpreted. For old data, confirm the real units first:
+decimal MB/GB must be converted to MiB with an explicit rounding
+policy. Renaming the fields is not enough. Existing JSONB is not migrated automatically.

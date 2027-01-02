@@ -1,4 +1,4 @@
-"""Módulo RAG do Worker para indexação e recuperação de documentação técnica 5G."""
+"""RAG module of the Worker: indexes and retrieves 5G technical documentation."""
 
 from typing import Any
 
@@ -27,7 +27,7 @@ def retrieve_for_agent(
     top_k: int = 6,
     index: KnowledgeIndex | PgVectorIndex | None = None,
 ) -> dict[str, Any]:
-    """Recebe o pedido em linguagem natural, passa pelo RAG e devolve o pedido + as secções para o Agente."""
+    """Takes a natural-language request, runs it through the RAG and returns the request + the sections for the Agent."""
     active_index = index if index is not None else KnowledgeIndex.from_knowledge_dir()
     sections = active_index.retrieve(query, top_k=top_k)
     return {

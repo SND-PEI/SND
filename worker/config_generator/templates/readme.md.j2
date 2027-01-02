@@ -1,6 +1,6 @@
 # {{ spec.name }} — generated configs
 
-Open5GS 2.8.0 · UERANSIM 3.3.0 · Ubuntu 24.04 · PLMN {{ spec.plmn.mcc }}/{{ spec.plmn.mnc }} · TAC {{ spec.tac }} · {{ ue_count }} UE(s)
+Open5GS 2.8.0 · UERANSIM 3.3.0 · Ubuntu 24.04 · {% for o in operators %}PLMN {{ o.mcc }}/{{ o.mnc }} · TAC {{ o.tacs | join(", ") }}{{ ", " if not loop.last }}{% endfor %} · {{ ue_count }} UE(s)
 Paths in this archive = paths on the VM.
 {% if three_vms %}
 
@@ -10,44 +10,56 @@ These files were made without VMs, so every address below is a placeholder (`127
 
 | File | Field | Placeholder | Put |
 |------|-------|-------------|-----|
-| `etc/open5gs/amf.yaml` | `amf.ngap.server` address | 127.0.0.5 | core VM IP |
-| `etc/open5gs/upf.yaml` | `upf.gtpu.server` address | 127.0.0.7 | core VM IP |
-| `etc/ueransim/gnb.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
-| `etc/ueransim/gnb.yaml` | `amfConfigs` address | 127.0.0.5 | core VM IP |
+| `etc/open5gs/{{ amfs[0].key }}.yaml` | `amf.ngap.server` address | {{ amfs[0].ip }} | core VM IP |
+| `etc/open5gs/{{ upfs[0].key }}.yaml` | `upf.gtpu.server` address | {{ upfs[0].ip }} | core VM IP |
+| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `linkIp`, `ngapIp`, `gtpIp` | 127.0.0.1 | gNB VM IP |
+| `etc/ueransim/gnb-{{ gnbs[0].id }}.yaml` | `amfConfigs` address | {{ amfs[0].ip }} | core VM IP |
 {% for g in groups %}
 | `etc/ueransim/ue-{{ g.id }}.yaml` | `gnbSearchList` | 127.0.0.1 | gNB VM IP |
 {% endfor %}
 
-All other `127.0.0.x` addresses stay: they are between the core's own programs, all on the core VM.
+All other `127.0.x.x` addresses stay: they are between the core's own programs, all on the core VM.
 {% endif %}
 
 ## Assumptions
 {% if three_vms %}
-- 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
+- 3 fresh clones of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units): core, gNB, UEs; nothing from an earlier deploy
 - The placeholders above are replaced; the 3 VMs reach each other (SCTP 38412, GTP-U UDP 2152, UERANSIM UDP 4997)
-- NFs not in this archive keep package-default configs
 - Core VM has internet (NAT DNNs ping 8.8.8.8)
 {% else %}
-- Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-gnb / snd-ue@ units); nothing from an earlier deploy
-- Single host; NFs not in this archive keep package-default configs
+- Fresh clone of the SND template (Open5GS, MongoDB, UERANSIM, snd-ue@ units); nothing from an earlier deploy
+- Single host
 - VM has internet (NAT DNNs ping 8.8.8.8)
 {% endif %}
 
 ## Tasks
 {% if three_vms %}
-On every VM:
-{% endif %}
+On the core VM (each VM gets only its own files: the core's private keys must not leave it):
+- [ ] 1. Copy files: `sudo cp -r etc/open5gs etc/systemd etc/nftables.d /etc/; sudo cp -r var /`
+{% else %}
 - [ ] 1. Copy files: `sudo cp -r etc var /`
-{% if three_vms %}
-
-On the core VM:
 {% endif %}
 - [ ] 2. Subscribers: `mongoimport --db open5gs --collection subscribers --jsonArray --drop --file /var/lib/snd/subscribers.json`
 - [ ] 3. Tun interfaces: `sudo networkctl reload && sudo networkctl reconfigure {{ dnns | map(attribute="tun") | join(" ") }}`
 - [ ] 4. Forwarding: `sudo sysctl -w net.ipv4.ip_forward=1`
-- [ ] 5. NAT: `sudo nft -f /etc/nftables.d/snd-nat.nft`
-- [ ] 6. NFs, NRF first: `for nf in nrf nssf upf smf amf; do sudo systemctl restart open5gs-${nf}d; done`
+- [ ] 5. NAT{{ " and rules between DNNs" if dnn_rules }}: `sudo nft -f /etc/nftables.d/snd-nat.nft`
+{% if core.tls %}
+
+      names of the NFs, for TLS: `cat /var/lib/snd/hosts | sudo tee -a /etc/hosts`
+{% endif %}
+{% if stopped %}
+
+      not used in this network: `sudo systemctl stop {{ stopped | join(" ") }}`
+{% endif %}
+- [ ] 6. NFs, NRF first: `for nf in nrf scp ausf udm udr pcf nssf bsf{% for p in programs if ":" not in p.id %} {{ p.id }}{% endfor %}; do sudo systemctl restart open5gs-${nf}d; done`
+{% for p in programs if ":" in p.id %}
+      then `sudo systemctl stop {{ p.unit }}; sudo systemd-run --collect --unit={{ p.unit }} --uid=open5gs --gid=open5gs /usr/bin/open5gs-{{ p.kind }}d -c /etc/open5gs/{{ p.key }}.yaml`
+{% endfor %}
 - [ ] 7. Wait for tun IPs: {% for d in dnns %}`ip -4 addr show {{ d.tun }}`{{ "; " if not loop.last }}{% endfor %}
+{% if dnns | selectattr("delay_ms") | list or dnns | selectattr("loss_percent") | list %}
+
+      then the simulated delay / loss: `sudo sh /var/lib/snd/delay-loss.sh`
+{% endif %}
 
 {% if three_vms %}
 
@@ -55,14 +67,23 @@ On the gNB VM and the UE VM (the template's Open5GS is not used there):
 - [ ] Stop Open5GS: `sudo systemctl disable --now $(systemctl list-unit-files 'open5gs-*' --no-legend | awk '{print $1}') mongod`
 
 On the gNB VM:
+- [ ] Copy files: `sudo mkdir -p /etc/ueransim; sudo cp etc/ueransim/gnb-* /etc/ueransim/`
 {% endif %}
-- [ ] 8. gNB (always after the AMF restart): `sudo systemctl restart snd-gnb`
-      wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb -f`
+- [ ] 8. gNBs, always after the AMF restart (the template's `snd-gnb` unit reads another file, so run them directly):
+{% for g in gnbs %}
+      `sudo systemctl stop snd-gnb@{{ g.id }}; sudo systemd-run --collect --unit=snd-gnb@{{ g.id }} /usr/local/bin/nr-gnb -c /etc/ueransim/gnb-{{ g.id }}.yaml`
+      wait for `NG Setup procedure is successful` in `sudo journalctl -u snd-gnb@{{ g.id }} -f`{{ ", then start the next one" if not loop.last }}
+{% endfor %}
 {% if three_vms %}
 
 On the UE VM:
+- [ ] Copy files: `sudo mkdir -p /etc/ueransim /var/lib/snd; sudo cp etc/ueransim/ue-* /etc/ueransim/{% if dnns | selectattr("networks_behind") | list %}; sudo cp var/lib/snd/ue-networks.sh /var/lib/snd/{% endif %}`
 {% endif %}
 - [ ] 9. UEs: `sudo systemctl stop 'snd-ue@*'; sudo systemctl start {{ groups | map(attribute="unit") | join(" ") }}`
+{% if dnns | selectattr("networks_behind") | list %}
+
+      once they are connected, the networks behind them: `sudo sh /var/lib/snd/ue-networks.sh`
+{% endif %}
 
 ## Expected
 {% if three_vms %}
@@ -71,26 +92,66 @@ Registration, PDU sessions and pings: on the UE VM. Slices: on the core VM.
 {% endif %}
 | Check | Pass |
 |-------|------|
-{% for g in groups %}
+{% for g in groups if g.refused %}
+| Refused operator, {{ g.id }} | `Initial Registration failed [PLMN_NOT_ALLOWED]` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`); no other row applies |
+{% endfor %}
+{% for g in groups if not g.refused %}
 | Registration, {{ g.id }} | `Initial Registration is successful` for {{ g.count }} IMSI(s) from {{ g.first_imsi }} (`sudo journalctl -u {{ g.unit }}`) |
 | PDU sessions, {{ g.id }} | namespaces {% for ns in g.namespaces %}`{{ ns }}`{{ ", " if not loop.last }}{% endfor %} (+1 IMSI per UE; `ip netns`) |
+{% for dnn, ip in g.fixed_ips.items() %}
+| Fixed IPs, {{ g.id }} | {{ dnn }}: {{ ip }} for the first UE (+1 per UE) |
 {% endfor %}
-{% for d in dnns %}
-{% if d.nat %}
-| {{ d.name }} | `sudo ip netns exec <ns> ping -c 3 8.8.8.8` succeeds; UE IP in {{ d.subnet }} |
-{% else %}
-| {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.subnet }} |
+{% if g.limits %}
+| Speed limit, {{ g.id }} | {{ g.limits | join(", ") }} per connection (iperf3 shows up to ~20% more) |
 {% endif %}
 {% endfor %}
+{% for d in dnns if d.name in used_dnns %}
+{% if d.nat %}
+| {{ d.name }} | `sudo ip netns exec <ns> ping -c 3 8.8.8.8` succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
+{% else %}
+| {{ d.name }} | ping 8.8.8.8 fails (no NAT); ping {{ d.gateway }} succeeds; UE IP in {{ d.ranges | join(", ") or d.subnet }}{{ " (except fixed IPs)" if d.ranges }} |
+{% endif %}
+{% endfor %}
+{% for a, b, allowed in dnn_rules if a in used_dnns and b in used_dnns %}
+| {{ a }} and {{ b }} | a UE of one {{ "can" if allowed else "can't" }} ping the IP of a UE of the other |
+{% endfor %}
+{% for d in dnns if d.delay_ms or d.loss_percent %}
+| Simulated delay / loss, {{ d.name }} | `tc qdisc show dev {{ d.tun }}` shows netem{{ " delay %dms" % d.delay_ms if d.delay_ms }}{{ " loss %g%%" % d.loss_percent if d.loss_percent }} |
+{% endfor %}
+{% if core.ciphering or core.integrity %}
+| Encryption and integrity | UE log `Selected integrity[{{ (core.integrity or "NIA2")[3:] }}] ciphering[{{ (core.ciphering or "NEA0")[3:] }}]` |
+{% endif %}
+{% if core.t3512_seconds %}
+| T3512 | `sudo nr-cli imsi-<imsi> -e timers` shows `T3512: ... int[{{ core.t3512_seconds }}]` (until it runs out) |
+{% endif %}
+{% if core.tls %}
+| TLS between the NFs (not SMF-UPF, which use PFCP) | `curl --http2 --cacert /etc/open5gs/tls/snd-ca.crt https://nrf.snd.internal:7777` connects; the same with `http://` does not |
+{% endif %}
+{% for g in groups if g.imei_sv and not g.refused %}
+| IMEI, {{ g.id }} | `mongosh open5gs --eval 'db.subscribers.findOne({imsi: "{{ g.first_imsi }}"}).imeisv'` gives {{ g.imei_sv }} |
+{% endfor %}
+{% for g in groups if g.hide_imsi and not g.refused %}
+| Hidden IMSI, {{ g.id }} | no `suci-0-...-0-0-` line with these IMSIs in the AMF log (`sudo journalctl{% for p in amfs %} -u {{ p.unit }}{% endfor %}`), only `-1-1-` ones |
+{% endfor %}
+{% for d in dnns %}
+{% for n in d.networks_behind if n.imsi not in refused_imsis %}
+| Network behind a UE, {{ n.subnet }} | in the UE's {{ d.name }} namespace, `ping -I {{ n.address }} {{ "8.8.8.8" if d.nat else d.gateway }}` succeeds |
+{% endfor %}
+{% endfor %}
+{% for kind in ("amf", "smf", "upf") if programs | selectattr("kind", "equalto", kind) | list | length > 1 %}
+{% for p in programs if p.kind == kind %}
+| {{ kind | upper }} {{ p.id }} | the connections of {{ p.dnns | map(attribute="name") | join(", ") or "no DNN" }} are in its log (`sudo journalctl -u {{ p.unit }}`) and in no other |
+{% endfor %}
+{% endfor %}
 {% if multi_slice %}
-{% for g in groups %}
-| Slice, {{ g.id }} | AMF log `S_NSSAI[SST:{{ g.sst }} SD:{{ g.sd_log }}]` per SUPI (`sudo journalctl -u open5gs-amfd`) |
+{% for g in groups if not g.refused %}
+| Slice, {{ g.id }} | AMF log {% for s in g.slices_log %}`S_NSSAI[{{ s }}]`{{ ", " if not loop.last }}{% endfor %} per SUPI (`sudo journalctl{% for p in amfs %} -u {{ p.unit }}{% endfor %}`) |
 {% endfor %}
 {% endif %}
 
 ## Known failures
 {% if three_vms %}
-- gNB "NG Setup" never appears: a placeholder address left in amf.yaml or gnb.yaml, or AMF restarted after the gNB → check the table at the top, then redo step 8.
+- gNB "NG Setup" never appears: a placeholder address left in amf.yaml or the gNB file, or AMF restarted after the gNB → check the table at the top, then redo step 8.
 - UE "no cells in coverage" for more than ~10 s: `gnbSearchList` still a placeholder → check the table at the top.
 {% else %}
 - gNB "NG Setup" never appears: AMF restarted after the gNB → redo step 8.

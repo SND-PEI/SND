@@ -1,14 +1,16 @@
 {% macro nssai() %}
-  - sst: {{ group.sst }}
-{% if group.sd %}
-    sd: 0x{{ group.sd }}
+{% for sst, sd in group.slices %}
+  - sst: {{ sst }}
+{% if sd %}
+    sd: 0x{{ sd }}
 {% endif %}
+{% endfor %}
 {% endmacro %}
 supi: 'imsi-{{ group.first_imsi }}'
-mcc: '{{ plmn.mcc }}'
-mnc: '{{ plmn.mnc }}'
-protectionScheme: 0
-homeNetworkPublicKey: '5a8d38864820197c3394b92613b20b91633cbd897119273bf8e4a6f4eec0a650'
+mcc: '{{ gnbs[group.gnb_id].plmn.mcc }}'
+mnc: '{{ gnbs[group.gnb_id].plmn.mnc }}'
+protectionScheme: {{ 1 if group.hide_imsi else 0 }}
+homeNetworkPublicKey: '{{ home_public_key if group.hide_imsi else '5a8d38864820197c3394b92613b20b91633cbd897119273bf8e4a6f4eec0a650' }}'
 homeNetworkPublicKeyId: 1
 routingIndicator: '0000'
 
@@ -16,17 +18,18 @@ key: '{{ group.key }}'
 op: '{{ group.opc }}'
 opType: 'OPC'
 amf: '8000'
-imei: '356938035643803'
-imeiSv: '4370816125816151'
+imei: '{{ group.imei or '356938035643803' }}'
+imeiSv: '{{ group.imei_sv or '4370816125816151' }}'
 
-tunNetmask: '255.255.255.0'
+# Only its own address: with a /24, the .255 of a bigger subnet would be a broadcast for the UE.
+tunNetmask: '255.255.255.255'
 
 useNamespace: true
 
 nsNamePrefix: 'ueransim'
 
 gnbSearchList:
-  - {{ ip.gnb }}
+  - {{ gnb_ip[group.gnb_id] }}
 
 uacAic:
   mps: false
@@ -43,11 +46,11 @@ uacAcc:
 sessions:
 {% for dnn in group.dnns %}
   - type: 'IPv4'
-    apn: '{{ dnn }}'
+    apn: '{{ dnn.name }}'
     slice:
-      sst: {{ group.sst }}
-{% if group.sd %}
-      sd: 0x{{ group.sd }}
+      sst: {{ dnn.sst }}
+{% if dnn.sd %}
+      sd: 0x{{ dnn.sd }}
 {% endif %}
 {% endfor %}
 

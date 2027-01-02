@@ -1,3 +1,4 @@
+import Icon from './Icon.jsx'
 import './ProposalView.css'
 
 function ProposalView({ proposal, accent = false, level = 3, status }) {
@@ -11,13 +12,43 @@ function ProposalView({ proposal, accent = false, level = 3, status }) {
         {proposal.title}
       </Title>
       <p>{proposal.summary}</p>
-      {proposal.sections.map((section) => (
-        <section key={section.title}>
-          <SectionTitle className="proposal-section-title">{section.title}</SectionTitle>
-          <KeyValueTable rows={section.rows} />
-        </section>
-      ))}
+      {proposal.sections.map((section) =>
+        section.alwaysOpen ? (
+          <section key={section.title}>
+            <SectionTitle className="proposal-section-title">{section.title}</SectionTitle>
+            <ProposalRows rows={section.rows} />
+          </section>
+        ) : (
+          <details key={section.title} className="proposal-details">
+            <summary>
+              <Icon name="chevronRight" size={16} />
+              <span className="proposal-details-title">{section.title}</span>
+              <span className="proposal-details-note">{section.note}</span>
+            </summary>
+            <ProposalRows rows={section.rows} />
+          </details>
+        )
+      )}
     </div>
+  )
+}
+
+function ProposalRows({ rows }) {
+  return (
+    <dl className="proposal-rows">
+      {rows.map(({ name, text, tags = [], warning, heading }) => (
+        <div key={name} className={heading ? 'proposal-row--heading' : undefined}>
+          <dt>{name}</dt>
+          <dd>{text}</dd>
+          {(warning || tags.length > 0) && (
+            <dd className="proposal-tags">
+              {warning && <span className="proposal-tag proposal-tag--warning">{warning}</span>}
+              {tags.map((tag) => <span key={tag} className="proposal-tag">{tag}</span>)}
+            </dd>
+          )}
+        </div>
+      ))}
+    </dl>
   )
 }
 

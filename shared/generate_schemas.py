@@ -1,4 +1,4 @@
-"""Gerar JSON Schema a partir dos contratos Pydantic partilhados."""
+"""Generate the JSON Schema from the shared Pydantic contracts."""
 
 import json
 from pathlib import Path
@@ -21,4 +21,4 @@ def generate_network_spec_schema(output_path: Path = SCHEMA_PATH) -> None:
 
 if __name__ == "__main__":
     generate_network_spec_schema()
-    print(f"Schema gerado: {SCHEMA_PATH}")
+    print(f"Schema written: {SCHEMA_PATH}")

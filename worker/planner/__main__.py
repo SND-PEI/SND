@@ -1,4 +1,4 @@
-"""CLI de consulta e conversa do Planner."""
+"""Planner command line: queries and chat."""
 import argparse
 import asyncio
 import sys
@@ -19,7 +19,7 @@ from .plugins import InMemoryPluginRepository, RegistryError, create_registry
 
 
 async def demo_registry(with_rag: bool = False):
-    """Catálogo em memória (Proxmox e, opcionalmente, RAG), sem BD."""
+    """In-memory catalog (Proxmox and, optionally, RAG), without a DB."""
     records = [PluginMetadata(
         plugin_id="proxmox", name="Proxmox", description="Observed resources",
         version="1.0.0", enabled=True,
@@ -57,18 +57,18 @@ async def run(request: str | None, demo_proxmox: bool, *, user_id: UUID | None =
         history: list[HistoryMessage] = []
         current = request
         if chat:
-            print("Conversa do Planner. Escreve /sair para terminar.", flush=True)
+            print("Planner chat. Type /exit to quit.", flush=True)
             if user_id is None:
-                print("Histórico apenas nesta sessão; não será guardado na BD.", flush=True)
+                print("History for this session only; it will not be saved in the DB.", flush=True)
         while True:
             if current is None:
                 if not chat:
                     raise PlannerError("A request is required.")
                 try:
-                    current = input("Tu: ").strip()
+                    current = input("You: ").strip()
                 except EOFError:
                     return ""
-                if current == "/sair":
+                if current == "/exit":
                     return ""
                 if not current:
                     current = None
@@ -78,7 +78,7 @@ async def run(request: str | None, demo_proxmox: bool, *, user_id: UUID | None =
                     async with session.begin():
                         conversation = PlannerConversation(agent, SQLAlchemyConversationRepository(session))
                         reply = await conversation.run(user_id, current, conversation_id, planning=planning)
-                    # Só publicar o ID/resposta após o commit ter sucesso.
+                    # Publish the ID/answer only after the commit succeeds.
                     conversation_id = reply.conversation_id
                     answer = reply.text
                 print(f"Conversation ID: {conversation_id}", flush=True)
@@ -102,24 +102,24 @@ async def run(request: str | None, demo_proxmox: bool, *, user_id: UUID | None =
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="SND Planner: read-only tools and conversation history")
-    parser.add_argument("request", nargs="?", help="Pedido em linguagem natural")
+    parser.add_argument("request", nargs="?", help="Request in natural language")
     parser.add_argument("--demo-proxmox", action="store_true",
-                        help="Catálogo em memória; chamadas REAIS ao Skynet e Proxmox")
-    parser.add_argument("--with-rag", action="store_true", help="Adicionar RAG ao catálogo de demonstração")
-    parser.add_argument("--plan", action="store_true", help="Gerar NetworkSpec validado ou pedir esclarecimentos em JSON")
-    parser.add_argument("--debug", action="store_true", help="Guardar respostas finais inválidas localmente em .planner-debug/")
-    parser.add_argument("--chat", action="store_true", help="Conversa interativa no terminal")
-    parser.add_argument("--user-id", type=UUID, help="Utilizador existente na BD (CLI administrativa local)")
-    parser.add_argument("--conversation-id", type=UUID, help="Retomar conversa pertencente ao utilizador")
+                        help="In-memory catalog; REAL calls to Skynet and Proxmox")
+    parser.add_argument("--with-rag", action="store_true", help="Add RAG to the demo catalog")
+    parser.add_argument("--plan", action="store_true", help="Produce a validated NetworkSpec or clarification questions, in JSON")
+    parser.add_argument("--debug", action="store_true", help="Save invalid final answers locally in .planner-debug/")
+    parser.add_argument("--chat", action="store_true", help="Interactive chat in the terminal")
+    parser.add_argument("--user-id", type=UUID, help="Existing user in the DB (local administrative CLI)")
+    parser.add_argument("--conversation-id", type=UUID, help="Resume a conversation of that user")
     args = parser.parse_args()
     if not args.request and not args.chat:
-        parser.error("indica um pedido ou usa --chat")
+        parser.error("give a request or use --chat")
     if args.conversation_id and not args.user_id:
-        parser.error("--conversation-id exige --user-id")
+        parser.error("--conversation-id requires --user-id")
     if args.with_rag and not args.demo_proxmox:
-        parser.error("--with-rag exige --demo-proxmox; no modo BD, ativar o registo rag")
+        parser.error("--with-rag requires --demo-proxmox; in DB mode, enable the rag record")
     if args.demo_proxmox and args.user_id:
-        parser.error("--demo-proxmox não permite persistência por --user-id")
+        parser.error("--demo-proxmox can't be combined with --user-id")
     load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
     try:
         answer = asyncio.run(run(args.request, args.demo_proxmox, user_id=args.user_id,

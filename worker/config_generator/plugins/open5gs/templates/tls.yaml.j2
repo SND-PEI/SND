@@ -1,0 +1,13 @@
+{% if core.tls %}
+  # TLS between the core's programs: each one shows our certificate and checks the others' with our CA.
+  # Open5GS only accepts names here, not IPs: they are in /etc/hosts.
+  default:
+    tls:
+      server:
+        scheme: https
+        private_key: {{ tls_paths.key }}
+        cert: {{ tls_paths.cert }}
+      client:
+        scheme: https
+        cacert: {{ tls_paths.ca }}
+{% endif %}

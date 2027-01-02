@@ -7,16 +7,17 @@ global:
     ue: 1024
 
 nssf:
+{% include 'open5gs/templates/tls.yaml.j2' %}
   sbi:
     server:
-      - address: 127.0.0.14
+      - address: {{ sbi.nssf }}
         port: 7777
     client:
       scp:
-        - uri: http://127.0.0.200:7777
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777
       nsi:
 {% for s in slices %}
-        - uri: http://127.0.0.10:7777
+        - uri: {{ scheme }}://{{ sbi.nrf }}:7777
           s_nssai:
             sst: {{ s.sst }}
 {% if s.sd %}

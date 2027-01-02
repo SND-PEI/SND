@@ -195,16 +195,6 @@
   outline-offset: 2px;
 }
 
-.auth-footnote {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin: 20px 0 0;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
 @media (max-width: 480px) {
   .auth-card {
     padding: 32px 20px 20px;

@@ -7,53 +7,26 @@ spec = importlib.util.spec_from_file_location("snd_check", SCRIPT)
 snd_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(snd_check)
 
-# Real lines from the AMF journal (Open5GS 2.8.0), colours included.
-AMF_LOG = (
-    "\x1b[32m11/16 16:32:09.411\x1b[0m: [gmm] INFO: UE SUPI[imsi-001010000000004] DNN[urllc] LBO[0] "
-    "S_NSSAI[SST:2 SD:0x1] smContextRef[NULL] smContextResourceURI[NULL] (../src/amf/gmm-handler.c:1430)\n"
-    "11/16 16:32:10.320: [gmm] INFO: UE SUPI[imsi-001010000000001] DNN[internet] LBO[0] "
-    "S_NSSAI[SST:1 SD:0xffffff] smContextRef[NULL] smContextResourceURI[NULL] (../src/amf/gmm-handler.c:1430)\n"
-)
-
-
-def test_slice_per_imsi_from_amf_log():
-    slices = snd_check.parse_slices(snd_check.ANSI.sub("", AMF_LOG))
-
-    assert slices == {
-        "001010000000004": (2, 0x1),
-        "001010000000001": (1, snd_check.NO_SD),
-    }
-
-
-def test_nat_subnets_from_nft():
-    # `nft list table ip snd_nat` on the VM for S3 (internet has NAT, ims does not)
-    ruleset = (
-        "table ip snd_nat {\n"
-        "\tchain postrouting {\n"
-        "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
-        '\t\tip saddr 192.168.100.0/24 oifname != "ogstun" masquerade\n'
-        "\t}\n"
-        "}\n"
-    )
-    assert snd_check.nat_subnets(ruleset) == {"192.168.100.0/24"}
-    assert snd_check.nat_subnets("") == set()
-
 
 def test_check(monkeypatch):
-    # phones: 2 UEs (log lines tagged with the IMSI), the second got an IP outside its pool.
+    # phones: 2 UEs (log lines tagged with the IMSI), the second was rejected and has an IP outside its pool.
     # voice: 1 UE (untagged lines), ims without NAT, but the internet answers = not isolated.
-    # MongoDB has one subscriber too many.
-    internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True}
-    ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False}
-    ues = [{"imsi": imsi, "group": group, "sst": 1, "sd": None, "dnns": [dnn]} for imsi, group, dnn in [
-        ("001010000000001", "phones", internet), ("001010000000002", "phones", internet),
-        ("001010000000003", "voice", ims)]]
+    # MongoDB has one subscriber too many. gnb2 did not connect.
+    internet = {"name": "internet", "subnet": "192.168.100.0/24", "gateway": "192.168.100.1", "nat": True, "sst": 1, "sd": None}
+    ims = {"name": "ims", "subnet": "192.168.101.0/24", "gateway": "192.168.101.1", "nat": False, "sst": 2, "sd": "000001"}
+    ues = [{"imsi": imsi, "group": group, "dnns": dnns} for imsi, group, dnns in [
+        ("001010000000001", "phones", [internet]), ("001010000000002", "phones", [internet]),
+        ("001010000000003", "voice", [ims])]]
     ips = {"001010000000001": "192.168.100.2", "001010000000002": "10.45.0.2", "001010000000003": "192.168.101.2"}
     logs = {
-        "snd-gnb": "NG Setup procedure is successful",
+        "snd-gnb@gnb1": "NG Setup procedure is successful",
+        "snd-gnb@gnb2": "NG Setup procedure has failed",
         "snd-ue@phones": "[001010000000001|nas] Initial Registration is successful\n"
-                         "[001010000000002|nas] Initial Registration is successful",
+                         "[001010000000002|nas] Initial Registration failed",
         "snd-ue@voice": "[nas] Initial Registration is successful",
+        "open5gs-amfd": "SUPI[imsi-001010000000001] DNN[internet] LBO[0] S_NSSAI[SST:1 SD:0xffffff]\n"
+                        "SUPI[imsi-001010000000002] DNN[internet] LBO[0] S_NSSAI[SST:2 SD:0x1]\n"
+                        "SUPI[imsi-001010000000003] DNN[ims] LBO[0] S_NSSAI[SST:2 SD:0x1]",
     }
     events = []
 
@@ -83,44 +56,62 @@ def test_check(monkeypatch):
     peer_calls = []
     monkeypatch.setattr(snd_check, "check_peers", lambda expected: peer_calls.append(expected) or [])
 
-    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, timeout=1)}
+    results = {(c["name"], c["target"]): c["passed"] for c in snd_check.check({"nfs": ["amf"], "gnbs": ["gnb1", "gnb2"], "ues": ues}, timeout=1)}
 
     assert results[("subscribers", None)] is False  # 001010000000099 is not in the spec
     assert results[("gnb_connected", "gnb1")] is True
-    assert all(results[("ue_registered", imsi)] for imsi in ips)  # tagged and untagged lines
+    assert results[("gnb_connected", "gnb2")] is False
+    assert results[("ue_registered", "001010000000001")] is True  # tagged line
+    assert results[("ue_registered", "001010000000002")] is False  # the other UE's success is not its own
+    assert results[("ue_registered", "001010000000003")] is True  # untagged line
     assert results[("pdu_session", "001010000000001/internet")] is True
     assert results[("pdu_session", "001010000000002/internet")] is False  # IP outside the pool
     assert results[("ping", "001010000000001/internet")] is True
     assert results[("isolated", "001010000000003/ims")] is False  # internet reachable without NAT
+    assert results[("slice", "001010000000001/internet")] is True
+    assert results[("slice", "001010000000002/internet")] is False  # connected on another slice
+    assert results[("slice", "001010000000003/ims")] is True
     # all pings start before the first one is waited for (one by one would time out get_checks)
     assert events == ["start"] * 4 + ["wait"] * 4
     assert len(peer_calls) == 1
 
     # on 3 VMs each VM runs only its own part
-    names = lambda roles: {c["name"] for c in snd_check.check({"nfs": [], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
-    assert names(["core"]) == {"subscribers", "forwarding", "nat", "vm_internet", "slice"}
+    names = lambda roles: {c["name"] for c in snd_check.check({"nfs": ["amf"], "gnbs": ["gnb1"], "ues": ues}, 0, roles)}
+    assert names(["core"]) == {"nf_running", "subscribers", "forwarding", "nat", "vm_internet", "slice"}
     assert names(["gnb"]) == {"gnb_connected"}
     assert names(["ue"]) == {"ue_registered", "pdu_session", "ping", "isolated"}
 
 
-def test_peer_probes_use_live_addresses_and_namespaces(monkeypatch):
-    dnn = dict(name='internet', subnet='192.168.100.0/24')
-    expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dnn]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: f'ns-{imsi}')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: {'ns-ue0': '192.168.100.17', 'ns-ue1': '192.168.100.42',
-                                                      'ns-ue2': '192.168.100.99'}[ns])
-    sent = []
-    class Ping:
-        def __init__(self, namespace, address):
-            sent.append((namespace, address))
-        returncode = 0
-        def communicate(self, **kw): return "3 packets transmitted, 3 received, 0% packet loss", ""
-        def poll(self): return 0
-    monkeypatch.setattr(snd_check, 'start_ping', Ping)
-    results = snd_check.check_peers(expected)
-    assert sent == [('ns-ue0', '192.168.100.42'), ('ns-ue1', '192.168.100.99'), ('ns-ue2', '192.168.100.17')]
-    assert all(c['passed'] for c in results)
-    assert len([c for c in results if c['name'] == 'ue_peer_ping']) == 3
+def test_ue_address():
+    dnn = {"subnet": "192.168.100.0/24", "ranges": ["192.168.100.9-192.168.100.11", "192.168.100.20-192.168.100.20"]}
+    good = {last for last in range(1, 30) if not snd_check.wrong_address(f"192.168.100.{last}", {**dnn, "ip": None})}
+    assert good == {9, 10, 11, 20}
+    fixed = {**dnn, "ip": "192.168.100.5"}
+    assert not snd_check.wrong_address("192.168.100.5", fixed)
+    assert snd_check.wrong_address("192.168.100.9", fixed)
+
+
+def test_delay_and_loss(monkeypatch):
+    # as printed by `tc -j qdisc show` on the VM; b kept the values of an earlier deploy, c lost its own
+    netem = json.dumps([{"kind": "netem", "options": {"limit": 100000, "delay": {"delay": 0.08}, "loss-random": {"loss": 0.005}}}])
+    qdiscs = {"tun-a": netem, "tun-b": netem, "tun-c": '[{"kind":"fq_codel","options":{}}]', "tun-d": "[]"}
+    wanted = {"a": (80, 0.5), "b": (None, None), "c": (None, 5), "d": (None, None)}
+    dnns = [{"name": n, "nat": False, "sst": 1, "sd": None, "tun": f"tun-{n}", "delay_ms": delay, "loss_percent": loss}
+            for n, (delay, loss) in wanted.items()]
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, qdiscs[cmd[-1]] if cmd[0] == "tc" else ""))
+    monkeypatch.setattr(snd_check, "journal", lambda unit: "")
+    results = snd_check.check({"nfs": ["amf"], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "delay_loss"} == {"a": True, "b": False, "c": False}
+
+
+def test_speed_limit(monkeypatch):
+    # UE a stays under both limits (a bit over is normal), b's uplink is not limited, c can't be measured
+    ue = {"downlink_mbps": 10, "uplink_mbps": 2}
+    speeds = {("a", True): 12.0, ("a", False): 1.9, ("b", True): 9.0, ("b", False): 4.0, ("c", True): 9.0, ("c", False): None}
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, "8.8.8.8 via 10.0.0.1 dev eth0 src 10.0.0.2 uid 0"))
+    monkeypatch.setattr(snd_check, "measure_speed", lambda ns, host, port, downlink, mbps: speeds[ns, downlink])
+    results = snd_check.check_speed([(ns, ns, ue) for ns in "abc"])
+    assert {target: passed for target, passed, _ in results} == {"a": True, "b": False, "c": False}
 
 
 def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
@@ -135,27 +126,94 @@ def test_peer_missing_duplicate_and_budget_coverage_fail(monkeypatch):
     assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
 
 
-def test_peer_single_ue_is_not_a_fake_ping(monkeypatch):
-    expected = dict(ues=[dict(imsi='ue1', dnns=[dict(name='ims', subnet='192.168.100.0/24')])])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda *args, **kw: 'ns1')
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda *args, **kw: '192.168.100.23')
-    results = snd_check.check_peers(expected)
-    assert len(results) == 1 and results[0]['passed']
-    assert results[0]['detail'].startswith('not applicable: one expected UE;')
-    assert results[0]['coverage']['expected_probes'] == 0
+def test_journal_reads_only_the_current_run(monkeypatch):
+    runs = {"old": "NG Setup procedure is successful", "now": "NG Setup procedure has failed"}
+
+    def run(*cmd):
+        if cmd[0] == "systemctl":
+            return 0, "now\n"
+        return 0, "\n".join(line for inv, line in runs.items() if f"_SYSTEMD_INVOCATION_ID={inv}" in cmd or "-u" in cmd)
+    monkeypatch.setattr(snd_check, "run", run)
+
+    assert snd_check.journal("snd-gnb@gnb1") == runs["now"]
 
 
+def test_slice_is_checked_per_connection(monkeypatch):
+    # one UE on two slices, with an AMF that isn't the main one; the core put its last connection on the wrong slice
+    dnn = lambda name, sst, sd: {"name": name, "nat": False, "sst": sst, "sd": sd}
+    dnns = [dnn("a", 1, None), dnn("b", 2, "00000A"), dnn("c", 2, "00000A")]
+    log = "".join(f"SUPI[imsi-1] DNN[{name}] LBO[0] S_NSSAI[{s}]\n"
+                  for name, s in (("a", "SST:1 SD:0xffffff"), ("b", "SST:2 SD:0xa"), ("c", "SST:1 SD:0xffffff")))
+    monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, ""))
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log if unit == "snd-amf@b" else "")
+    results = snd_check.check({"nfs": ["amf:b"], "ues": [{"imsi": "1", "group": "g", "dnns": dnns}]}, 0, ["core"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "slice"} == {"1/a": True, "1/b": True, "1/c": False}
 
-def test_peer_limits_and_failed_ping_are_explicit(monkeypatch):
-    expected = dict(ues=[dict(imsi=f'ue{i}', dnns=[dict(name='internet', subnet='192.168.100.0/24')]) for i in range(3)])
-    monkeypatch.setattr(snd_check, 'namespace_for', lambda imsi, dnn, **kw: imsi)
-    monkeypatch.setattr(snd_check, 'tun_ip', lambda ns, **kw: f'192.168.100.{int(ns[-1])+10}')
-    class Ping:
-        returncode = 1
-        def communicate(self, **kw): return "3 packets transmitted, 0 received, 100% packet loss", ""
-        def poll(self): return 1
-    monkeypatch.setattr(snd_check, 'start_ping', lambda *args, **kw: Ping())
-    results = snd_check.check_peers(expected, max_probes=2)
-    assert next(c for c in results if c['name'] == 'ue_peer_coverage')['passed']
-    assert all(not c['passed'] for c in results if c['name'] == 'ue_peer_ping')
-    assert len([c for c in results if c['name'] == 'ue_peer_ping']) == 2
+
+def test_encryption_of_each_ue(monkeypatch):
+    # UE 1 registered twice (the last one counts), UE 2 ended up without encryption, UE 3 never got that far
+    log = ("[1|nas] Selected integrity[2] ciphering[0]\n[1|nas] Selected integrity[3] ciphering[2]\n"
+           "[2|nas] Selected integrity[3] ciphering[0]\n")
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
+    monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+    ues = [{"imsi": imsi, "group": "g", "dnns": []} for imsi in "123"]
+    results = snd_check.check({"nas_security": {"integrity": "NIA3", "ciphering": "NEA2"}, "ues": ues}, 0, ["ue"])
+    assert {c["target"]: c["passed"] for c in results if c["name"] == "nas_security"} == {"1": True, "2": False, "3": False}
+
+
+def test_refused_ues(monkeypatch):
+    # 1 was refused, 2 was refused and then got in, 3 never got an answer
+    log = ("[1|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration failed [PLMN_NOT_ALLOWED]\n[2|nas] Initial Registration is successful\n")
+    monkeypatch.setattr(snd_check, "journal", lambda unit: log)
+    monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+    ues = [{"imsi": imsi, "group": "g", "refused": True, "dnns": []} for imsi in "123"]
+    results = snd_check.check({"ues": ues}, 0, ["ue"])
+    assert [(c["name"], c["target"], c["passed"]) for c in results] == [
+        ("ue_refused", "1", True), ("ue_refused", "2", False), ("ue_refused", "3", False)]
+
+
+def test_t3512_is_only_checked_while_it_runs(monkeypatch):
+    # as printed by nr-cli: the UE's timer runs once; checks run again hours later must not call it a fault
+    def passed(timers, minutes_up):
+        monkeypatch.setattr(snd_check, "run", lambda *cmd: (0, timers))
+        monkeypatch.setattr(snd_check, "running_for", lambda unit: minutes_up * 60)
+        monkeypatch.setattr(snd_check, "journal", lambda unit: "")
+        monkeypatch.setattr(snd_check, "check_peers", lambda expected: [])
+        results = snd_check.check({"t3512_seconds": 600, "ues": [{"imsi": "1", "group": "g", "dnns": []}]}, 0, ["ue"])
+        return [c["passed"] for c in results if c["name"] == "t3512"]
+    assert passed("T3511: .\nT3512: rem[526] int[600]\n", 1) == [True]
+    assert passed("T3511: .\nT3512: rem[526] int[540]\n", 1) == [False]
+    assert passed("T3511: .\nT3512: .\n", 1) == [False]
+    assert passed("T3511: .\nT3512: .\n", 11) == []
+
+
+def test_rules_between_dnns(monkeypatch):
+    answers = {("ns-a", "ip-b"): (True, [1], "loss 0%"), ("ns-b", "ip-a"): (False, [1], "loss 100%")}
+    monkeypatch.setattr(snd_check, "tun_ip", lambda ns: ns.replace("ns", "ip"))
+    monkeypatch.setattr(snd_check, "start_ping", lambda ns, host, **_: (ns, host))
+    monkeypatch.setattr(snd_check, "finish_ping", lambda probe: answers[probe])
+    sessions = [("1/a", {"name": "a"}, "ns-a"), ("2/b", {"name": "b"}, "ns-b")]
+
+    def passed(allowed):
+        return {r["target"]: r["passed"] for r in snd_check.check_dnn_rules([{"dnns": ["a", "b"], "allowed": allowed}], sessions)}
+    assert passed(True) == {"a->b": True, "b->a": False}
+    assert passed(False) == {"a->b": False, "b->a": True}
+    answers["ns-b", "ip-a"] = (False, [], "unavailable")  # a ping that couldn't run proves nothing
+    assert passed(False)["b->a"] is False
+
+
+def test_connections_on_the_right_program(monkeypatch):
+    # two UEs; ims should be on the UPF "a", but the second UE's connection landed on the main one
+    smf = "".join(f"UE SUPI[imsi-{i}] DNN[{d}] IPv4[10.{n}.0.{i}] IPv6[]\n" for i in (1, 2) for n, d in ((1, "internet"), (2, "ims")))
+    upf = lambda *sessions: "".join(f"UE F-SEID[UP:0x1 CP:0x1] APN[{d}] PDN-Type[1] IPv4[{ip}] IPv6[]\n" for d, ip in sessions)
+    logs = {"open5gs-smfd": smf, "open5gs-upfd": upf(("internet", "10.1.0.1"), ("internet", "10.1.0.2"), ("ims", "10.2.0.2")),
+            "snd-upf@a": upf(("ims", "10.2.0.1"))}
+    monkeypatch.setattr(snd_check, "journal", lambda unit: logs[unit])
+    dnns = [{"name": "internet", "programs": ["amf", "smf", "upf"]}, {"name": "ims", "programs": ["amf", "smf", "upf:a"]}]
+    expected = {"nfs": ["upf", "upf:a", "smf", "amf"], "ues": [{"imsi": i, "dnns": dnns} for i in ("1", "2")]}
+
+    results = snd_check.check_programs(expected, snd_check.Waiter(0))
+    # nothing about the AMF and the SMF: there is only one of each
+    assert [(r["name"], r["target"], r["passed"]) for r in results] == [
+        ("upf", "1/internet", True), ("upf", "1/ims", True), ("upf", "2/internet", True), ("upf", "2/ims", False)]
+    assert results[3]["detail"] == "upf instead of upf:a"

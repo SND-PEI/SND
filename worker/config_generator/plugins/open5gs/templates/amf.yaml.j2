@@ -1,56 +1,75 @@
 logger:
   file:
-    path: /var/log/open5gs/amf.log
+    path: /var/log/open5gs/{{ nf.key }}.log
 
 global:
   max:
     ue: 1024
 
 amf:
+{% include 'open5gs/templates/tls.yaml.j2' %}
   sbi:
     server:
-      - address: 127.0.0.5
+      - address: {{ sbi[nf.key] }}
         port: 7777
     client:
       scp:
-        - uri: http://127.0.0.200:7777
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777
   ngap:
     server:
-      - address: {{ ip.amf }}
+      - address: {{ ran_ip[nf.id] }}
   metrics:
     server:
-      - address: 127.0.0.5
+      - address: {{ nf.ip }}
         port: 9090
   guami:
+{% for o in operators %}
     - plmn_id:
-        mcc: {{ plmn.mcc }}
-        mnc: {{ plmn.mnc }}
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
       amf_id:
         region: 2
-        set: 1
+        set: {{ nf.number }}
+{% endfor %}
   tai:
+{% for o in operators %}
     - plmn_id:
-        mcc: {{ plmn.mcc }}
-        mnc: {{ plmn.mnc }}
-      tac: {{ tac }}
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
+      tac: {{ o.tacs[0] if o.tacs | length == 1 else o.tacs }}
+{% endfor %}
   plmn_support:
+{% for o in operators %}
     - plmn_id:
-        mcc: {{ plmn.mcc }}
-        mnc: {{ plmn.mnc }}
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
       s_nssai:
-{% for s in slices %}
+{% for s in nf.slices %}
         - sst: {{ s.sst }}
 {% if s.sd %}
           sd: {{ s.sd }}
 {% endif %}
 {% endfor %}
+{% endfor %}
+{% if refused %}
+  # With this list the AMF only accepts the operators in it that have no reject_cause (11 = PLMN not allowed).
+  access_control:
+{% for o in operators %}
+    - plmn_id:
+        mcc: {{ o.mcc }}
+        mnc: {{ o.mnc }}
+{% if (o.mcc, o.mnc) in refused %}
+        reject_cause: 11
+{% endif %}
+{% endfor %}
+{% endif %}
   security:
-    integrity_order : [ NIA2, NIA1, NIA0 ]
-    ciphering_order : [ NEA0, NEA1, NEA2 ]
+    integrity_order : [ {{ core.integrity or 'NIA2, NIA1, NIA0' }} ]
+    ciphering_order : [ {{ core.ciphering or 'NEA0, NEA1, NEA2' }} ]
   network_name:
-    full: Open5GS
-    short: Next
-  amf_name: open5gs-amf0
+    full: {{ core.network_name | tojson if core.network_name else 'Open5GS' }}
+    short: {{ core.network_name | tojson if core.network_name else 'Next' }}
+  amf_name: open5gs-amf{{ nf.number - 1 }}
   time:
     t3512:
-      value: 540
+      value: {{ core.t3512_seconds or 540 }}

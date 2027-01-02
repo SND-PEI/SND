@@ -1,0 +1,19 @@
+db_uri: mongodb://localhost/open5gs
+
+logger:
+  file:
+    path: /var/log/open5gs/udr.log
+
+global:
+  max:
+    ue: 1024
+
+udr:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+  sbi:
+    server:
+      - address: {{ sbi.udr }}
+        port: 7777
+    client:
+      scp:
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777

@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssh-client 
     && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-# O .dockerignore permite apenas o código/configuração necessário.
+# .dockerignore lets in only the code/configuration needed.
 COPY . .
 # Same uid as the host user, so the worker can read the mounted SSH key (mode 600).
 ARG SND_UID=10001

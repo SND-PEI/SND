@@ -1,14 +1,18 @@
+"""Command line, saved report and hidden secrets."""
 import asyncio
 import json
+from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
-import httpx
+import pytest
 
+from shared.diagnosis_safety import MAX_OUTPUT_BYTES, bounded, scrub
 from shared.models.diagnosis import DiagnosisRequest
-from worker.diagnosis import __main__ as cli
 from worker.deployment import agent_tools
-from worker.planner.client import SkynetClient
+from worker.diagnosis import __main__ as cli
+from worker.diagnosis.evidence import _scrub
+from worker.diagnosis.reporting import save_report
 
 
 def live_request():
@@ -33,27 +37,6 @@ def test_checks_only_executes_production_tools_without_model(monkeypatch):
     assert result['health'] == 'healthy'
 
 
-def test_default_cli_path_uses_skynet_client_and_real_tool_adapters(monkeypatch):
-    monkeypatch.setenv('SKYNET_API_KEY', 'unit-test-key')
-    monkeypatch.setenv('DIAGNOSIS_MODEL', 'diagnosis-test-model')
-    def ssh(host, cmd):
-        if '--ping-json' in cmd:
-            return 0, json.dumps(dict(schema_version='1.0', groups=[dict(dnn='internet',
-                coverage=dict(strategy='ring', requested=0, executed=0))], probes=[]))
-        name = 'pdu_session'
-        return 0, json.dumps(dict(ok=True, checks=[dict(name=name, target='internet', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
-    monkeypatch.setattr(agent_tools, '_ssh', ssh)
-    def handler(request):
-        payload = json.loads(request.content)
-        assert payload['model'] == 'diagnosis-test-model'
-        assert 'ue_peer_coverage' in payload['messages'][1]['content']
-        assert 'observed_health' in payload['messages'][1]['content']
-        return httpx.Response(200, json=dict(choices=[dict(finish_reason='stop', message=dict(
-            role='assistant', content=json.dumps(dict(outcome='healthy', summary='Checks passed'))))]))
-    monkeypatch.setattr(cli, 'SkynetClient', lambda settings: SkynetClient(settings, transport=httpx.MockTransport(handler)))
-    assert asyncio.run(cli.execute(live_request()))['health'] == 'healthy'
-
-
 def test_invalid_operator_input_is_safe(tmp_path, capsys):
     path = tmp_path / 'request.json'
     path.write_text('{"secret":"do not print"}')
@@ -62,63 +45,37 @@ def test_invalid_operator_input_is_safe(tmp_path, capsys):
     assert 'do not print' not in captured.err + captured.out
 
 
-def test_default_probe_selection_does_not_send_peer_traffic(monkeypatch):
-    request = live_request()
-    commands = []
-    def ssh(host, cmd):
-        commands.append(cmd)
-        return 0, json.dumps(dict(ok=True, checks=[dict(name='pdu_session', passed=True), dict(name='ue_peer_coverage', target='internet', passed=True)], error_lines=[]))
-    monkeypatch.setattr(agent_tools, '_ssh', ssh)
-    result = asyncio.run(cli.execute(request, checks_only=True))
-    assert commands == ['sudo snd-check --timeout 5']
-    assert result['health'] == 'healthy'
-    assert all(e['tool'] != 'ue_connectivity' for e in result['evidence'])
+def test_report_is_private_scrubbed_and_not_overwritten(tmp_path):
+    path = tmp_path / 'private' / 'report.json'
+    save_report(path, dict(password='secret-value', status='blocked'))
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert 'secret-value' not in path.read_text()
+    with pytest.raises(FileExistsError):
+        save_report(path, dict(status='other'))
+    assert json.loads(path.read_text())['status'] == 'blocked'
 
 
-def test_cli_prints_text_and_saves_private_json(tmp_path, monkeypatch, capsys):
-    request = tmp_path / 'request.json'
-    request.write_text(live_request().model_dump_json())
-    output = tmp_path / 'result.json'
-    async def execute(*args, **kwargs):
-        return dict(health='unknown', summary='Not enough observations.', evidence=[])
-    monkeypatch.setattr(cli, 'execute', execute)
-    assert cli.main(['--request', str(request), '--output', str(output)]) == 0
-    text = capsys.readouterr().out
-    assert 'Not enough observations.' in text
-    assert 'The available observations cannot confirm the network state.' in text
-    assert not text.startswith('{')
-    assert json.loads(output.read_text())['health'] == 'unknown'
-    assert output.stat().st_mode & 0o777 == 0o600
-    assert cli.main(['--request', str(request), '--output', str(output)]) == 2
+def test_nested_api_keys_and_tokens_are_scrubbed_without_changing_metrics():
+    value={'API_KEY':'key-value','nested':[{'apiKey':'other-value','authorization':'Bearer private'}],
+           'measurements':[{'name':'received_bitrate','value':900000.0,'unit':'bps'}]}
+    original=deepcopy(value)
+    clean=scrub(value)
+    assert clean['API_KEY']==clean['nested'][0]['apiKey']=='[REDACTED]'
+    assert 'private' not in str(clean) and 'other-value' not in str(clean)
+    assert clean['measurements']==value['measurements'] and value==original
+    assert _scrub(value)['measurements'] == clean['measurements']
+    assert _scrub({'password': 'secret-value'}) == {'password': '[REDACTED]'}
 
 
-def test_default_output_keeps_separate_complete_results(tmp_path, monkeypatch, capsys):
-    request = tmp_path / 'request.json'
-    request.write_text(live_request().model_dump_json())
-    monkeypatch.chdir(tmp_path)
-    result = dict(health='unknown', summary='Not enough observations.', evidence=[])
-
-    async def execute(*args, **kwargs):
-        return result
-
-    monkeypatch.setattr(cli, 'execute', execute)
-    for _ in range(2):
-        assert cli.main(['--request', str(request)]) == 0
-    outputs = list((tmp_path / '.diagnosis-lab').glob('diagnosis-*.json'))
-    assert len(outputs) == 2
-    assert all(json.loads(path.read_text()) == result for path in outputs)
-    assert capsys.readouterr().out.count('Full JSON result:') == 2
+def test_quoted_credentials_and_private_key_blocks_are_scrubbed():
+    value='password="two words" api_key=credential Bearer bearer-value\n-----BEGIN PRIVATE KEY-----\nkey-data\n-----END PRIVATE KEY-----'
+    clean=scrub(value)
+    assert all(secret not in clean for secret in ('two words','credential','bearer-value','key-data'))
 
 
-def test_cli_rag_flags_override_environment(tmp_path, monkeypatch):
-    request = tmp_path / 'request.json'
-    request.write_text(live_request().model_dump_json())
-    monkeypatch.setenv('DIAGNOSIS_RAG_ENABLED', 'true')
-    calls = []
-    async def execute(*args, **kwargs):
-        calls.append(kwargs['allow_rag'])
-        return dict(health='unknown', evidence=[])
-    monkeypatch.setattr(cli, 'execute', execute)
-    for index, flags in enumerate([[], ['--no-rag'], ['--withrag']]):
-        assert cli.main(['--request', str(request), '--output', str(tmp_path / f'{index}.json'), *flags]) == 0
-    assert calls == [True, False, True]
+def test_redaction_expansion_cannot_bypass_output_limit():
+    # Fits before the secrets are hidden (~15 KB), is over the limit after it (~28 KB).
+    value={'api_key':'x','lines':['token=x']*1400}
+    assert len(json.dumps(value)) < MAX_OUTPUT_BYTES
+    assert bounded(value)=={'error':'output_limit_exceeded'}

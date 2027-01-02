@@ -1,4 +1,4 @@
-"""Persistência dos turnos do Planner. A transação pertence ao chamador."""
+"""Persistence of the Planner turns. The transaction belongs to the caller."""
 from typing import Protocol
 from uuid import UUID
 
@@ -6,14 +6,14 @@ from shared.models.planner_history import HistoryMessage
 
 
 class ConversationAccessError(RuntimeError):
-    """Conversa/utilizador inexistente ou sem acesso, sem revelar outro proprietário."""
+    """Conversation/user missing or not accessible, without revealing another owner."""
 
 
 class ConversationRepository(Protocol):
     async def create(self, user_id: UUID, title: str) -> UUID: ...
 
     async def load(self, user_id: UUID, conversation_id: UUID) -> list[HistoryMessage]:
-        """Verifica propriedade e serializa alterações até terminar a transação."""
+        """Checks ownership and serializes changes until the transaction ends."""
         ...
 
     async def append_turn(self, user_id: UUID, conversation_id: UUID,

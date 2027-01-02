@@ -12,18 +12,38 @@
     state: directory
     mode: "0755"
 
-- name: Copy gNB config
+# Copied on every deploy, so the VM template doesn't have to change.
+- name: Install gNB service
   ansible.builtin.copy:
-    src: "{{ files_dir }}/etc/ueransim/gnb.yaml"
-    dest: /etc/ueransim/gnb.yaml
+    src: snd-gnb@.service
+    dest: /etc/systemd/system/snd-gnb@.service
     mode: "0644"
 
-# Always restart: the gNB does not reconnect by itself after the AMF restarts.
-# Only log lines after this restart count.
+# Also the template's old single service (snd-gnb), which would hold the first gNB's address.
+- name: Stop old gNBs
+  ansible.builtin.shell: |
+    set -e
+    systemctl daemon-reload
+    systemctl stop snd-gnb 'snd-gnb@*' 2>/dev/null || true
+    rm -f /etc/ueransim/gnb.yaml /etc/ueransim/gnb-*.yaml
+  changed_when: true
+
+- name: Copy gNB configs
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/ueransim/
+    mode: "0644"
+  with_fileglob: "{{ files_dir }}/etc/ueransim/gnb-*.yaml"
+
+# Always restart: a gNB does not reconnect by itself after the AMF restarts.
+# One at a time: nr-gnb processes started at the same instant can crash. Only log lines after each start count.
 - name: Restart gNB and wait for NG Setup
   ansible.builtin.shell: |
-    start=$(date '+%Y-%m-%d %H:%M:%S')
-    systemctl restart snd-gnb
-    timeout 30 sh -c "until journalctl -u snd-gnb --since '$start' | grep -q 'NG Setup procedure is successful'; do sleep 1; done" \
-      || { echo "gNB did not connect to the AMF"; journalctl -u snd-gnb --since "$start" | tail -20; exit 1; }
+    for f in /etc/ueransim/gnb-*.yaml; do
+      id=$(basename "$f" .yaml); id=${id#gnb-}
+      start=$(date '+%Y-%m-%d %H:%M:%S')
+      systemctl restart "snd-gnb@$id"
+      timeout 30 sh -c "until journalctl -u 'snd-gnb@$id' --since '$start' | grep -q 'NG Setup procedure is successful'; do sleep 1; done" \
+        || { echo "gNB $id did not connect to the AMF"; journalctl -u "snd-gnb@$id" --since "$start" | tail -20; exit 1; }
+    done
   changed_when: true

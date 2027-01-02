@@ -28,9 +28,10 @@ AMF_JOURNAL = "\n".join([
 def test_snd_logs():
     # only known sources map to a unit
     assert snd_logs.unit_for("amf") == "open5gs-amfd"
-    assert snd_logs.unit_for("gnb") == "snd-gnb"
+    assert snd_logs.unit_for("gnb:gnb-1") == "snd-gnb@gnb-1"
     assert snd_logs.unit_for("ue:ues-embb") == "snd-ue@ues-embb"
-    for bad in ("sshd", "ue:x;reboot", "../amf"):
+    assert snd_logs.unit_for("upf:edge") == "snd-upf@edge"
+    for bad in ("sshd", "nrf:edge", "gnb", "gnb:x;reboot", "ue:x;reboot", "../amf"):
         with pytest.raises(ValueError):
             snd_logs.unit_for(bad)
 
@@ -52,7 +53,7 @@ def test_snd_logs_errors(monkeypatch, capsys):
     # unit never started: error, not the whole unit history
     monkeypatch.setattr(snd_logs.subprocess, "run", fake_run(stdout="\n"))
     with pytest.raises(ValueError):
-        snd_logs.journal_cmd("snd-gnb", "deploy")
+        snd_logs.journal_cmd("snd-gnb@gnb-1", "deploy")
 
     # journalctl fails: error and exit 2, not an empty list
     monkeypatch.setattr(snd_logs.subprocess, "run", fake_run(returncode=1, stderr="No journal files were found."))

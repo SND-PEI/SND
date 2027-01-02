@@ -1,4 +1,4 @@
-"""Mensagens de contexto aceites pelo Planner; sem instruções system ou tool."""
+"""Context messages the Planner accepts; no system or tool instructions."""
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field

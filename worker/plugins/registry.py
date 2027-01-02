@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class RegistryError(RuntimeError):
-    """Erro público: não expõe exceções de fornecedores ou credenciais."""
+    """Public error: exposes no provider exceptions or credentials."""
 
 
 def _cause(error: Exception) -> str:
@@ -39,13 +39,13 @@ class PluginRegistry:
         self._agent = agent
         self._allowed_effects = allowed_effects
         self._repository = repository
-        # Lista explícita de implementações autorizadas, definida pela aplicação.
+        # Explicit list of allowed implementations, set by the application.
         self._factories = dict(factories)
         self._tools: dict[str, PluginTool] = {}
         self._loaded = False
 
     async def load(self) -> None:
-        """Carregar no arranque. Uma falha deixa o Registry indisponível."""
+        """Load at startup. A failure leaves the Registry unavailable."""
         self._loaded = False
         self._tools = {}
         tools: dict[str, PluginTool] = {}
@@ -105,7 +105,7 @@ class PluginRegistry:
         self._loaded = True
 
     def list_tools(self) -> list[dict]:
-        """Descritores JSON independentes de OpenAI ou de outro fornecedor."""
+        """JSON descriptors independent of OpenAI or any other provider."""
         self._require_loaded()
         return [
             {
@@ -123,7 +123,7 @@ class PluginRegistry:
         tool = self._tools.get(name)
         if tool is None:
             raise RegistryError("Unknown or unavailable tool.")
-        # ValidationError preserva os caminhos dos argumentos para correção.
+        # ValidationError keeps the argument paths, for correction.
         validated = tool.input_model.model_validate(arguments, strict=True)
         try:
             if tool.preflight is not None:
@@ -139,7 +139,7 @@ class PluginRegistry:
                 result = await asyncio.to_thread(tool.handler, validated)
                 if inspect.isawaitable(result):
                     result = await result
-            # Validar e copiar o resultado para que seja transportável como JSON.
+            # Validate and copy the result so it can travel as JSON.
             return json.loads(json.dumps(result, allow_nan=False))
         except Exception:
             raise RegistryError(f"Tool execution failed: {name}") from None

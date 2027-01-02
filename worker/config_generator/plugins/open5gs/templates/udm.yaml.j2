@@ -1,0 +1,24 @@
+logger:
+  file:
+    path: /var/log/open5gs/udm.log
+
+global:
+  max:
+    ue: 1024
+
+udm:
+{% include 'open5gs/templates/tls.yaml.j2' %}
+{% if home_public_key %}
+  # Only our own key: the package's ones are the same in every Open5GS, so they hide nothing.
+  hnet:
+    - id: 1
+      scheme: 1
+      key: {{ home_key_path }}
+{% endif %}
+  sbi:
+    server:
+      - address: {{ sbi.udm }}
+        port: 7777
+    client:
+      scp:
+        - uri: {{ scheme }}://{{ sbi.scp }}:7777

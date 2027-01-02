@@ -1,0 +1,12 @@
+# Extra {{ item | upper }}: snd-{{ item }}@<name>. As Open5GS's own service, with another config file.
+[Unit]
+Description=SND {{ item | upper }} %i (Open5GS)
+After=network-online.target
+
+[Service]
+User=open5gs
+Group=open5gs
+Restart=always
+RestartSec=2
+RestartPreventExitStatus=1
+ExecStart=/usr/bin/open5gs-{{ item }}d -c /etc/open5gs/{{ item }}-%i.yaml

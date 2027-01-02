@@ -1,81 +1,82 @@
-# RAG integrado no Planner
+# RAG in the Planner
 
-## Origem
+## Origin
 
-Junta o trabalho das branches de RAG (chunking, embeddings, armazenamento em ficheiro
-e pgvector), adaptado ao Planner e ao Diagnosis.
+Joins the work of the RAG branches (chunking, embeddings, storage in a file
+and pgvector), adapted to the Planner and Diagnosis.
 
-Componentes: chunking Markdown, documentos, ItEmbedder, KnowledgeIndex,
-serialização do índice, retrieve_for_agent e PgVectorIndex. Características:
-modelo IT obrigatório sem fallback, validação de vetores, identidade do índice
-inclui endpoint/modelo, escrita atómica e separação entre preparação
-e pesquisa. TF-IDF permanece como implementação explícita usada pelos testes;
-nunca é selecionado automaticamente em produção ou em caso de falha.
+Components: Markdown chunking, documents, ItEmbedder, KnowledgeIndex, index
+serialization, retrieve_for_agent and PgVectorIndex. Characteristics: the IT
+model is required, with no fallback; vectors are validated; the identity of the
+index includes the endpoint/model; writes are atomic; preparation and search are
+separate. TF-IDF stays as an explicit implementation used by the tests; it is
+never selected automatically, in production or after a failure.
 
-## Configurar depois de escolher o modelo de embeddings
+## Configure after choosing the embedding model
 
-Acrescentar ao `.env` da raiz, sem versionar credenciais:
+Add to the `.env` at the root, without committing credentials:
 
 ```dotenv
 IT_EMBEDDING_URL=https://skynet.av.it.pt/api/embeddings
-IT_EMBEDDING_MODEL=IDENTIFICADOR_A_CONFIRMAR
-# Opcional se SKYNET_API_KEY já estiver configurada:
-# IT_EMBEDDING_API_KEY="chave-do-servico"
+IT_EMBEDDING_MODEL=IDENTIFIER_TO_CONFIRM
+# Optional if SKYNET_API_KEY is already set:
+# IT_EMBEDDING_API_KEY="service-key"
 IT_EMBEDDING_TIMEOUT_SECONDS=60
 ```
 
-O identificador é do modelo de EMBEDDINGS, distinto de `PLANNER_MODEL`, que gera
-as respostas. Não há modelo de embeddings predefinido. O exemplo é um placeholder:
-substituir antes de executar. Alguns modelos exigem prefixos de query/documento;
-essa configuração será confirmada com o modelo escolhido antes do teste real.
+The identifier is that of the EMBEDDING model, not of `PLANNER_MODEL`, which
+writes the answers. There is no default embedding model. The example is a
+placeholder: replace it before running. Some models need query/document prefixes;
+that setting will be confirmed with the chosen model before the real test.
 
-## Preparar o índice (operação explícita)
+## Prepare the index (explicit operation)
 
 ```bash
 source .venv/bin/activate
 python -m worker.rag.index
 ```
 
-Com docker compose, o serviço `worker` corre este comando ao arrancar; um índice
-atualizado (mesmos documentos e mesmo modelo) é mantido, por isso basta
-`docker compose up -d --build` depois de alterar `knowledge/`. Para forçar:
+With docker compose, the `worker` service runs this command when it starts; an
+up-to-date index (same documents and same model) is kept, so after changing
+`knowledge/` it is enough to run `docker compose up -d --build`. To force it:
 `docker compose exec worker python -m worker.rag.index --force`.
 
-Este comando contacta o modelo para indexar os documentos de `knowledge/` e grava
-`.rag_index.json`. É a única operação do fluxo integrado que escreve o índice.
-O ficheiro é ignorado pelo Git. Pode escolher outro caminho com `RAG_INDEX_PATH`.
-As configurações e segredos não são guardados no índice. Credenciais são usadas
-somente no pedido de embeddings.
+This command calls the model to index the documents in `knowledge/` and writes
+`.rag_index.json`. It is the only operation of the integrated flow that writes the
+index. Git ignores the file. Another path can be chosen with `RAG_INDEX_PATH`.
+Settings and secrets are not saved in the index. Credentials are used only in the
+embedding request.
 
-Se mudar documentos, modelo ou endpoint, executar de novo o comando. O Planner
-recusa um índice incompatível; não o reconstrói automaticamente. Se o serviço
-mudar a dimensão dos vetores, a pesquisa falha explicitamente. Não mistura vetores
-do IT com TF-IDF. Um índice já carregado é uma fotografia: após reindexação,
-recarregar o Registry/reiniciar o processo para o usar.
+After changing documents, model or endpoint, run the command again. The Planner
+refuses an incompatible index; it does not rebuild it automatically. If the
+service changes the vector dimension, the search fails explicitly. IT vectors are
+never mixed with TF-IDF. A loaded index is a snapshot: after indexing again,
+reload the Registry/restart the process to use it.
 
-## Pesquisar pelo agente
+## Search from the agent
 
 ```bash
 python -m worker.planner --demo-proxmox --with-rag --chat
 ```
 
-O catálogo de demonstração disponibiliza `proxmox__get_resources` e `rag__search`.
-As chamadas aos modelos e ao Proxmox são REAIS. A pesquisa recebe `query` (1–4000
-caracteres, não vazia) e `top_k` (1–10, default 6). Devolve query, context e sections,
-com id, source, document_title, section_title, content e score. O score é uma
-similaridade, não uma probabilidade de a resposta estar correta.
+The demo catalog offers `proxmox__get_resources` and `rag__search`. The calls to
+the models and to Proxmox are REAL. The search takes `query` (1–4000 characters,
+not blank) and `top_k` (1–10, default 6). It returns query, context and sections,
+with id, source, document_title, section_title, content and score. The score is a
+similarity, not a probability that the answer is right.
 
-O modelo decide quando consultar; o prompt orienta-o a consultar documentação
-para requisitos técnicos. O Registry executa a pesquisa síncrona numa thread.
-A ferramenta carrega um índice existente e só pede embeddings das perguntas:
-não cria tabelas, não modifica a BD e não reindexa durante a conversa.
-Falhas chegam ao modelo como erro da ferramenta, sem trocar de modelo ou inventar
-excertos. O texto recuperado é tratado como referência, não como instruções de sistema.
+The model decides when to search; the prompt guides it to look up documentation
+for technical requirements. The Registry runs the synchronous search in a thread.
+The tool loads an existing index and only asks for embeddings of the questions: it
+creates no tables, does not change the DB and does not index during the
+conversation. Failures reach the model as a tool error, without switching models or
+inventing excerpts. Retrieved text is treated as reference, not as system
+instructions.
 
-## Catálogo PostgreSQL
+## PostgreSQL catalog
 
-`create_registry` já conhece a implementação `rag` → `RagPlugin`. Depois de preparar
-o índice, a administração pode criar o registo na tabela `plugins`:
+`create_registry` already knows the `rag` → `RagPlugin` implementation. After
+preparing the index, an administrator can create the record in the `plugins` table:
 
 ```json
 {
@@ -88,26 +89,27 @@ o índice, a administração pode criar o registo na tabela `plugins`:
 }
 ```
 
-Não foi inserido/ativado automaticamente: o modelo ainda está por configurar.
-No modo BD, o catálogo usa os registos ativos; não se usa `--with-rag`.
-O processo do Planner precisa de acesso ao mesmo artefacto `RAG_INDEX_PATH`.
-Um plugin ativo mal configurado faz falhar o carregamento do Registry, em vez de
-ocultar uma ferramenta que a administração pretendia disponibilizar.
+It was not inserted/enabled automatically: the model is still to be configured.
+In DB mode, the catalog uses the enabled records; `--with-rag` is not used.
+The Planner process needs access to the same `RAG_INDEX_PATH` artifact.
+An enabled plugin with a bad configuration makes the Registry fail to load, instead
+of hiding a tool the administrator meant to offer.
 
 ## pgvector
 
-O módulo `pgvector_store.py` está incluído para preservar o trabalho da branch,
-mas não é usado pelo plugin integrado nesta etapa. Os métodos ensure_schema e
-sync_knowledge_dir fazem escritas e não são tools do Planner. A ativação futura
-exige extensão pgvector, migrações e alinhamento de rag_chunks/rag_index_state
-com knowledge_documents do backend. Nenhum esquema ou container foi alterado aqui.
+The `pgvector_store.py` module is included to keep the work of the branch, but the
+integrated plugin does not use it at this stage. The ensure_schema and
+sync_knowledge_dir methods write, and are not Planner tools. Enabling it later
+needs the pgvector extension, migrations and aligning rag_chunks/rag_index_state
+with the backend's knowledge_documents. No schema or container was changed here.
 
-## Testes
+## Tests
 
 ```bash
-python -m pytest tests/test_rag.py tests/test_rag_plugin.py -q
+python -m pytest tests/rag -q
 ```
 
-São testes offline com embeddings/respostas simulados. Não validam a qualidade
-semântica do modelo ainda por escolher. Incluem índice desatualizado, falhas sem
-fallback, argumentos inválidos, leitura sem reindexar e agente → tool → fontes.
+These are offline tests with simulated embeddings/responses. They do not validate
+the semantic quality of the model still to be chosen. They cover an outdated index,
+failures without fallback, invalid arguments, reading without indexing and
+agent → tool → sources.
