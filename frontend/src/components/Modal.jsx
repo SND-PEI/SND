@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import Icon from './Icon.jsx'
 import './Modal.css'
 
@@ -6,7 +6,8 @@ function Modal({ title, onClose, size = 'md', children }) {
   const dialogRef = useRef(null)
   const titleId = useId()
 
-  useEffect(() => {
+  // Before the effects of the children: the network diagram measures its size in one.
+  useLayoutEffect(() => {
     dialogRef.current.showModal()
   }, [])
 

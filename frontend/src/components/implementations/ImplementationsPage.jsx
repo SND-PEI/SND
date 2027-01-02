@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router-dom'
 import Icon from '../Icon.jsx'
 import Modal, { ConfirmDialog } from '../Modal.jsx'
 import { stopDeployment } from '../../api/deployments.js'
+import { getNetworkSpecVersion } from '../../api/networkSpecs.js'
 import SavedNetworks from './SavedNetworks.jsx'
 import DeploymentView from '../deployment/DeploymentView.jsx'
 import './implementations.css'
@@ -13,6 +14,30 @@ function formatDate(timestamp) {
     day: 'numeric',
     year: 'numeric',
   })
+}
+
+function DeploymentDetails({ deployment: { id, spec_id: specId, version } }) {
+  const [spec, setSpec] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+
+    getNetworkSpecVersion(specId, version)
+      .then((response) => active && setSpec(response.spec))
+      .catch((error) => active && setError(`Could not load the diagram (HTTP ${error.status ?? 'unknown'}).`))
+
+    return () => {
+      active = false
+    }
+  }, [specId, version])
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      <DeploymentView deploymentId={id} spec={spec} />
+    </>
+  )
 }
 
 function ImplementationsPage() {
@@ -181,9 +206,9 @@ function ImplementationsPage() {
         <Modal
           title={`${dialog.deployment.spec_name ?? 'Network'} · v${dialog.deployment.version}`}
           onClose={() => setDialog(null)}
-          size="lg"
+          size="xl"
         >
-          <DeploymentView deploymentId={dialog.deployment.id} />
+          <DeploymentDetails deployment={dialog.deployment} />
         </Modal>
       )}
     </div>

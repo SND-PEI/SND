@@ -1,0 +1,320 @@
+.diagram {
+  --slice-1: #b69cff;
+  --slice-2: #2dd4bf;
+  --slice-3: #fbbf24;
+  --slice-4: #f472b6;
+  --slice-5: #60a5fa;
+  --slice-6: #a3e635;
+  --slice-7: #fb923c;
+  --slice-8: #e2e8f0;
+  --control: #d5d0ee;
+
+  display: grid;
+  grid-template-columns: 1fr 290px;
+  margin: 18px 0;
+  overflow: hidden;
+  background: var(--main-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+:root[data-theme='light'] .diagram {
+  --slice-1: #6d3fd9;
+  --slice-2: #0f766e;
+  --slice-3: #b45309;
+  --slice-4: #be185d;
+  --slice-5: #1d4ed8;
+  --slice-6: #4d7c0f;
+  --slice-7: #c2410c;
+  --slice-8: #475569;
+  --control: #665c7c;
+}
+
+.diagram [data-slice='1'] { --slice: var(--slice-1); }
+.diagram [data-slice='2'] { --slice: var(--slice-2); }
+.diagram [data-slice='3'] { --slice: var(--slice-3); }
+.diagram [data-slice='4'] { --slice: var(--slice-4); }
+.diagram [data-slice='5'] { --slice: var(--slice-5); }
+.diagram [data-slice='6'] { --slice: var(--slice-6); }
+.diagram [data-slice='7'] { --slice: var(--slice-7); }
+.diagram [data-slice='8'] { --slice: var(--slice-8); }
+
+.diagram-canvas {
+  height: min(74dvh, 860px);
+}
+
+.diagram figcaption {
+  height: min(74dvh, 860px);
+  padding: 18px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+.diagram figcaption > strong {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--text-accent);
+  overflow-wrap: anywhere;
+}
+
+.diagram figcaption p {
+  color: var(--text-muted);
+}
+
+.diagram-legend {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.diagram-legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.diagram-legend i {
+  flex-shrink: 0;
+  width: 26px;
+  border-top: 3px solid var(--slice, var(--slice-1));
+}
+
+.diagram-legend .diagram-legend-control {
+  border-top: 2px dashed var(--control);
+}
+
+.diagram-legend .diagram-legend-refused {
+  border-top: 3px dotted var(--danger);
+}
+
+.diagram-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1.5px solid var(--slice, var(--border-focus));
+  border-radius: 12px;
+}
+
+.diagram-box--passed {
+  background: color-mix(in srgb, var(--success) 12%, var(--surface-raised));
+}
+
+.diagram-box--failed {
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface-raised));
+}
+
+.diagram-result,
+.diagram-legend-passed,
+.diagram-legend-failed {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--bg-deep);
+  background: var(--success);
+  border-radius: 50%;
+}
+
+.diagram-result {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+
+.diagram-box--failed .diagram-result,
+.diagram-legend-failed {
+  background: var(--danger);
+}
+
+.diagram-checks p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.diagram figcaption .diagram-checks--passed p {
+  color: var(--success);
+}
+
+.diagram figcaption .diagram-checks--failed p {
+  color: var(--danger);
+}
+
+.diagram-checks ul {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.diagram-checks li {
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--border);
+}
+
+.diagram-checks li span {
+  display: block;
+  color: var(--text-muted);
+}
+
+.diagram-box--ue {
+  border-color: var(--border-input, var(--border));
+}
+
+.diagram-box--refused {
+  border: 1.5px dashed var(--danger);
+}
+
+.diagram-box strong,
+.diagram-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diagram-box strong {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.diagram-kind {
+  display: block;
+  font-size: 12px;
+  color: var(--text-accent);
+}
+
+.diagram-note {
+  font-family: ui-monospace, 'DejaVu Sans Mono', monospace;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.diagram-box--dnn strong + .diagram-note {
+  font-weight: 600;
+  color: var(--slice);
+}
+
+.diagram-box--functions {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-around;
+  border-color: var(--border);
+}
+
+.diagram-box--internet {
+  align-items: center;
+}
+
+.diagram-core {
+  height: 100%;
+  padding: 12px 22px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-raised) 45%, transparent);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+}
+
+.diagram .react-flow {
+  background: none;
+}
+
+.diagram .diagram-box--failed {
+  border: 2px solid var(--danger);
+}
+
+.diagram .react-flow__node {
+  border-radius: 12px;
+  transition: opacity 0.15s;
+}
+
+.diagram .react-flow__node.selected,
+.diagram .react-flow__node:focus-visible {
+  outline: 3px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.diagram .react-flow__handle {
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  min-height: 0;
+  background: none;
+  border: none;
+  pointer-events: none;
+}
+
+.diagram .react-flow__edge {
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.diagram .react-flow__edge-path {
+  stroke: var(--slice, var(--control));
+  stroke-width: 2.5;
+}
+
+.diagram-line--n2 .react-flow__edge-path,
+.diagram-line--n4 .react-flow__edge-path,
+.diagram-line--sbi .react-flow__edge-path {
+  stroke-width: 1.5;
+  stroke-dasharray: 7 6;
+}
+
+.diagram-line--refused .react-flow__edge-path {
+  stroke: var(--danger);
+  stroke-dasharray: 3 5;
+}
+
+.diagram .diagram-faded {
+  opacity: 0.12;
+}
+
+/* The ones that share a lane add up. */
+.diagram .diagram-faded.diagram-line--n2,
+.diagram .diagram-faded.diagram-line--n4 {
+  opacity: 0.04;
+}
+
+.diagram-label {
+  position: absolute;
+  padding: 2px 9px;
+  font-family: ui-monospace, 'DejaVu Sans Mono', monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-focus);
+  border-radius: 999px;
+}
+
+.diagram .react-flow__controls-button {
+  color: var(--text);
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+
+.diagram .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+@media (max-width: 1000px) {
+  .diagram {
+    grid-template-columns: 1fr;
+  }
+
+  .diagram figcaption {
+    height: auto;
+    border-top: 1px solid var(--border);
+    border-left: none;
+  }
+}
