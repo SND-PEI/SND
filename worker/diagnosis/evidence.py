@@ -1,7 +1,6 @@
 """Bounded, read-only evidence session for one trusted deployment snapshot."""
 
 import json
-import re
 import subprocess
 from typing import Annotated
 

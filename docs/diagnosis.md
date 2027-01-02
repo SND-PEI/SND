@@ -200,8 +200,7 @@ traffic traverses the data plane. Operator-approved captures can confirm that pa
 
 Fault injection belongs only on designated disposable clones with an independent
 cleanup path. Restore each controlled fault and attach actual captures/results to
-the relevant PRs, distinguishing executed from untested cases. Upstream-derived
-fixtures in `tests/check/fixtures/iperf` are not laboratory observations.
+the relevant PRs, distinguishing executed from untested cases.
 
 
 ### Recorded Flux validation

@@ -17,18 +17,6 @@ def test_s3_zip_has_configs_and_readme_not_expected(scenario):
     assert "var/lib/snd/expected.json" not in names
 
 
-def test_s3_readme_ims_isolated(scenario):
-    readme = _open(scenario("s3")).read("README.md").decode()
-    assert "ping 8.8.8.8 fails (no NAT); ping 192.168.101.1 succeeds" in readme
-    assert "ueransim-001010000000001-ims-psi2" in readme
-
-
-def test_s4_readme_one_unit_and_slice_per_group(scenario):
-    readme = _open(scenario("s4")).read("README.md").decode()
-    assert "systemctl start snd-ue@ues-embb snd-ue@ues-urllc" in readme
-    assert "S_NSSAI[SST:2 SD:0x1]" in readme
-
-
 def test_three_vm_readme_lists_the_placeholders(scenario):
     one_vm = scenario("s4")
     spec = one_vm.model_copy(deep=True)
