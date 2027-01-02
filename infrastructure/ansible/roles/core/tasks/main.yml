@@ -71,6 +71,14 @@
     src: "{{ files_dir }}/core.tgz"
     dest: /
 
+- name: Let only root and Open5GS read the private keys
+  ansible.builtin.file:
+    path: "{{ item }}"
+    group: open5gs
+    mode: "0640"
+  loop: [/etc/open5gs/tls/snd-core.key, /etc/open5gs/hnet/snd.key]
+  when: (files_dir ~ item) is file
+
 # flush: drop the old address so a new subnet takes its place.
 - name: Reload tun interfaces
   ansible.builtin.shell: |
